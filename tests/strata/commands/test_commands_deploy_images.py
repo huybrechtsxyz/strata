@@ -185,11 +185,15 @@ def test_a_digest_without_a_tag_is_not_a_row_with_no_tag(tmp_path):
     assert envelope["diagnostics"] == []
 
 
-def test_it_requires_a_valid_solution(tmp_path):
+def test_it_requires_what_the_deployment_needs_to_be_valid(tmp_path):
+    """Scoped to its deployment (docs/work/scoped-validation.md): a broken sibling deployment is reported, not fatal."""
     root = _solution(tmp_path)
     _write(root, "broken.yaml", "deployment", "broken", "  workspace: ghost\n  environments:\n    - prd\n")
+
+    assert _invoke(root, "broken").exit_code == EXIT_VALIDATION
     result = _invoke(root, "app")
-    assert result.exit_code == EXIT_VALIDATION, result.output
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "outside_scope" in result.output
 
 
 def test_it_needs_no_build_and_writes_nothing(tmp_path):

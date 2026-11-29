@@ -230,6 +230,20 @@ class ManifestPolicyResultModel(PlatformBaseModel):
     violations: list[str] = Field(default_factory=list, description="Violation messages when the policy failed")
 
 
+class ManifestValidationModel(PlatformBaseModel):
+    """What the deploy's validation covered, when it checked only what its deployment needs."""
+
+    scope: list[str] = Field(description="The deployments the validation was scoped to")
+    outside_scope: int = Field(
+        description="Errors and warnings in documents outside the scope that were not reported", ge=0
+    )
+    failed_outside_scope: list[str] | None = Field(
+        default=None,
+        description="Files of documents outside the scope that failed to load, relative to the solution root; left "
+        "out when there are none",
+    )
+
+
 # Commented out, not deleted: no real producer populates this today (confirmed — zero
 # references outside this model/docs). the removed output-store-lock-audit work doc plans to
 # reactivate this as the audit record for the DeploymentOutputStore's own CAS-retry
@@ -297,6 +311,12 @@ class DeploymentManifestModel(PlatformBaseModel):
         default=None,
         description="The tag the solution's checkout was exactly on when it was built, else its branch, as the build "
         "recorded it in resolved.yaml; left out when unknown or on a detached commit",
+    )
+
+    validation: ManifestValidationModel | None = Field(
+        default=None,
+        description="The deploy validated only what its deployment needs: the scope, and what it left out; left out "
+        "when the whole solution was validated",
     )
 
     pipeline: ManifestPipelineModel | None = Field(

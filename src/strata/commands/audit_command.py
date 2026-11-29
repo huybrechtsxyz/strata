@@ -20,15 +20,15 @@ from typing import Any
 import click
 
 from strata.commands.json_output import JsonReporter
-from strata.commands.options import output_option, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
+from strata.commands.solution_open import open_valid
 from strata.controllers.audit_read import (
     DeploymentChangeRecord,
     DeploymentStatusRecord,
     audit_changes,
     audit_status,
 )
-from strata.controllers.solution_context import open_solution
 
 
 @click.group("audit")
@@ -72,7 +72,8 @@ def status_command(deployment: str | None, path: Path | None, output: str, quiet
       1  system failure — the sink's remote could not be reached
     """
     with command_run("audit status", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        # Not scoped to DEPLOYMENT: it names audit records, which outlive a deployment's document.
+        context = open_valid(run, path, None)
         solution = context.controller.solution
 
         run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root, deployment=deployment)
@@ -217,7 +218,8 @@ def changes_command(
       1  system failure — the sink's remote could not be reached
     """
     with command_run("audit changes", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        # Not scoped to DEPLOYMENT: it names audit records, which outlive a deployment's document.
+        context = open_valid(run, path, None)
         solution = context.controller.solution
 
         run.describe(

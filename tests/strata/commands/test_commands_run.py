@@ -86,6 +86,46 @@ def test_unexpected_exceptions_are_not_swallowed():
         _capture()(body)
 
 
+def _invalid(tmp_path=None):
+    found = Diagnostics()
+    source = str(tmp_path / "spoke" / "deployment.yaml") if tmp_path else "deployment.yaml"
+    found.error("unknown environment 'premium'", source=source, code="unknown_reference")
+    return ValidationError(found, root=tmp_path)
+
+
+def test_a_validation_failure_reports_its_findings_on_the_console(tmp_path):
+    """`build run` or `deploy` refused by validation says why, as `validate` would."""
+
+    def body(run):
+        raise _invalid(tmp_path)
+
+    code, text = _capture()(body)
+    assert code == EXIT_VALIDATION
+    assert "unknown environment 'premium'" in text and "[unknown_reference]" in text
+    assert "spoke/deployment.yaml" in text and str(tmp_path) not in text  # relative to the solution root
+    assert "FAILED" in text
+
+
+def test_a_validation_failure_reports_its_findings_in_json():
+    def body(run):
+        raise _invalid()
+
+    code, text = _capture(output="json")(body)
+    payload = json.loads(text)
+    assert code == EXIT_VALIDATION
+    assert payload["ok"] is False
+    assert [item["code"] for item in payload["diagnostics"]] == ["unknown_reference"]
+
+
+def test_a_validation_failure_without_findings_keeps_its_message():
+    def body(run):
+        raise ValidationError(Diagnostics(), "nothing specific")
+
+    code, text = _capture(output="json")(body)
+    assert code == EXIT_VALIDATION
+    assert json.loads(text)["diagnostics"][0]["message"] == "nothing specific"
+
+
 # ---------------------------------------------------------------------------
 # Header
 # ---------------------------------------------------------------------------
@@ -288,3 +328,41 @@ def test_a_passing_run_is_never_given_a_finding():
     code, text = _capture()(body)
     assert code == EXIT_SUCCESS
     assert "unexplained_failure" not in text
+
+
+# ---------------------------------------------------------------------------
+# Carried findings (a scoped run's notices, docs/work/scoped-validation.md)
+# ---------------------------------------------------------------------------
+
+
+def _carried(run):
+    notice = Diagnostics()
+    notice.info("left out", code="outside_scope")
+    run.carry(notice)
+
+
+def test_carried_findings_come_first_in_the_report():
+    def body(run):
+        _carried(run)
+        own = Diagnostics()
+        own.warning("own finding", code="own")
+        run.report(own)
+
+    code, text = _capture(output="json")(body)
+    assert code == EXIT_SUCCESS
+    assert [item["code"] for item in json.loads(text)["diagnostics"]] == ["outside_scope", "own"]
+
+
+def test_carried_findings_are_reported_when_the_command_reports_nothing():
+    code, text = _capture(output="json")(_carried)
+    assert code == EXIT_SUCCESS
+    assert [item["code"] for item in json.loads(text)["diagnostics"]] == ["outside_scope"]
+
+
+def test_carried_findings_are_reported_once():
+    def body(run):
+        _carried(run)
+        run.report(Diagnostics())
+
+    _, text = _capture()(body)
+    assert text.count("left out") == 1

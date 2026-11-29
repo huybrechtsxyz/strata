@@ -1,11 +1,11 @@
 # `strata validate` Command — Design
 
 - Status: current — implemented
-- Last updated: 2026-09-24
+- Last updated: 2026-11-29
 
 ## Overview
 
-`strata validate [PATH] [--strict]` checks every document in a solution:
+`strata validate [PATH] [--strict] [--deployment NAME]` checks every document in a solution:
 schema (Phase 1) plus cross-document reference/semantic/version-pin checks
 (Phase 2). Grounded directly in `src/strata/commands/validate_command.py`
 and the controller layer it calls (`solution_context.py`,
@@ -29,6 +29,8 @@ command in v2 and the reference shape every future command (`build`,
   `--deep` anyway. The complete check is now the unconditional default.
 - **`--strict`**: treat warnings as errors (for release pipelines that must
   not ship a stale pin).
+- **`--deployment NAME`** (repeatable): check only what those deployments
+  need, as `build run` and `deploy` do. See "Scoped to deployments" below.
 - Exit codes: `0` valid, `1` system failure, `2` not inside a solution/bad
   arguments, `3` validation errors found.
 
@@ -105,6 +107,26 @@ for any future command that needs to *act* on configuration rather than
 just report on it (`build`, `deploy`) — building/deploying from a
 partially-loaded index is never correct. `validate` itself uses `resolve()`
 directly since it needs to render findings regardless of outcome.
+
+### Scoped to deployments
+
+`resolve(deployments=[...])` and `require_valid(deployments=[...])` fail only
+on what those deployments need (`validation_scope.py`): the documents they
+reach through references, `extends`, `${value:}` tokens and an environment's
+or tenant's bases, plus every document of a solution-wide kind. Every
+document is still loaded and every check still runs over the whole index;
+the findings are filtered afterwards, by file. A load error stops the run
+only when the scope needs its document, so the short-circuit above applies
+to the scope. What was left out is one `outside_scope` info finding, and
+`SolutionContext.scope_outcome`, which `build run` and the deploy's audit
+manifest record as `validation`.
+
+Every command that takes a deployment opens the solution through
+`commands/solution_open.py`'s `open_valid()`, scoped to it, except `audit`,
+whose DEPLOYMENT names records. A passing command reports the scope's
+notices through `CommandRun.carry()`. `validate --deployment` skips the
+unused-artifact lint, which judges every deployment. The design, the audits
+behind it and what is still open are in `scoped-validation.md` (work doc).
 
 ## Related Decisions
 

@@ -1418,6 +1418,42 @@ def test_manifest_records_the_tags_the_solution_and_a_path_remote_were_built_at(
     assert manifest["artifacts"]["repositories"]["infra-remote"]["ref"] == "v1.4.0"
 
 
+def test_manifest_records_a_scoped_validation_and_what_it_left_out(tmp_path: Path, _terraform_stub):
+    """docs/work/scoped-validation.md: the deploy's own validation, scoped to its deployment, beside a broken
+    sibling."""
+    root = _solution_with_workload(tmp_path)
+    build_path, _ = _build(root, tmp_path)
+    _write(
+        root,
+        "sibling.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: deployment\nmeta:\n  name: sibling\nspec:\n  workspace: [ghost]\n",
+    )
+
+    finalize_and_distribute_deploy_audit(
+        open_solution(root).require_valid(deployments=["app"]),
+        "app",
+        build_path,
+        execution_id="11111111-1111-1111-1111-111111111111",
+        started_at=datetime.now(timezone.utc) - timedelta(seconds=5),
+        run_diagnostics=Diagnostics(),
+    )
+
+    assert _manifest(root)["validation"] == {
+        "scope": ["app"],
+        "outside_scope": 1,
+        "failed_outside_scope": ["sibling.yaml"],
+    }
+
+
+def test_manifest_has_no_validation_record_for_a_whole_solution_check(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path)
+    build_path, _ = _build(root, tmp_path)
+
+    _finalize(root, build_path)
+
+    assert "validation" not in _manifest(root)
+
+
 @pytest.mark.skipif(not _git_available(), reason="git not on PATH")
 def test_manifest_records_the_commit_of_a_path_remote_beside_the_solution(tmp_path: Path, _terraform_stub):
     """`path: ../infra-sibling` is resolved from the solution root, the same way `build run` finds it."""

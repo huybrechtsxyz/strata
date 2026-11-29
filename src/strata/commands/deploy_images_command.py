@@ -12,11 +12,11 @@ from pathlib import Path
 import click
 
 from strata.commands.json_output import JsonReporter
-from strata.commands.options import output_option, pin_callback, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
 from strata.commands.run import command_run
+from strata.commands.solution_open import open_valid
 from strata.controllers.effective_images import effective_images, unknown_image_modules
 from strata.controllers.image_tag_policy import check_image_tag_policy, unknown_module_message
-from strata.controllers.solution_context import open_solution
 from strata.controllers.value_controller import resolve_deployment_workspace
 from strata.integrations.resolved_context import EffectiveImage, UnknownImageModule
 from strata.models.deployment_model import VersionPins, version_name_list
@@ -75,7 +75,7 @@ def deploy_images_command(
       1  system failure
     """
     with command_run("deploy images", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(start_path)).require_valid()
+        context = open_valid(run, start_path, deployment)
         solution = context.controller.solution
         run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root, deployment=deployment)
         resolved, workspace = resolve_deployment_workspace(context, deployment, version_pin=pin)

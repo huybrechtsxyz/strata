@@ -32,13 +32,13 @@ from strata.commands.deploy_output_command import deploy_output_command
 from strata.commands.deploy_report_command import deploy_report_command
 from strata.commands.deploy_steps_command import deploy_steps_command
 from strata.commands.json_output import JsonReporter
-from strata.commands.options import output_option, pin_callback, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
 from strata.commands.run import command_run
+from strata.commands.solution_open import open_valid
 from strata.controllers.audit_run import finalize_and_distribute_deploy_audit
 from strata.controllers.deploy_controller import deploy_run, deploy_verify
 from strata.controllers.deploy_stage_log import StageLog
 from strata.controllers.integration_readiness import IntegrationReadiness
-from strata.controllers.solution_context import open_solution
 from strata.models.audit_manifest_model import ManifestProviderModel
 from strata.models.deployment_model import VersionPins
 from strata.utils.errors import UsageError
@@ -460,7 +460,7 @@ def deploy_run_command(
             change_approved_at=change_approved_at,
         )
 
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         target = build_path or build_dir(context.root, deployment)
 
@@ -575,7 +575,7 @@ def _run_partial_deploy(
         if follow == "ndjson" and output != "json":
             raise UsageError("--follow ndjson requires --output json.")
 
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         target = build_path or build_dir(context.root, deployment)
 
@@ -795,7 +795,7 @@ def deploy_apply_command(
             change_approved_at=change_approved_at,
         )
 
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         target = build_path or build_dir(context.root, deployment)
 
@@ -964,7 +964,7 @@ def deploy_destroy_command(
             change_approved_at=change_approved_at,
         )
 
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         target = build_path or build_dir(context.root, deployment)
 
@@ -1160,7 +1160,7 @@ def deploy_verify_command(
         if follow == "ndjson" and output != "json":
             raise UsageError("--follow ndjson requires --output json.")
 
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",

@@ -8,6 +8,18 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-11-29
+
+### Changed
+
+- **A command that acts on one deployment checks only what that deployment needs.** `build run`, every `deploy` subcommand, the `values` and `policy` commands, and `integration check`/`list` given a deployment no longer fail because another deployment is invalid, such as a spoke still on an older platform version. What a deployment needs is everything it reaches (its bases, workspace, tenant, environments, version documents, parameter sets, and what those name, `${value:}` tokens included) plus the solution-wide documents (configuration, provider and topology configs, integrations, attribute configs). Errors and warnings in other documents are counted in one `outside_scope` info line that names the files; information findings about them are left out. A document the deployment needs that fails to load fails the run with its own error, and a name it uses that is defined twice fails it too. A file strata cannot judge (YAML that does not parse) is a warning. `audit status` and `audit changes` still check the whole solution. **A build that failed only because of another deployment now passes**: keep a full `strata validate` in the pipeline that merges changes. See [solution.md](../docs/config/solution.md), "Checking one deployment".
+- **A command refused by validation says why.** `build run`, `deploy`, `values` and the other commands that validate first used to report only "Validation failed", on the console and in JSON, so finding the cause took a separate `strata validate`. They now report the findings, with their files relative to the solution root, as `validate` does.
+
+### Added
+
+- **`strata validate --deployment NAME`**, repeatable, checks only what those deployments need, as a build does. An unknown name exits with code 2. Without it, `validate` checks every document, as before.
+- **`resolved.yaml` and the audit manifest record what validation covered**: `validation` with `scope` (the deployments), `outside_scope` (errors and warnings not reported) and `failed_outside_scope` (files of documents that failed to load outside the scope). The manifest records the deploy's own check. Both are left out when the whole solution was validated. See [configuration.md](../docs/config/configuration.md), "Which commits were deployed".
+
 ## [2.12.0] - 2026-11-27
 
 ### Added

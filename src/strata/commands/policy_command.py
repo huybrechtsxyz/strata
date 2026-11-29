@@ -13,13 +13,14 @@ from typing import Any, TypeVar, cast
 import click
 
 from strata.commands.json_output import JsonReporter
-from strata.commands.options import output_option, pin_callback, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
 from strata.commands.run import CommandRun, command_run
+from strata.commands.solution_open import open_valid
 from strata.controllers.checkov_controller import CheckovFindingsReport
 from strata.controllers.policy_controller import PolicyInfo, check_policies, list_policies, policy_findings
 from strata.controllers.sbom_controller import CveFindingsReport
 from strata.controllers.security_gate_controller import ImageFindingsReport
-from strata.controllers.solution_context import SolutionContext, open_solution
+from strata.controllers.solution_context import SolutionContext
 from strata.integrations.security_findings import SecurityIssue
 from strata.models.audit_manifest_model import ManifestPolicyResultModel
 from strata.models.deployment_model import VersionPins
@@ -62,7 +63,7 @@ def _shared_options(f: _F) -> _F:
 
 
 def _open(run: CommandRun, path: Path | None, deployment: str, build_path: Path | None) -> tuple[SolutionContext, Path]:
-    context = open_solution(resolve_work_path(path)).require_valid()
+    context = open_valid(run, path, deployment)
     solution = context.controller.solution
     target = build_path or build_dir(context.root, deployment)
     run.describe(

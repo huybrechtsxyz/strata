@@ -40,7 +40,7 @@ from strata.logging.config import configure_logging
 from strata.logging.context import bind_run
 from strata.utils.argv import command_line
 from strata.utils.diagnostics import Diagnostics, Severity
-from strata.utils.errors import StrataError
+from strata.utils.errors import StrataError, ValidationError
 
 
 class CommandRun:
@@ -70,6 +70,7 @@ class CommandRun:
         self._root: Path | None = None
         self._document_count: int | None = None
         self._header_written = False
+        self._carried = Diagnostics()
 
     # -- description ------------------------------------------------------
 
@@ -100,6 +101,14 @@ class CommandRun:
         self._ensure_header()
         self.reporter.step(message)
 
+    def carry(self, diagnostics: Diagnostics) -> None:
+        """Findings found before the command's own work, to report ahead of its findings.
+
+        A scoped run's notices (`ScopeOutcome.notices()`): a build that passed must still say what its validation
+        left out. Reported with the command's first `report()`, or on their own when it reports nothing.
+        """
+        self._carried.extend(diagnostics)
+
     def report(
         self,
         diagnostics: Diagnostics,
@@ -109,6 +118,9 @@ class CommandRun:
     ) -> None:
         """Report findings. Does not decide the outcome — the command does."""
         self._ensure_header()
+        if self._carried.items:
+            diagnostics = Diagnostics(items=[*self._carried.items, *diagnostics.items])
+            self._carried = Diagnostics()
         self._reported = diagnostics
         self._root = root
         self._document_count = document_count
@@ -119,6 +131,8 @@ class CommandRun:
     def _finish(self) -> int:
         """Write the footer and return the exit code."""
         self._ensure_header()
+        if self._carried.items:
+            self.report(Diagnostics(), root=self._root, document_count=self._document_count)
         if not self.ok:
             self._explain_unexplained_failure()
         self.reporter.footer(self.ok, self._summary)
@@ -156,7 +170,17 @@ class CommandRun:
         stdout *after* a non-zero exit. Console prints the message alone,
         without a report around it — "you are in the wrong directory" does not
         need a header and a summary.
+
+        A `ValidationError` that carries findings is the exception: "Validation
+        failed" alone sends the user to `strata validate` to learn why, and a
+        build scoped to one deployment must show which of its documents failed.
+        Its findings are reported as `validate` reports them, then the footer.
         """
+        if isinstance(error, ValidationError) and error.diagnostics.items:
+            self.ok = False
+            self.report(error.diagnostics, root=error.root or self._root)
+            self.reporter.footer(False, self._summary)
+            return exit_code_for(error)
         if self.output == "json":
             diagnostics = Diagnostics()
             diagnostics.error(str(error), code=type(error).__name__)

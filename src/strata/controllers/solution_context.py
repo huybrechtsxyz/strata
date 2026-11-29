@@ -19,7 +19,8 @@ Callers differ in one way:
   because building or deploying from a partially-loaded index is never right.
 """
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from strata.controllers.deployment_resolution import resolve_deployment_chains
@@ -28,11 +29,13 @@ from strata.controllers.promotion_controller import validate_promotions
 from strata.controllers.references import validate_references
 from strata.controllers.semantic_checks import run_semantic_checks
 from strata.controllers.solution_controller import SolutionController, find_solution_root
+from strata.controllers.validation_scope import ScopeFilter, ScopeOutcome, outside_scope_finding, validation_scope
 from strata.controllers.version_composition import VersionMatrix
 from strata.controllers.version_pins import check_version_pins
+from strata.models.deployment_model import DeploymentModel
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError, ValidationError
-from strata.utils.layout import MANIFEST_FILENAME
+from strata.utils.layout import MANIFEST_FILENAME, manifest_path
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,8 @@ class SolutionContext:
 
     controller: SolutionController
     diagnostics: Diagnostics
+    scope_outcome: ScopeOutcome | None = field(default=None, compare=False)
+    """What a scoped `resolve()` left out; `None` until one ran (docs/work/scoped-validation.md)."""
 
     @property
     def root(self) -> Path:
@@ -52,7 +57,7 @@ class SolutionContext:
         """True when no document recorded an error."""
         return self.diagnostics.ok
 
-    def require_valid(self) -> "SolutionContext":
+    def require_valid(self, *, deployments: Sequence[str] | None = None) -> "SolutionContext":
         """Return self, or raise if the solution is not fully valid.
 
         Runs `resolve()` first, so a caller that acts on configuration cannot
@@ -64,16 +69,21 @@ class SolutionContext:
         becomes a screenful of derived ones. `resolve()` short-circuits for
         that reason, and the first error stays the actionable one.
 
+        Args:
+            deployments: Scope the run to these deployments: fail only on what they need
+                (docs/work/scoped-validation.md). `None` validates the whole solution.
+
         Raises:
             ValidationError: Carrying the findings, so the caller can render
                 them before deciding what to do.
+            UsageError: A name in `deployments` is not a deployment.
         """
-        self.resolve()
+        self.resolve(deployments=deployments)
         if not self.ok:
-            raise ValidationError(self.diagnostics)
+            raise ValidationError(self.diagnostics, root=self.root)
         return self
 
-    def resolve(self) -> Diagnostics:
+    def resolve(self, *, deployments: Sequence[str] | None = None) -> Diagnostics:
         """Run cross-document checks and merge the findings in.
 
         Five passes, in order:
@@ -104,16 +114,69 @@ class SolutionContext:
         not parse. One real error would become a screenful of derived ones, so
         this returns immediately when loading already failed.
 
+        Scoped to `deployments`, only what they need counts: the load findings
+        are narrowed to the scope first, so the run stops only when a document
+        the scope needs failed, and the five passes' findings are narrowed the
+        same way (`ScopeFilter`). What was left out is summarised in one
+        `outside_scope` finding and kept in `scope_outcome`.
+
+        Args:
+            deployments: As for `require_valid()`.
+
         Returns:
             The findings from this pass. They are also merged into
             `self.diagnostics`, so `ok` accounts for them.
+
+        Raises:
+            UsageError: A name in `deployments` is not a deployment.
         """
+        if deployments is not None:
+            return self._resolve_scoped(list(deployments))
+
         found = Diagnostics()
         if not self.ok:
             return found
-
-        found.extend(validate_references(self.controller.index, self.controller.solution))
         resolved_deployments, resolution_diagnostics = resolve_deployment_chains(self.controller.index)
+        return self._run_passes(found, resolved_deployments, resolution_diagnostics)
+
+    def _resolve_scoped(self, deployments: list[str]) -> Diagnostics:
+        """`resolve()` narrowed to what `deployments` need."""
+        index = self.controller.index
+        resolved_deployments, resolution_diagnostics = resolve_deployment_chains(index)
+        try:
+            scope = validation_scope(
+                index, resolved_deployments, deployments, manifest_path(self.root), self.controller.failed
+            )
+        except LookupError as exc:
+            message = str(exc.args[0]) if exc.args else str(exc)
+            raise UsageError(f"{message[:1].upper()}{message[1:]}.") from exc
+        sorter = ScopeFilter(scope, self.controller.failed)
+
+        load_findings = sorter.split(self.diagnostics.items)
+        self.diagnostics.items[:] = load_findings.items
+        found = Diagnostics()
+        if self.ok:
+            passes = self._run_passes(Diagnostics(), resolved_deployments, resolution_diagnostics, merge=False)
+            found.extend(sorter.split(passes.items))
+
+        outcome = sorter.outcome()
+        object.__setattr__(self, "scope_outcome", outcome)
+        summary = outside_scope_finding(outcome, self.root)
+        if summary is not None:
+            found.items.append(summary)
+        self.diagnostics.extend(found)
+        return found
+
+    def _run_passes(
+        self,
+        found: Diagnostics,
+        resolved_deployments: dict[str, DeploymentModel],
+        resolution_diagnostics: Diagnostics,
+        *,
+        merge: bool = True,
+    ) -> Diagnostics:
+        """The five passes over the whole index, into `found`; merged into `self.diagnostics` unless `merge` is off."""
+        found.extend(validate_references(self.controller.index, self.controller.solution))
         found.extend(resolution_diagnostics)
         # One version picture per deployment for the whole pass: the matrix checks and the promotion checks share it,
         # so each deployment is composed and walked once (docs/design/version-composition.md, "Cost").
@@ -129,7 +192,8 @@ class SolutionContext:
         )
         found.extend(check_version_pins(self.controller.index, self.controller.solution))
         found.extend(validate_promotions(self.controller.index, resolved_deployments, version_matrix))
-        self.diagnostics.extend(found)
+        if merge:
+            self.diagnostics.extend(found)
         return found
 
 

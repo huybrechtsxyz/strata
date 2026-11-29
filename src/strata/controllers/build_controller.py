@@ -349,6 +349,7 @@ def write_resolved_manifest(
     pinned_by: str = "spec.version",
     targets: set[tuple[str, str]] | None = None,
     provenance: dict[str, Any] | None = None,
+    validation: dict[str, Any] | None = None,
 ) -> Path:
     """Write `build_path/resolved.yaml` (docs/design/build-time-value-categories.md,
     Q8) — plain YAML, deliberately not `*.auto.tfvars.json`: Terraform never
@@ -376,6 +377,10 @@ def write_resolved_manifest(
     `provenance` adds `solution` and `remotes` (`SourceRecord.provenance()`, docs/design/remote-commit-provenance.md
     R1): which commit of the solution and of each git remote the build took its files from. `build_run()` writes
     the file before it copies any source and again, with these keys, once every source is copied.
+
+    `validation` (`ScopeOutcome.record()`, docs/work/scoped-validation.md) says the build was validated for its
+    deployment only: the scope, how many errors and warnings outside it were not reported, and which documents
+    outside it failed to load. Left out when the build's validation was not scoped.
     """
     names = version_names(graph.version)
     manifest: dict[str, Any] = {
@@ -397,6 +402,8 @@ def write_resolved_manifest(
         manifest["promotion"] = promotion
     if provenance is not None:
         manifest.update(provenance)
+    if validation is not None:
+        manifest["validation"] = validation
     build_path.mkdir(parents=True, exist_ok=True)
     path = build_path / "resolved.yaml"
     path.write_text(yaml.safe_dump(manifest, sort_keys=True), encoding="utf-8")
@@ -773,11 +780,16 @@ def build_run(
     if pin is not None:
         own = resolve_version(context, resolve_deployment(context, deployment_name))
         diagnostics.extend(pin_dropped_findings(own, version, pin_targets))
+    scope_record = None if context.scope_outcome is None else context.scope_outcome.record(context.root)
     if dry_run:
         _step(f"would write {build_path / 'resolved.yaml'}")
     else:
         manifest_path = write_resolved_manifest(
-            build_path, graph, pinned_by="--pin" if pin is not None else "spec.version", targets=pin_targets
+            build_path,
+            graph,
+            pinned_by="--pin" if pin is not None else "spec.version",
+            targets=pin_targets,
+            validation=scope_record,
         )
         _step(f"wrote {manifest_path}")
         version_path = write_effective_version(build_path, deployment_name, version, pin_targets)
@@ -1128,6 +1140,7 @@ def build_run(
             pinned_by="--pin" if pin is not None else "spec.version",
             targets=pin_targets,
             provenance=record.provenance(context.root, build_path, commit, diagnostics),
+            validation=scope_record,
         )
     else:
         _step(f"would write {build_path / SBOM_FILENAME}")

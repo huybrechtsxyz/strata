@@ -83,6 +83,7 @@ from strata.models.audit_manifest_model import (
     ManifestRepositoryModel,
     ManifestSbomReferenceModel,
     ManifestStageModel,
+    ManifestValidationModel,
 )
 from strata.models.audit_metrics_model import (
     DeploymentMetricsModel,
@@ -264,6 +265,10 @@ def finalize_and_distribute_deploy_audit(
         commit_sha=solution_commit,
         commit_dirty=solution_dirty,
         commit_ref=solution_ref,
+        # The deploy's own validation, not the build's: it is the check that ran before this deploy changed anything.
+        validation=None
+        if context.scope_outcome is None
+        else ManifestValidationModel.model_validate(context.scope_outcome.record(context.root)),
         artifacts=ManifestArtifactsModel(
             platform=platform_ref,
             repositories=repositories,

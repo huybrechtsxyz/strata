@@ -15,10 +15,10 @@ from pathlib import Path
 
 import click
 
-from strata.commands.options import output_option, pin_callback, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
 from strata.commands.run import command_run
+from strata.commands.solution_open import open_valid
 from strata.controllers.build_controller import build_run
-from strata.controllers.solution_context import open_solution
 from strata.models.deployment_model import VersionPins
 from strata.utils.layout import build_dir
 
@@ -141,7 +141,7 @@ def build_run_command(
     at that chart before any step runs.
     """
     with command_run("build run", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         target = build_path or build_dir(context.root, deployment)
         should_clean = clean if clean is not None else build_path is None
