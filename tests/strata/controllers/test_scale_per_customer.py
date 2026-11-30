@@ -181,3 +181,83 @@ def test_the_reference_graph_grows_about_linearly_with_the_customer_count(small:
 
     growth = large_time / small_time
     assert growth < MAX_GROWTH, f"{SMALL} -> {LARGE} customers made the graph {growth:.1f}x slower (linear is 3x)"
+
+
+# ---------------------------------------------------------------------------
+# Promoting one customer of many (docs/work/selective-promotion.md, Phase 4)
+# ---------------------------------------------------------------------------
+
+RINGS = (("qas", 1, "v1.5.0"), ("prd", 2, "v1.4.0"))
+
+
+def _generate_rings(root: Path, customers: int) -> None:
+    """Each customer in two rings: one tagged ring document per ring pins every customer's asset, and one
+    deployment per customer per ring binds that customer's asset."""
+    for folder in ("customers", "assets", "deployments", "versions"):
+        (root / folder).mkdir(exist_ok=True)
+    for i in range(customers):
+        code = _code(i)
+        (root / "customers" / f"{code}.yaml").write_text(
+            f"apiVersion: strata.huybrechts.xyz/v2\nkind: tenant\nmeta:\n  name: {code}\nspec:\n"
+            "  display_name: Customer\n  geographies: [europe]\n",
+            encoding="utf-8",
+        )
+        (root / "assets" / f"{code}-api.yaml").write_text(
+            f"apiVersion: strata.huybrechts.xyz/v2\nkind: asset\nmeta:\n  name: {code}-api\nspec:\n"
+            f"  location:\n    url: https://git.example.com/customers/{code}-api.git\n    reference: v1.0.0\n"
+            "    integration: git-customers\n  source_path: openapi\n",
+            encoding="utf-8",
+        )
+    for ring, order, value in RINGS:
+        pins = "".join(f"      {_code(i)}-api: {value}\n" for i in range(customers))
+        (root / "versions" / f"ring-{ring}.yaml").write_text(
+            f"apiVersion: strata.huybrechts.xyz/v2\nkind: version\nmeta:\n  name: ring-{ring}\nspec:\n"
+            f"  promotion: {{ring: {ring}, order: {order}}}\n  pins:\n    assets:\n" + pins,
+            encoding="utf-8",
+        )
+        for i in range(customers):
+            code = _code(i)
+            (root / "deployments" / f"{ring}-{code}.yaml").write_text(
+                f"apiVersion: strata.huybrechts.xyz/v2\nkind: deployment\nmeta:\n  name: {ring}-{code}\nspec:\n"
+                f"  extends: deploy-base\n  environments: [prd]\n  tenant: {code}\n  version: ring-{ring}\n"
+                f"  assets:\n    - slot: api\n      asset: {code}-api\n",
+                encoding="utf-8",
+            )
+
+
+@pytest.fixture(scope="module")
+def rings(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("rings") / "sln"
+    shutil.copytree(_repo_config_dir(), root, ignore=shutil.ignore_patterns(".strata", "build"))
+    _generate_rings(root, LARGE)
+    return root
+
+
+def test_promoting_one_customer_of_hundreds_changes_one_entry_and_walks_each_deployment_once(rings: Path, monkeypatch):
+    """`promote apply --key` over 300 customers in two rings: one pin changes, one deployment is named, and every
+    deployment is walked once (the matrix the view and K11 share), however many customers there are."""
+    import strata.controllers.pinnable_targets as pinnable_targets_module
+    from strata.controllers.promotion_controller import apply_promotion
+
+    context = open_solution(rings)
+    assert context.ok, context.diagnostics.messages()[:5]
+    calls: list[str] = []
+    original = pinnable_targets_module.documents_reached_by_deployment
+
+    def counting(index, deployment, source, *, enabled_only=False):
+        calls.append(deployment.meta.name)
+        return original(index, deployment, source, enabled_only=enabled_only)
+
+    monkeypatch.setattr(pinnable_targets_module, "documents_reached_by_deployment", counting)
+    path = rings / "versions" / "ring-prd.yaml"
+    before = path.read_text(encoding="utf-8").splitlines()
+    middle = _code(LARGE // 2)
+
+    result = apply_promotion("main", "prd", context.controller.index, keys=[f"assets/{middle}-api"])
+
+    after = path.read_text(encoding="utf-8").splitlines()
+    assert [line for line in before if line not in after] == [f"      {middle}-api: v1.4.0"]
+    assert (result.selected, result.total) == (1, LARGE)
+    assert result.deployments == [f"prd-{middle}"]
+    assert len(calls) == len(set(calls)), "a deployment was walked more than once"
+    assert {f"qas-{_code(i)}" for i in range(LARGE)} <= set(calls)

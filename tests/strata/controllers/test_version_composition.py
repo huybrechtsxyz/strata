@@ -474,6 +474,24 @@ def test_promote_apply_never_writes_a_customers_own_document(tmp_path: Path):
     assert _pins(root, "prd-fabrikam")["images"]["datahub-api"] == "acme/datahub:1.4.2"
 
 
+def test_promote_apply_key_selecting_a_customers_own_document_still_skips_it(tmp_path: Path):
+    """`--key` narrows; it never overrides a skip (docs/work/selective-promotion.md K3)."""
+    root = _rollout(tmp_path)
+    _version(root, "prd-fabrikam", {"images": {"datahub-api": "acme/datahub:1.4.2"}})
+    _version(root, "prd-datahub", {}, ring="prd")
+    _deployment(
+        root, "datahub-prd", "  extends: base-prd\n  workspace: datahub\n  version: [prd-datahub, prd-fabrikam]\n"
+    )
+    _deployment(root, "datahub-prd-2", "  extends: base-prd\n  workspace: datahub\n  version: prd-datahub\n")
+    context = _resolve(root)
+
+    result = apply_promotion("datahub", "prd", context.controller.index, keys=["images/datahub-api"])
+
+    assert result.skipped == [("images/datahub-api", "prd-fabrikam", "own document")]
+    assert result.written == [] and result.deployments == []
+    assert _pins(root, "prd-fabrikam")["images"]["datahub-api"] == "acme/datahub:1.4.2"
+
+
 def test_promote_apply_reports_a_key_the_source_runs_only_from_customers_own_documents(tmp_path: Path):
     """Two qas deployments run datahub-api from their own documents at different values: there is no one value to
     promote, so the key is skipped and reported, and the rest of the promotion still goes ahead."""

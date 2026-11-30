@@ -17,6 +17,18 @@ the deployable ones of one workspace and ring: `strata deploy list --workspace W
 returns `data.deployments[]` (`name`, `tenant`, `versions`, `ring`, `order`, ...). A filter that names nothing
 exits 2 instead of returning an empty list.
 
+After a promotion, deploy only what moved. `strata promote apply W R -o json` returns `data.deployments`: every
+deployment that runs a pin whose value changed, from the document written. That is ring `R`'s, plus, with
+`--shared`, those of other workspaces and rings that list the shared document. It is returned with `--dry-run`
+too, so a pipeline can plan its matrix before anything is written. Commit the version file, then run the four steps below for each of
+them. Strata runs one deployment per command; the matrix, the order and the approvals are the pipeline's.
+
+```
+strata promote apply shop qas --key 'assets/contoso-api' -o json   # data.deployments: ["qas-contoso"]
+git commit -am "promote contoso to qas"
+# matrix over data.deployments: strata build run D, then strata deploy run D
+```
+
 ## 1. The four steps
 
 | Step                    | What it does                                                                                                    | Needs                                                   |

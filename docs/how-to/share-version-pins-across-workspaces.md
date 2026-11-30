@@ -121,3 +121,17 @@ spec:
 
 `strata version new prd-datahub-fabrikam --from prd-datahub` starts that file. `promote apply` never writes a
 customer's own document.
+
+## Moving one customer through the rings
+
+When each ring document pins every customer (`assets/contoso-api` in `ring-qas`, `ring-prd`, ...), a customer can
+move ahead of the others with `--key`:
+
+```
+strata promote status shop --key 'assets/contoso-api'                # where is Contoso?
+strata promote apply shop qas --key 'assets/contoso-api' --dry-run   # what would change
+strata promote apply shop qas --key 'assets/contoso-api'             # one entry in ring-qas changes
+```
+
+`apply` prints `redeploy: qas-contoso`: only that deployment runs a pin that moved. For a whole-ring promotion that
+should not touch pins whose value is already right (a `held` pin keeps its hold), add `--changed-only`.
