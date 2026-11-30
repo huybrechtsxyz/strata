@@ -18,7 +18,7 @@ FROM docker:29.10.0-cli AS docker-cli
 # Trivy, an exact version: a poisoned v0.69.4 was published through several channels in March 2026.
 FROM aquasec/trivy:0.76.2 AS trivy
 # OpenTofu: its minimal image exists to copy the `tofu` binary from.
-FROM ghcr.io/opentofu/opentofu:1.13.9-minimal AS tofu
+FROM ghcr.io/opentofu/opentofu:1.13.10-minimal AS tofu
 
 # ==================================================================================================================
 # builder: strata and its production dependencies, resolved from pyproject.toml as CI's test job resolves them
