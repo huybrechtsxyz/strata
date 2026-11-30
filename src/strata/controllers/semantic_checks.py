@@ -1911,7 +1911,10 @@ def _check_deployment_value_tokens(index: DocumentIndex, resolved: dict[str, Dep
                 found.extend(unresolved_artifact_tokens(reached.model, artifact_values, deployment.meta.name))
             if reached.model is deployment:
                 found = _without_disabled_verify_checks(found, deployment)
-            diagnostics.extend(found, source=str(reached.source))
+            # A shared document (a module, a workspace) is judged once per deployment, against that deployment's
+            # environments and values: each finding is about the deployment (docs/work/scoped-validation.md).
+            subject = None if str(reached.source) == str(entry.source) else str(entry.source)
+            diagnostics.extend(found, source=str(reached.source), subject=subject)
     return diagnostics
 
 
@@ -1985,7 +1988,8 @@ def _check_script_values(index: DocumentIndex, resolved: dict[str, DeploymentMod
                     location=f"spec.provisioners.{position}.script.values.{item}",
                     code="undeclared_script_value",
                 )
-        diagnostics.extend(found, source=str(workspace_entry.source))
+        # Judged against this deployment's environments: about the deployment, filed on its workspace.
+        diagnostics.extend(found, source=str(workspace_entry.source), subject=str(entry.source))
     return diagnostics
 
 

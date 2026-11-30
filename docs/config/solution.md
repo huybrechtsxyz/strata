@@ -227,8 +227,8 @@ topology configs, integrations and attribute configs.
 An error or warning in another document is not reported. One info line counts them and names the files:
 
 ```text
-info  3 findings in 2 files outside the scope of deployment 'spoke-a' were not reported, including 1 that failed
-      to load: deploy/hubs/zone02/spoke-b/deployment.yaml, deploy/hubs/zone02/spoke-b/environment.yaml.
+info  3 findings in 2 files outside the scope of deployment 'spoke-a' were not reported, including 1 file that
+      failed to load: deploy/hubs/zone02/spoke-b/deployment.yaml, deploy/hubs/zone02/spoke-b/environment.yaml.
       [outside_scope]
 ```
 
@@ -238,6 +238,12 @@ info  3 findings in 2 files outside the scope of deployment 'spoke-a' were not r
 - **A file strata cannot judge** (YAML that does not parse, a document without a readable kind or name) is a
   warning, so `validate --strict` still stops on it.
 - **Matching is per file.** A broken document in the same file as one the deployment needs still fails the run.
+- **A problem one deployment's values cause in a shared document belongs to that deployment.** A base that both
+  spokes extend can pick an environment by parameter (`"ring-profile-${param:ring.profile}-env"`). When spoke B's
+  profile exists only on a newer platform, the error is written against the base, but only spoke B fails, and the
+  info line names spoke B's file. The same goes for a `${var:}` in a shared module or workspace that only spoke B's
+  environment doesn't declare. An error the base has for every spoke, such as an environment name it writes
+  without a parameter, still fails every spoke that extends it.
 - **Information findings about other documents** (`document_unreferenced`, for example) are left out.
 - **`strata validate` without `--deployment` checks everything**, as before. Run it in the pipeline that merges
   changes, so a broken spoke is still caught, just not by another spoke's build.

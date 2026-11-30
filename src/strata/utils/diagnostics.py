@@ -75,6 +75,12 @@ class Diagnostic:
     some deployments keeps the finding when any of these is in its scope (docs/work/scoped-validation.md). Not
     rendered: the message names them."""
 
+    subject: str | None = None
+    """The file of the document the finding was computed for, when that is not the document in `source`: a problem
+    with one leaf's `${param:}` values, filed on the base that holds the token. A run scoped to some deployments
+    judges the finding by this file instead of `source` (docs/work/scoped-validation.md). Not rendered: the message
+    says `(for name)`."""
+
     def __str__(self) -> str:
         """Render as `source: location: message [code]`, omitting empty parts."""
         parts = [part for part in (self.source, self.location) if part]
@@ -115,6 +121,7 @@ class Diagnostics:
         code: str | None = None,
         hint: str | None = None,
         related: tuple[str, ...] = (),
+        subject: str | None = None,
     ) -> None:
         """Record one finding."""
         self.items.append(
@@ -126,6 +133,7 @@ class Diagnostics:
                 code=code,
                 hint=hint,
                 related=related,
+                subject=subject,
             )
         )
 
@@ -141,7 +149,7 @@ class Diagnostics:
         """Record an informational finding — never a failure."""
         self.add(Severity.INFO, message, **kwargs)
 
-    def extend(self, other: "Diagnostics", *, source: str | None = None) -> None:
+    def extend(self, other: "Diagnostics", *, source: str | None = None, subject: str | None = None) -> None:
         """Merge another bag into this one — the bottom-up push.
 
         Args:
@@ -149,13 +157,17 @@ class Diagnostics:
             source: Attributed to any finding that does not already name one,
                 so a service can report on a document without knowing which
                 file the controller read it from.
+            subject: Attributed the same way to `Diagnostic.subject`: the file of
+                the document the findings were computed for, when a check judges
+                a shared document once per deployment.
         """
         for item in other.items:
+            # `replace()` keeps every other field, `hint` included: rebuilding the finding by hand once dropped it.
             if source is not None and item.source is None:
-                # `replace()` keeps every other field, `hint` included: rebuilding the finding by hand once dropped it.
-                self.items.append(replace(item, source=source))
-            else:
-                self.items.append(item)
+                item = replace(item, source=source)
+            if subject is not None and item.subject is None:
+                item = replace(item, subject=subject)
+            self.items.append(item)
 
     # -- querying ---------------------------------------------------------
 

@@ -1,8 +1,8 @@
 # Scoped validation — Work
 
-- Status: in-progress — phases 1-4 built, for 2.13.0; open: an opt-out flag, a folder selector (see "Remaining
+- Status: in-progress — phases 1-5 built, for 2.13.0; open: an opt-out flag, a folder selector (see "Remaining
   Work")
-- Last updated: 2026-11-29
+- Last updated: 2026-11-30
 
 ## Overview
 
@@ -136,6 +136,57 @@ workspace, version documents one deployment lists, an audit sink and its workspa
 
 The audit behind these lists ran the whole test suite with `resolve()` recording every finding's code and source:
 121 codes, every finding naming a YAML file except the three above.
+
+### A finding computed for another document
+
+Found by the team after 2.13.0 was merged: a base shared by several spokes picks a value by parameter, and one
+spoke's value only exists on a newer platform.
+
+```yaml
+# the ring base every ring deployment extends
+spec:
+  partial: true
+  environments:
+    - "ring-profile-${param:ring.profile}-env"   # platform v1.0.0 defines standard and disposable; v1.1.0 adds premium
+```
+
+Spoke B sets `ring.profile: premium` and spoke A sets `standard`, both on v1.0.0. B's resolved chain names an
+environment that doesn't exist, which is correct. But the finding is filed on the **base**, the document holding
+the token, with B named only in the text (`... (for ring-b)`). The base is in A's scope, so A's build fails with B's
+error, and the `outside_scope` line can't count it.
+
+The file rule judges a finding by the document that holds the text. A finding computed **for** one document from
+another document's text needs a second file: the one it was computed for. `Diagnostic.subject` holds it:
+
+- **`subject`**: the file of the document the finding was computed for, when that is not the document in
+  `source`. A scoped run judges such a finding by `subject` alone: kept when that file is in the scope, counted
+  otherwise, and the `outside_scope` line names the subject's file (B's leaf), not the base. Not rendered, like
+  `related`: the message already says `(for name)`.
+- **Set** wherever a finding about one document is filed on another:
+  - `deployment_resolution.py`: the `per_leaf` problems and findings of a deployment chain's `${param:}`
+    substitution (the team's case);
+  - `document_chains.py`: a `meta.name_rule` that can't be filled, and an environment's or tenant's spec
+    substitution problems;
+  - `semantic_checks.py`, found by the audit below: the value-token check judges every document a deployment
+    reaches (a module, a workspace, a DNS zone) against that deployment's environments, artifacts and tenant
+    (`undeclared_value_token`, `unavailable_deployment_token`, `unavailable_artifact_token` and the rest of that
+    loop), and `undeclared_script_value` judges the workspace's `script.values` the same way. A `${var:}` in a
+    shared module that only spoke B's environment doesn't declare was the same gap.
+- **Not set** on a finding that is the same for every leaf (`per_leaf` false: a name a base writes literally). That
+  is a problem in the base itself, so every scope that uses the base keeps it, which is right.
+
+Two alternatives were weighed and dropped. Resolving only the scope's chains in a scoped run would hide B's problem
+completely, so the `outside_scope` count would no longer say something elsewhere is broken. Matching by the
+deployment's name instead of its file would be finer than every other rule here, which matches by file.
+
+The audit ran the whole test suite with `resolve()` recording every finding without a `subject` whose message
+quotes a deployment, environment or tenant held in another file than the finding's own. Before the fix it found the
+four token and script-value codes above. After it, what is left is either filed on the deployment's own file
+(`tenant_geography_mismatch`, `name_rule_mismatch`, `environment_not_listable`, `tenant_not_selectable`,
+`undeclared_value_token` in the deployment itself, `unknown_reference` on a leaf), a base's literal error
+(`unknown_reference` with no `${param:}`), or about version documents, not a deployment (`version_document_unlisted`,
+`version_pin_unused`, `promotion_orphan_ring`, `promotion_slot_duplicate`: an environment named `prd` matched the
+ring name).
 
 ### The info line
 
@@ -291,6 +342,23 @@ The second and fourth rows are the team's acceptance test.
 - Tests: the build's record with a broken sibling and clean (`test_validation_scope.py`); the manifest's record,
   scoped and unscoped (`test_audit_run.py`).
 
+### Phase 5 — ✅ DONE (2026-11-30) — findings computed for another document
+
+- `Diagnostic.subject` (not in `to_dict()`); `Diagnostics.add(..., subject=...)` and `extend(..., subject=...)`,
+  which sets it on findings that have none, as `source` is set.
+- Set at the three places that write `(for {name})`: `resolve_deployments()` for `per_leaf` problems,
+  `check_name_rules()` and the environment and tenant spec substitution in `document_chains.py`. Set by the
+  value-token check on every reached document other than the deployment itself, and by `_check_script_values()`.
+- `ValidationScope.holds()`: a finding with a `subject` is held when the subject's file is in the scope.
+  `ScopeFilter.split()` counts and names it by that file.
+- Tests in `test_validation_scope.py`: the team's case (a partial base picking an environment by parameter, two
+  leaves, one value missing) through `require_valid()` and the CLI (`build run ring-a` passes with `outside_scope`
+  naming ring-b's file, `validate --deployment ring-a --strict` passes, `build run ring-b` fails with the unknown
+  environment, a full `validate` fails); a base's literal error still fails every scope; an environment chain; a
+  shared module's `${var:}`; `holds()` and `extend()`. Run against the 2.13.0 rule, every test but the literal-error
+  one fails.
+- CHANGELOG under 2.13.0, which isn't tagged yet (2.12.0 isn't either; GitHub's latest release is 2.11.0).
+
 ## Related Decisions
 
 - [ADR-0022](../decisions/0022-strata-build-run.md) — `build run` renders and never executes; it starts from a valid
@@ -311,6 +379,11 @@ The second and fourth rows are the team's acceptance test.
   move this doc to `docs/design/`.
 
 ## Changelog
+
+- 2026-11-30: Phase 5 built, after the team tested 2.13.0: a base shared by several spokes and picking a value by
+  `${param:}` failed every spoke when one spoke's value didn't exist. `Diagnostic.subject` judges a finding by the
+  document it was computed for. The audit found the value-token and script-value checks did the same with shared
+  modules and workspaces.
 
 - 2026-11-30: Code review fixes. An unparseable selected deployment names the unread files instead of a bare
   "Unknown deployment"; only `UnknownDeploymentError` becomes a usage error; carried notices survive a command that

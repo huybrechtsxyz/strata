@@ -236,6 +236,7 @@ def check_name_rules(
                 source=str(holder_entry.source),
                 location=problem.location,
                 code=problem.code,
+                subject=str(entry.source),
             )
         if problems or expected == name:
             continue
@@ -318,6 +319,7 @@ def _resolve(
                 source=str(holder_entry.source),
                 location=problem.location,
                 code=problem.code,
+                subject=str(entry.source),
             )
         failed = failed or bool(problems)
         merged = merge(merged, own)
