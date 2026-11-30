@@ -1912,7 +1912,7 @@ def _check_deployment_value_tokens(index: DocumentIndex, resolved: dict[str, Dep
             if reached.model is deployment:
                 found = _without_disabled_verify_checks(found, deployment)
             # A shared document (a module, a workspace) is judged once per deployment, against that deployment's
-            # environments and values: each finding is about the deployment (docs/work/scoped-validation.md).
+            # environments and values: each finding is about the deployment (docs/design/scoped-validation.md).
             subject = None if str(reached.source) == str(entry.source) else str(entry.source)
             diagnostics.extend(found, source=str(reached.source), subject=subject)
     return diagnostics

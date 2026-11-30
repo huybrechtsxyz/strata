@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a run scoped to some deployments needs (docs/work/scoped-validation.md).
+"""What a run scoped to some deployments needs (docs/design/scoped-validation.md).
 
 A command that names a deployment fails only on the documents that deployment needs. This module works out which
 those are; applying the scope to a run's findings is `SolutionContext`'s job.
@@ -208,7 +208,7 @@ class ScopeOutcome:
 
 
 class ScopeFilter:
-    """Sorts a scoped run's findings into reported and left out (docs/work/scoped-validation.md).
+    """Sorts a scoped run's findings into reported and left out (docs/design/scoped-validation.md).
 
     A finding is reported when the scope holds it (`ValidationScope.holds()`) or when it comes from the file of a
     failed document the scope needs. A finding from a file whose failure cannot be judged (YAML that did not parse,

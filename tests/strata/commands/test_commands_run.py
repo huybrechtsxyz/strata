@@ -331,7 +331,7 @@ def test_a_passing_run_is_never_given_a_finding():
 
 
 # ---------------------------------------------------------------------------
-# Carried findings (a scoped run's notices, docs/work/scoped-validation.md)
+# Carried findings (a scoped run's notices, docs/design/scoped-validation.md)
 # ---------------------------------------------------------------------------
 
 

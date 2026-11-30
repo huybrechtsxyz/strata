@@ -156,7 +156,7 @@ class FailedDocument:
     """A document, or a whole file, the loader reported an error on instead of indexing.
 
     Kept beside the findings so a run scoped to some deployments can tell whether it needs the document
-    (docs/work/scoped-validation.md, "Load errors"). `kind` and `name` are read from the raw mapping, so they are
+    (docs/design/scoped-validation.md, "Load errors"). `kind` and `name` are read from the raw mapping, so they are
     there even when the schema rejected the document; both are `None` when the file did not parse, and `name` is
     `None` when the document has no readable `meta.name`.
     """

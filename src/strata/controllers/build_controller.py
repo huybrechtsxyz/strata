@@ -378,7 +378,7 @@ def write_resolved_manifest(
     R1): which commit of the solution and of each git remote the build took its files from. `build_run()` writes
     the file before it copies any source and again, with these keys, once every source is copied.
 
-    `validation` (`ScopeOutcome.record()`, docs/work/scoped-validation.md) says the build was validated for its
+    `validation` (`ScopeOutcome.record()`, docs/design/scoped-validation.md) says the build was validated for its
     deployment only: the scope, how many errors and warnings outside it were not reported, and which documents
     outside it failed to load. Left out when the build's validation was not scoped.
     """
