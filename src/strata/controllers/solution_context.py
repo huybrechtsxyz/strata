@@ -29,7 +29,13 @@ from strata.controllers.promotion_controller import validate_promotions
 from strata.controllers.references import validate_references
 from strata.controllers.semantic_checks import run_semantic_checks
 from strata.controllers.solution_controller import SolutionController, find_solution_root
-from strata.controllers.validation_scope import ScopeFilter, ScopeOutcome, outside_scope_finding, validation_scope
+from strata.controllers.validation_scope import (
+    ScopeFilter,
+    ScopeOutcome,
+    UnknownDeploymentError,
+    outside_scope_finding,
+    validation_scope,
+)
 from strata.controllers.version_composition import VersionMatrix
 from strata.controllers.version_pins import check_version_pins
 from strata.models.deployment_model import DeploymentModel
@@ -147,19 +153,19 @@ class SolutionContext:
             scope = validation_scope(
                 index, resolved_deployments, deployments, manifest_path(self.root), self.controller.failed
             )
-        except LookupError as exc:
-            message = str(exc.args[0]) if exc.args else str(exc)
-            raise UsageError(f"{message[:1].upper()}{message[1:]}.") from exc
+        except UnknownDeploymentError as exc:
+            raise UsageError(exc.describe(self.root)) from exc
         sorter = ScopeFilter(scope, self.controller.failed)
 
         load_findings = sorter.split(self.diagnostics.items)
         self.diagnostics.items[:] = load_findings.items
         found = Diagnostics()
-        if self.ok:
+        checked = self.ok
+        if checked:
             passes = self._run_passes(Diagnostics(), resolved_deployments, resolution_diagnostics, merge=False)
             found.extend(sorter.split(passes.items))
 
-        outcome = sorter.outcome()
+        outcome = sorter.outcome(checked=checked)
         object.__setattr__(self, "scope_outcome", outcome)
         summary = outside_scope_finding(outcome, self.root)
         if summary is not None:

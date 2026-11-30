@@ -28,5 +28,5 @@ def open_valid(run: CommandRun, path: Path | None, deployment: str | None) -> So
     """
     context = open_solution(resolve_work_path(path)).require_valid(deployments=[deployment] if deployment else None)
     if context.scope_outcome is not None:
-        run.carry(context.scope_outcome.notices(context.root))
+        run.carry(context.scope_outcome.notices(context.root), root=context.root)
     return context

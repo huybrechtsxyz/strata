@@ -87,7 +87,10 @@ def validate_command(
             # The scope decides which load errors count, so there is no "did everything load" gate here. The unused
             # artifact lint is left out: it judges every deployment's images, which a scope does not cover.
             context.resolve(deployments=deployments)
-            run.step("checked what the scope needs")
+            if context.scope_outcome is None or context.scope_outcome.checked:
+                run.step("checked what the scope needs")
+            else:
+                run.step("cross-document checks skipped — a document the scope needs did not load")
         elif context.ok:
             run.step("schema validated")
             context.resolve()

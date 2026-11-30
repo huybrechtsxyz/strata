@@ -59,7 +59,7 @@ need:
 
 The code is `controllers/validation_scope.py`: `validation_scope()` builds a `ValidationScope` holding the selected
 deployments, the reached `(kind, name)` set, and the files those documents live in. An unknown deployment name is
-a `LookupError`.
+an `UnknownDeploymentError` (its own type, so a `KeyError` from a bug in the walk isn't taken for a mistyped name).
 
 A finding fails a scoped run only when it is about a document in the scope. Otherwise it's counted and summarised
 in one info line. An unscoped run, such as `strata validate` without `--deployment`, behaves exactly as today.
@@ -97,7 +97,9 @@ In a scoped run:
   unscoped `strata validate` reports it as an error.
 - **A failed solution-wide document** (a `Configuration` that doesn't validate) always fails the run.
 - **A selected deployment that failed to load** is in the scope, with nothing reached from it, so the run fails
-  with its own load error, not "unknown deployment".
+  with its own load error, not "unknown deployment". When its file doesn't parse, the loader has no name to
+  match, so the name is unknown: the usage error then names the files it couldn't read a name from, since one
+  may define it.
 
 Load findings are matched by file like every other finding. A file that holds a document in the scope keeps all
 its findings, so a broken document beside a needed one in the same file still fails the run.
@@ -139,7 +141,7 @@ The audit behind these lists ran the whole test suite with `resolve()` recording
 
 A scoped run that dropped anything ends with one info finding, code `outside_scope`:
 
-> 14 findings in 3 files outside the scope of deployment `spoke-a` were not reported, including 2 documents that
+> 14 findings in 3 files outside the scope of deployment `spoke-a` were not reported, including 2 files that
 > failed to load: `deploy/hubs/zone-1/spoke-b/deployment.yaml`, ... Run `strata validate` to see them.
 
 It names the files (up to a limit), so nothing is skipped silently. It's an info, not a warning: the team runs
@@ -162,8 +164,10 @@ It names the files (up to a limit), so nothing is skipped silently. It's an info
 
 A command that passes reports none of its validation findings, only its own. A scoped run would then leave things
 out silently, so `ScopeOutcome.notices()` (the `outside_scope` summary and any finding downgraded to a warning) is
-handed to `CommandRun.carry()`, which reports it ahead of the command's own findings, or on its own when the command
-reports nothing. A clean scoped run has no notices, so its output is unchanged.
+handed to `CommandRun.carry()`, which reports it ahead of the command's own findings, on its own when the command
+reports nothing, and beside the error when the command fails for another reason. A carried warning never explains
+a failure: it is about another document, so a run that failed without a finding of its own still gets
+`unexplained_failure`. A clean scoped run has no notices, so its output is unchanged.
 
 `require_valid()` takes the scope: `require_valid(deployments=[name])`. `resolve()` takes it too. A name that is
 neither a deployment nor one that failed to load is a `UsageError` ("Unknown deployment: x."). Without
@@ -307,6 +311,14 @@ The second and fourth rows are the team's acceptance test.
   move this doc to `docs/design/`.
 
 ## Changelog
+
+- 2026-11-30: Code review fixes. An unparseable selected deployment names the unread files instead of a bare
+  "Unknown deployment"; only `UnknownDeploymentError` becomes a usage error; carried notices survive a command that
+  fails for another reason and never explain a failure; a scoped `validate` says when a needed load failure skipped
+  the cross-document checks (`ScopeOutcome.checked`); the summary counts files that failed to load, not documents;
+  `entry_of()` shared with `document_reachability.py`. A probe broke a sibling deployment seven ways (missing
+  workspace, `extends`, tenant, version or environment, no workspace, extending itself) and ran the scoped
+  commands over it: none crashed. Not covered by the probe: promotion rings and version documents.
 
 - 2026-11-29: A command refused by validation reports the findings, not only "Validation failed".
 

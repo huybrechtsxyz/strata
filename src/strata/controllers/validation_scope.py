@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from strata.controllers.document_reachability import Node, reference_edges, walk_references
+from strata.controllers.document_reachability import Node, entry_of, reference_edges, walk_references
 from strata.controllers.solution_controller import DocumentIndex, FailedDocument
 from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import DeploymentModel
@@ -89,6 +89,32 @@ class ValidationScope:
         return any(source_file(source) in self.files for source in (finding.source, *finding.related))
 
 
+class UnknownDeploymentError(LookupError):
+    """A selected name is neither a deployment in the index nor one that failed to load.
+
+    Its own type, so a `KeyError` from a bug in the walk is never taken for a mistyped name.
+    """
+
+    def __init__(self, names: Sequence[str], unread: Sequence[str]) -> None:
+        super().__init__(f"unknown deployment{'s' if len(names) > 1 else ''}: {', '.join(names)}")
+        self.names = tuple(names)
+        self.unread = tuple(unread)
+        """Files the loader could not read a kind or name from (`str(path)`, sorted): one of them may define it."""
+
+    def describe(self, root: Path) -> str:
+        """The message a user sees: the names, and the unread files relative to `root` when there are any."""
+        names = ", ".join(self.names)
+        message = f"Unknown deployment{'s' if len(self.names) > 1 else ''}: {names}."
+        if not self.unread:
+            return message
+        files = ", ".join(_display(file, root) for file in self.unread)
+        count = len(self.unread)
+        return (
+            f"{message} {count} file{'s' if count != 1 else ''} could not be read and may define "
+            f"{'it' if len(self.names) == 1 else 'them'}: {files}. Run 'strata validate' to see why."
+        )
+
+
 def validation_scope(
     index: DocumentIndex,
     resolved: dict[str, DeploymentModel],
@@ -107,20 +133,25 @@ def validation_scope(
             nothing reached from it: its own load error is what the run reports.
 
     Raises:
-        LookupError: A name is neither a deployment in the index nor one that failed to load.
+        UnknownDeploymentError: A name is neither a deployment in the index nor one that failed to load. It names
+            the files whose kind or name could not be read (unparseable YAML), since one of them may define it.
     """
-    failed_deployments = {item.name for item in failed if item.kind == PlatformKind.DEPLOYMENT.value}
+    deployment = PlatformKind.DEPLOYMENT.value
+    failed_deployments = {item.name for item in failed if item.kind == deployment}
     present = [name for name in deployments if index.get(PlatformKind.DEPLOYMENT, name) is not None]
     unknown = [name for name in deployments if name not in present and name not in failed_deployments]
     if unknown:
-        raise LookupError(f"unknown deployment{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}")
+        unread = {
+            str(item.source) for item in failed if item.kind is None or (item.kind == deployment and not item.name)
+        }
+        raise UnknownDeploymentError(unknown, sorted(unread))
 
-    roots = [(PlatformKind.DEPLOYMENT.value, name) for name in present]
+    roots = [(deployment, name) for name in present]
     reached = walk_references(index, reference_edges(index, resolved, as_written=True), roots)
-    reached |= {(PlatformKind.DEPLOYMENT.value, name) for name in deployments}
+    reached |= {(deployment, name) for name in deployments}
     files = {str(manifest)}
-    for kind, name in reached:
-        entry = index.get(PlatformKind(kind), name) if kind in _KIND_VALUES else None
+    for node in reached:
+        entry = entry_of(index, node)
         if entry is not None:
             files.add(str(entry.source))
     for entry in index.all():
@@ -128,8 +159,6 @@ def validation_scope(
             files.add(str(entry.source))
     return ValidationScope(tuple(deployments), frozenset(reached), frozenset(files))
 
-
-_KIND_VALUES = frozenset(kind.value for kind in PlatformKind)
 
 #: How many files the `outside_scope` finding names before "and N more".
 _NAMED_FILES = 5
@@ -151,6 +180,9 @@ class ScopeOutcome:
 
     unjudged: tuple[Diagnostic, ...] = ()
     """The findings reported as warnings because the run cannot tell whether it needs their file."""
+
+    checked: bool = True
+    """Whether the cross-document checks ran: not when a document the scope needs failed to load."""
 
     def record(self, root: Path) -> dict[str, Any]:
         """What the build and the audit manifest record as `validation`: the deployments the run was scoped to, how
@@ -199,8 +231,11 @@ class ScopeFilter:
         """The findings to report; the rest are counted (errors and warnings) or dropped (information)."""
         kept = Diagnostics()
         for item in findings:
-            file = source_file(item.source) if item.source is not None else None
-            if self.scope.holds(item) or file in self._needed:
+            if item.source is None or self.scope.holds(item):
+                kept.items.append(item)
+                continue
+            file = source_file(item.source)
+            if file in self._needed:
                 kept.items.append(item)
             elif file in self._unjudged:
                 downgraded = _unjudged(item)
@@ -208,17 +243,18 @@ class ScopeFilter:
                 self._downgraded.append(downgraded)
             elif item.severity is not Severity.INFO:
                 self._outside += 1
-                self._outside_files.add(file or "")
+                self._outside_files.add(file)
         return kept
 
-    def outcome(self) -> ScopeOutcome:
-        """What was left out so far."""
+    def outcome(self, *, checked: bool = True) -> ScopeOutcome:
+        """What was left out so far; `checked` says whether the cross-document checks ran."""
         return ScopeOutcome(
             scope=self.scope,
             outside=self._outside,
             outside_files=tuple(sorted(self._outside_files)),
             failed_outside=tuple(sorted(self._failed_outside & self._outside_files)),
             unjudged=tuple(self._downgraded),
+            checked=checked,
         )
 
 
@@ -248,7 +284,7 @@ def outside_scope_finding(outcome: ScopeOutcome, root: Path) -> Diagnostic | Non
         f" and {len(files) - _NAMED_FILES} more" if len(files) > _NAMED_FILES else ""
     )
     failed = len(outcome.failed_outside)
-    including = f", including {failed} that failed to load" if failed else ""
+    including = f", including {failed} file{'s' if failed != 1 else ''} that failed to load" if failed else ""
     return Diagnostic(
         severity=Severity.INFO,
         message=f"{outcome.outside} finding{'s' if outcome.outside != 1 else ''} in {len(files)} "

@@ -39,7 +39,7 @@ from strata.commands.output import Reporter, format_summary
 from strata.logging.config import configure_logging
 from strata.logging.context import bind_run
 from strata.utils.argv import command_line
-from strata.utils.diagnostics import Diagnostics, Severity
+from strata.utils.diagnostics import Diagnostic, Diagnostics, Severity
 from strata.utils.errors import StrataError, ValidationError
 
 
@@ -71,6 +71,8 @@ class CommandRun:
         self._document_count: int | None = None
         self._header_written = False
         self._carried = Diagnostics()
+        self._carried_root: Path | None = None
+        self._carried_all: list[Diagnostic] = []
 
     # -- description ------------------------------------------------------
 
@@ -101,13 +103,18 @@ class CommandRun:
         self._ensure_header()
         self.reporter.step(message)
 
-    def carry(self, diagnostics: Diagnostics) -> None:
+    def carry(self, diagnostics: Diagnostics, *, root: Path | None = None) -> None:
         """Findings found before the command's own work, to report ahead of its findings.
 
         A scoped run's notices (`ScopeOutcome.notices()`): a build that passed must still say what its validation
-        left out. Reported with the command's first `report()`, or on their own when it reports nothing.
+        left out. Reported with the command's first `report()`, on their own when it reports nothing, and beside
+        the error when it fails. They never explain a failure (`_explain_unexplained_failure()`): they are about
+        other documents. `root` makes their paths relative when the command reports without a root of its own.
         """
         self._carried.extend(diagnostics)
+        self._carried_all.extend(diagnostics.items)
+        if root is not None:
+            self._carried_root = root
 
     def report(
         self,
@@ -121,6 +128,7 @@ class CommandRun:
         if self._carried.items:
             diagnostics = Diagnostics(items=[*self._carried.items, *diagnostics.items])
             self._carried = Diagnostics()
+            root = root or self._carried_root
         self._reported = diagnostics
         self._root = root
         self._document_count = document_count
@@ -147,7 +155,10 @@ class CommandRun:
         reason. That is a strata bug, and the finding says so.
         """
         reported = self._reported
-        if reported.of(Severity.ERROR) or reported.of(Severity.WARNING):
+        own = Diagnostics(
+            items=[item for item in reported.items if not any(item is carried for carried in self._carried_all)]
+        )
+        if own.of(Severity.ERROR) or own.of(Severity.WARNING):
             return
         finding = Diagnostics()
         finding.error(
@@ -175,19 +186,28 @@ class CommandRun:
         failed" alone sends the user to `strata validate` to learn why, and a
         build scoped to one deployment must show which of its documents failed.
         Its findings are reported as `validate` reports them, then the footer.
+
+        Carried notices (`carry()`) are reported too, whatever the error: a deploy that fails after a scoped
+        validation must still say what that validation left out.
         """
         if isinstance(error, ValidationError) and error.diagnostics.items:
             self.ok = False
             self.report(error.diagnostics, root=error.root or self._root)
             self.reporter.footer(False, self._summary)
             return exit_code_for(error)
+        carried = self._carried
+        root = self._root or self._carried_root
+        self._carried = Diagnostics()
         if self.output == "json":
-            diagnostics = Diagnostics()
+            diagnostics = Diagnostics(items=list(carried.items))
             diagnostics.error(str(error), code=type(error).__name__)
             self._ensure_header()
-            self.reporter.diagnostics(diagnostics)
+            self.reporter.diagnostics(diagnostics, root=root)
             self.reporter.footer(False, "")
         else:
+            if carried.items:
+                self._ensure_header()
+                self.reporter.diagnostics(carried, root=root)
             click.echo(click.style(f"error: {error}", fg="red"), err=True)
         return exit_code_for(error)
 

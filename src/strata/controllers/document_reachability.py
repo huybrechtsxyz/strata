@@ -125,7 +125,7 @@ def walk_references(index: DocumentIndex, edges: dict[Node, set[Node]], roots: l
         if node in reached:
             continue
         reached.add(node)
-        found = index.get(PlatformKind(node[0]), node[1]) if node[0] in _KIND_VALUES else None
+        found = entry_of(index, node)
         targets = set(edges.get(node, set()))
         if found is not None:
             targets |= _value_token_targets(found.model)
@@ -145,7 +145,14 @@ def reached_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]
     return walk_references(index, reference_edges(index, resolved), roots)
 
 
-_KIND_VALUES = {kind.value for kind in PlatformKind}
+_KIND_VALUES = frozenset(kind.value for kind in PlatformKind)
+
+
+def entry_of(index: DocumentIndex, node: Node) -> IndexEntry | None:
+    """The indexed document `node` names; `None` when nothing indexes it or its kind is not a kind strata knows (a
+    `${value:}` token can name anything)."""
+    kind, name = node
+    return index.get(PlatformKind(kind), name) if kind in _KIND_VALUES else None
 
 
 def _is_partial(entry: IndexEntry) -> bool:

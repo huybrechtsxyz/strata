@@ -14,7 +14,12 @@ from strata.commands.exit_codes import EXIT_SUCCESS, EXIT_USAGE, EXIT_VALIDATION
 from strata.controllers.deployment_resolution import resolve_deployment_chains
 from strata.controllers.solution_context import SolutionContext, open_solution
 from strata.controllers.solution_controller import FailedDocument
-from strata.controllers.validation_scope import ValidationScope, source_file, validation_scope
+from strata.controllers.validation_scope import (
+    UnknownDeploymentError,
+    ValidationScope,
+    source_file,
+    validation_scope,
+)
 from strata.utils.diagnostics import Diagnostic, Diagnostics, Severity
 from strata.utils.errors import UsageError, ValidationError
 from strata.utils.layout import manifest_path
@@ -125,8 +130,21 @@ def test_two_deployments_scope_both(tmp_path: Path):
 def test_an_unknown_deployment_is_refused(tmp_path: Path):
     context = open_solution(_hub(tmp_path))
 
-    with pytest.raises(LookupError, match="unknown deployment: spoke-c"):
+    with pytest.raises(UnknownDeploymentError, match="unknown deployment: spoke-c") as refused:
         _scope(context, "spoke-c")
+    assert refused.value.unread == ()
+
+
+def test_a_bug_in_the_walk_is_not_taken_for_an_unknown_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """`KeyError` is a `LookupError` too; only `UnknownDeploymentError` becomes a usage error."""
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise KeyError("spoke-a")
+
+    monkeypatch.setattr("strata.controllers.validation_scope.reference_edges", broken)
+
+    with pytest.raises(KeyError):
+        open_solution(_hub(tmp_path)).require_valid(deployments=["spoke-a"])
 
 
 def test_a_solution_wide_document_is_in_every_scope(tmp_path: Path):
@@ -321,7 +339,7 @@ def test_a_siblings_schema_failure_does_not_fail_the_scope(tmp_path: Path):
     context = open_solution(root).require_valid(deployments=["spoke-a"])
 
     summary = _outside(context)
-    assert "including 1 that failed to load" in summary.message
+    assert "including 1 file that failed to load" in summary.message
     assert context.scope_outcome is not None
     assert context.scope_outcome.failed_outside == (str(root / "deploy/hub/spoke-b/environment.yaml"),)
 
@@ -359,7 +377,7 @@ def test_an_unknown_kind_in_a_sibling_does_not_fail_the_scope(tmp_path: Path):
     context = open_solution(root).require_valid(deployments=["spoke-a"])
 
     assert "unknown_kind" not in _codes(context)
-    assert "including 1 that failed to load" in _outside(context).message
+    assert "including 1 file that failed to load" in _outside(context).message
 
 
 def test_an_unparseable_file_is_a_warning_in_a_scoped_run(tmp_path: Path):
@@ -401,8 +419,38 @@ def test_a_broken_solution_wide_document_fails_every_scope(tmp_path: Path):
 
 
 def test_an_unknown_deployment_is_a_usage_error(tmp_path: Path):
-    with pytest.raises(UsageError, match="Unknown deployment: spoke-c"):
+    with pytest.raises(UsageError, match="Unknown deployment: spoke-c") as refused:
         open_solution(_hub(tmp_path)).require_valid(deployments=["spoke-c"])
+    assert "could not be read" not in str(refused.value)
+
+
+def test_an_unparseable_selected_deployment_names_the_file_it_may_be_in(tmp_path: Path):
+    """The loader cannot read a name from YAML that does not parse, so the deployment is unknown; the message says
+    which file may define it instead of hiding the parse error."""
+    root = _hub(tmp_path)
+    (root / "deploy/hub/spoke-b/deployment.yaml").write_text("kind: deployment\nmeta: [unclosed\n", encoding="utf-8")
+
+    with pytest.raises(UsageError) as refused:
+        open_solution(root).require_valid(deployments=["spoke-b"])
+
+    message = str(refused.value)
+    assert message.startswith("Unknown deployment: spoke-b. 1 file could not be read and may define it:")
+    assert "deploy/hub/spoke-b/deployment.yaml" in message and str(root) not in message
+    assert "strata validate" in message
+    open_solution(root).require_valid(deployments=["spoke-a"])  # a warning there, not a failure
+
+
+def test_a_needed_load_failure_records_that_the_checks_did_not_run(tmp_path: Path):
+    root = _hub(tmp_path)
+    _write(root, "deploy/hub/spoke-b/environment.yaml", "environment", "prd-b", "  partial: maybe\n")
+
+    context = open_solution(root)
+    context.resolve(deployments=["spoke-b"])
+    assert context.scope_outcome is not None and not context.scope_outcome.checked
+
+    context = open_solution(root)
+    context.resolve(deployments=["spoke-a"])
+    assert context.scope_outcome is not None and context.scope_outcome.checked
 
 
 def test_the_summary_names_at_most_five_files(tmp_path: Path):
@@ -465,6 +513,19 @@ def test_validate_strict_fails_on_an_unparseable_file_in_a_scoped_run(tmp_path: 
 
     assert _cli("validate", root, "--deployment", "spoke-a")[0] == EXIT_SUCCESS
     assert _cli("validate", root, "--deployment", "spoke-a", "--strict")[0] == EXIT_VALIDATION
+
+
+def test_validate_says_when_a_needed_load_failure_skipped_the_checks(tmp_path: Path):
+    root = _hub(tmp_path)
+    _write(root, "deploy/hub/spoke-b/environment.yaml", "environment", "prd-b", "  partial: maybe\n")
+
+    failed = CliRunner().invoke(cli, ["validate", str(root), "--deployment", "spoke-b"])
+    passed = CliRunner().invoke(cli, ["validate", str(root), "--deployment", "spoke-a"])
+
+    assert failed.exit_code == EXIT_VALIDATION
+    assert "cross-document checks skipped" in failed.output and "checked what the scope needs" not in failed.output
+    assert passed.exit_code == EXIT_SUCCESS
+    assert "checked what the scope needs" in passed.output
 
 
 def test_build_run_is_scoped_to_its_deployment_and_says_what_it_left_out(tmp_path: Path):
