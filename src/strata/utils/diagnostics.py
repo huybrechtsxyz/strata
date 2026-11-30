@@ -72,13 +72,13 @@ class Diagnostic:
 
     related: tuple[str, ...] = ()
     """Other files the finding is about, when it compares documents but is reported on one of them. A run scoped to
-    some deployments keeps the finding when any of these is in its scope (docs/work/scoped-validation.md). Not
+    some deployments keeps the finding when any of these is in its scope (docs/design/scoped-validation.md). Not
     rendered: the message names them."""
 
     subject: str | None = None
     """The file of the document the finding was computed for, when that is not the document in `source`: a problem
     with one leaf's `${param:}` values, filed on the base that holds the token. A run scoped to some deployments
-    judges the finding by this file instead of `source` (docs/work/scoped-validation.md). Not rendered: the message
+    judges the finding by this file instead of `source` (docs/design/scoped-validation.md). Not rendered: the message
     says `(for name)`."""
 
     def __str__(self) -> str:

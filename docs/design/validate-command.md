@@ -125,8 +125,8 @@ Every command that takes a deployment opens the solution through
 `commands/solution_open.py`'s `open_valid()`, scoped to it, except `audit`,
 whose DEPLOYMENT names records. A passing command reports the scope's
 notices through `CommandRun.carry()`. `validate --deployment` skips the
-unused-artifact lint, which judges every deployment. The design, the audits
-behind it and what is still open are in `scoped-validation.md` (work doc).
+unused-artifact lint, which judges every deployment. The design and the
+audits behind it are in [scoped-validation.md](scoped-validation.md).
 
 ## Related Decisions
 

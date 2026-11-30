@@ -3092,7 +3092,7 @@ spec:
     assert context.ok  # warning, not an error — does not fail validate
     [finding] = [d for d in context.diagnostics.warnings if d.code == "dns_zone_declared_twice"]
     assert any("example.com" in m for m in context.diagnostics.messages(Severity.WARNING))
-    # Reported on one file, related to the other, so a run scoped to either keeps it (docs/work/scoped-validation.md).
+    # Reported on one file, related to the other, so a run scoped to either keeps it (docs/design/scoped-validation.md).
     assert {finding.source, *finding.related} == {str(root / "dns.yaml"), str(root / "dns-other-tenant.yaml")}
 
 

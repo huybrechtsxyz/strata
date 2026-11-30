@@ -51,7 +51,7 @@ class SolutionContext:
     controller: SolutionController
     diagnostics: Diagnostics
     scope_outcome: ScopeOutcome | None = field(default=None, compare=False)
-    """What a scoped `resolve()` left out; `None` until one ran (docs/work/scoped-validation.md)."""
+    """What a scoped `resolve()` left out; `None` until one ran (docs/design/scoped-validation.md)."""
 
     @property
     def root(self) -> Path:
@@ -77,7 +77,7 @@ class SolutionContext:
 
         Args:
             deployments: Scope the run to these deployments: fail only on what they need
-                (docs/work/scoped-validation.md). `None` validates the whole solution.
+                (docs/design/scoped-validation.md). `None` validates the whole solution.
 
         Raises:
             ValidationError: Carrying the findings, so the caller can render

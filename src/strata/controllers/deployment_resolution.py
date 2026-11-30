@@ -353,7 +353,7 @@ def resolve_deployments(
                 location=problem.location,
                 code=problem.code,
                 # Found in the holder's text but computed from this leaf's values: a scoped run judges it by the
-                # leaf (docs/work/scoped-validation.md, "A finding computed for another document").
+                # leaf (docs/design/scoped-validation.md, "A finding computed for another document").
                 subject=str(entry.source) if problem.per_leaf else None,
             )
         if merged.problems:

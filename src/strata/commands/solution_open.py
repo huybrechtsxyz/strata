@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opening a solution for a command that acts on one deployment (docs/work/scoped-validation.md).
+"""Opening a solution for a command that acts on one deployment (docs/design/scoped-validation.md).
 
 A command that names a deployment fails only on what that deployment needs: `require_valid(deployments=[...])`.
 What the scope left out is still reported, ahead of the command's own findings, so a build that passed says what

@@ -186,7 +186,7 @@ def test_a_digest_without_a_tag_is_not_a_row_with_no_tag(tmp_path):
 
 
 def test_it_requires_what_the_deployment_needs_to_be_valid(tmp_path):
-    """Scoped to its deployment (docs/work/scoped-validation.md): a broken sibling deployment is reported, not fatal."""
+    """Scoped to its deployment (docs/design/scoped-validation.md): a broken sibling deployment is reported, not fatal."""
     root = _solution(tmp_path)
     _write(root, "broken.yaml", "deployment", "broken", "  workspace: ghost\n  environments:\n    - prd\n")
 

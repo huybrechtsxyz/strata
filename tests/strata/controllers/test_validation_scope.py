@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the scope of a run that names deployments (docs/work/scoped-validation.md)."""
+"""Tests for the scope of a run that names deployments (docs/design/scoped-validation.md)."""
 
 import json
 from pathlib import Path

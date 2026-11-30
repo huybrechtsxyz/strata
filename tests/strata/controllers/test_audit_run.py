@@ -1419,7 +1419,7 @@ def test_manifest_records_the_tags_the_solution_and_a_path_remote_were_built_at(
 
 
 def test_manifest_records_a_scoped_validation_and_what_it_left_out(tmp_path: Path, _terraform_stub):
-    """docs/work/scoped-validation.md: the deploy's own validation, scoped to its deployment, beside a broken
+    """docs/design/scoped-validation.md: the deploy's own validation, scoped to its deployment, beside a broken
     sibling."""
     root = _solution_with_workload(tmp_path)
     build_path, _ = _build(root, tmp_path)
