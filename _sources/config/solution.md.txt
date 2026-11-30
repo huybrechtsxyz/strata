@@ -88,6 +88,25 @@ strata where that checkout is:
   took had uncommitted changes. The deploy's audit manifest copies both under
   `artifacts.repositories.<name>`. The folder must be a git checkout itself, not a plain folder
   inside another repository. See [Which commits were deployed](configuration.md#which-commits-were-deployed).
+
+  `requires` (optional) states which versions of the repository this solution accepts, as a range over
+  the tag the checkout is on:
+
+  ```yaml
+  remotes:
+    - name: iac
+      type: git
+      url: https://github.com/org/iac.git
+      path: ../iac
+      requires: ">=1.4.0 <2.0.0"   # also ">=1.4.0, <2.0.0" or "~> 1.4"
+  ```
+
+  `validate`, and so `build run` and `deploy`, fail with `remote_requires_unmet` when the checkout is
+  on a version tag outside the range, or on a tag that is not a version. A `v` prefix is fine, and a
+  prerelease counts as its version (`v1.5.0-rc1` is in the range above, `v2.0.0-rc1` is not). On a
+  branch or a bare commit, such as a sandbox following `dev`, the range is not checked and an info
+  finding says so (`remote_requires_unchecked`), so `validate --strict` still passes. A checkout
+  that is not there is not checked. The pipeline must fetch tags (Azure DevOps: `fetchTags: true`).
 - **`reference` with `fetch: external`**. Strata expects the checkout at
   `.strata/remotes/<name>/<reference>`, so the pipeline must repeat the ref and place or link its
   checkout there.
@@ -148,7 +167,8 @@ spec:
 Each listed checkout is scanned like the solution root:
 
 - **One namespace.** Its documents join the solution's index, so `validate`, `graph --unreferenced`,
-  `promote status` and `deploy list` see every zone at once. A zone document can `extends` a base in the solution,
+  `promote status` and `deploy list` see every zone at once. A build or deploy of one deployment checks only what
+  it needs; see [Checking one deployment](#checking-one-deployment). A zone document can `extends` a base in the solution,
   and a name defined in two roots is the usual `duplicate_document` error, naming both files.
 - **Paths keep their meaning.** A path inside a document, such as an asset's `source_path`, is still relative to
   the solution root. To take a file from the zone's own repository, name it: `remote: config-zone01`.
@@ -167,8 +187,11 @@ Each listed checkout is scanned like the solution root:
 - **Writes.** A command that edits a document, such as `promote apply`, writes the file where it was found, which
   can be a zone checkout. Commit it there. A new document (`version new`) goes to the solution root unless you pass
   a path.
-- **Path conventions** (`configuration.spec.paths`) describe the solution root's layout and do not judge documents
-  found in a document remote.
+- **Path conventions** (`configuration.spec.paths`) judge a document by its path relative to the root it was found
+  in, as `exclude` does. A zone leaf at `repos/config-zone01/deploy/hubs/zone01/...` is judged as
+  `deploy/hubs/zone01/...`, so write the conventions as `deploy/hubs/{hub}/...` and they hold wherever the pipeline
+  checks the zone out. A deployment whose `layers.follows` names a convention its file is outside of, or that another
+  convention matches instead, is `layers_follows_unmatched`, so a misplaced leaf never passes silently.
 
 In VS Code, open the solution and the zone checkouts as one multi-root workspace. `.vscode/settings.json` in the
 solution maps the schemas for the solution's folder only, so map them for every folder in the `.code-workspace`
@@ -186,6 +209,48 @@ may differ between versions:
 
 Whether to split a solution at all is a separate question. If the reason is different reviewers per zone,
 `CODEOWNERS` on each zone folder is much cheaper than separate repositories.
+
+## Checking one deployment
+
+Hubs and spokes rarely move to a new platform version together. Until every spoke has moved, some spoke does not
+validate against the platform the others use. So a command that acts on one deployment checks only what that
+deployment needs:
+
+- `build run`, every `deploy` subcommand, the `values` commands, `policy`, and `integration` when given a deployment;
+- `strata validate --deployment NAME`, which can be repeated: `--deployment spoke-a --deployment spoke-b`.
+
+What a deployment needs is everything it reaches: its `extends` bases, workspace, tenant, environments and the
+bases they extend, version documents, parameter sets, and every document those name in turn, including through
+`${value:}` tokens. The solution-wide documents count for every deployment: the configuration, provider and
+topology configs, integrations and attribute configs.
+
+An error or warning in another document is not reported. One info line counts them and names the files:
+
+```text
+info  3 findings in 2 files outside the scope of deployment 'spoke-a' were not reported, including 1 file that
+      failed to load: deploy/hubs/zone02/spoke-b/deployment.yaml, deploy/hubs/zone02/spoke-b/environment.yaml.
+      [outside_scope]
+```
+
+- **A document the deployment needs that fails to load** fails the run with its own error, not with the
+  `unknown_reference` it would cause. A name defined twice fails the run when the deployment uses it, since
+  strata cannot tell which copy is meant.
+- **A file strata cannot judge** (YAML that does not parse, a document without a readable kind or name) is a
+  warning, so `validate --strict` still stops on it.
+- **Matching is per file.** A broken document in the same file as one the deployment needs still fails the run.
+- **A problem one deployment's values cause in a shared document belongs to that deployment.** A base that both
+  spokes extend can pick an environment by parameter (`"ring-profile-${param:ring.profile}-env"`). When spoke B's
+  profile exists only on a newer platform, the error is written against the base, but only spoke B fails, and the
+  info line names spoke B's file. The same goes for a `${var:}` in a shared module or workspace that only spoke B's
+  environment doesn't declare. An error the base has for every spoke, such as an environment name it writes
+  without a parameter, still fails every spoke that extends it.
+- **Information findings about other documents** (`document_unreferenced`, for example) are left out.
+- **`strata validate` without `--deployment` checks everything**, as before. Run it in the pipeline that merges
+  changes, so a broken spoke is still caught, just not by another spoke's build.
+
+`build run` records the scope in `resolved.yaml`, and the deploy's audit manifest records its own; see
+[Which commits were deployed](configuration.md#which-commits-were-deployed). The checkout is not touched, so the
+commit record stays clean: there's no need to delete the other spokes' folders before a build.
 
 ## Notes
 

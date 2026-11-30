@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuration (kind: configuration) &mdash; strata 2.11.0 documentation</title>
+  <title>Configuration (kind: configuration) &mdash; strata 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=1647406f"></script>
+      <script src="../_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -222,21 +222,36 @@ the block, no key is checked.</p>
 Every git remote the build copied files from sits under <code class="docutils literal notranslate"><span class="pre">remotes</span></code>, and so does every document remote
 (<code class="docutils literal notranslate"><span class="pre">spec.discovery.remotes</span></code> in <a class="reference internal" href="solution.html#documents-in-other-repositories"><span class="std std-ref">solution.md</span></a>). An asset’s own
 <code class="docutils literal notranslate"><span class="pre">spec.location</span></code> is listed as <code class="docutils literal notranslate"><span class="pre">asset:&lt;name&gt;</span></code>.</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">solution</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">commit</span><span class="p">:</span><span class="w"> </span><span class="nv">5d0e7a9c31...</span><span class="p p-Indicator">,</span><span class="nt"> dirty</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}</span>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">solution</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">ref</span><span class="p">:</span><span class="w"> </span><span class="nv">v2.3.0</span><span class="p p-Indicator">,</span><span class="nt"> commit</span><span class="p">:</span><span class="w"> </span><span class="nv">5d0e7a9c31...</span><span class="p p-Indicator">,</span><span class="nt"> dirty</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}</span>
 <span class="nt">remotes</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">iac</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="nv">https</span><span class="p p-Indicator">:</span><span class="nv">//github.com/org/iac.git</span><span class="p p-Indicator">,</span><span class="nt"> ref</span><span class="p">:</span><span class="w"> </span><span class="nv">null</span><span class="p p-Indicator">,</span><span class="nt"> commit</span><span class="p">:</span><span class="w"> </span><span class="nv">3f9c2e1d4b...</span><span class="p p-Indicator">,</span><span class="nt"> dirty</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">iac</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="nv">https</span><span class="p p-Indicator">:</span><span class="nv">//github.com/org/iac.git</span><span class="p p-Indicator">,</span><span class="nt"> ref</span><span class="p">:</span><span class="w"> </span><span class="nv">v1.4.0</span><span class="p p-Indicator">,</span><span class="nt"> commit</span><span class="p">:</span><span class="w"> </span><span class="nv">3f9c2e1d4b...</span><span class="p p-Indicator">,</span><span class="nt"> dirty</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">ref</span></code> is the reference after version pins. It is <code class="docutils literal notranslate"><span class="pre">null</span></code> for a <code class="docutils literal notranslate"><span class="pre">path</span></code> remote, because the pipeline chose it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ref</span></code> is the reference after version pins for a remote with a <code class="docutils literal notranslate"><span class="pre">reference</span></code>. For a <code class="docutils literal notranslate"><span class="pre">path</span></code> remote and for the
+solution, the pipeline chose it, so strata reads it from the checkout: the tag HEAD is exactly on (the highest
+version when there are several), else the branch, else <code class="docutils literal notranslate"><span class="pre">null</span></code> (a checkout at a bare commit). The checkout must
+have the tags: in Azure DevOps, set <code class="docutils literal notranslate"><span class="pre">fetchTags:</span> <span class="pre">true</span></code> on the <code class="docutils literal notranslate"><span class="pre">checkout</span></code> step.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">dirty:</span> <span class="pre">true</span></code> means files the build took had uncommitted changes, so the commit alone does not describe them.
 Only the paths the build copied are checked. Files that git ignores do not count.</p></li>
 <li><p>The solution’s <code class="docutils literal notranslate"><span class="pre">commit</span></code> is the one the SBOM records: a CI commit variable first, otherwise <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">rev-parse</span> <span class="pre">HEAD</span></code>.</p></li>
 </ul>
 <p>The deploy’s audit manifest copies the record. <code class="docutils literal notranslate"><span class="pre">artifacts.repositories.&lt;name&gt;</span></code> gains <code class="docutils literal notranslate"><span class="pre">commit</span></code> and <code class="docutils literal notranslate"><span class="pre">dirty</span></code>, and the
-solution’s record becomes <code class="docutils literal notranslate"><span class="pre">commit_sha</span></code> and <code class="docutils literal notranslate"><span class="pre">commit_dirty</span></code>. The manifest therefore names what was built, even when
+solution’s record becomes <code class="docutils literal notranslate"><span class="pre">commit_sha</span></code>, <code class="docutils literal notranslate"><span class="pre">commit_dirty</span></code> and <code class="docutils literal notranslate"><span class="pre">commit_ref</span></code>. So “which version ran” is answered from the
+audit trail alone, and the manifest names what was built, even when
 build and deploy run in separate jobs or a checkout moved in between. A build made by an older strata has no record.
 Its deploy reads the commits at deploy time, as before.</p>
+<p><code class="docutils literal notranslate"><span class="pre">resolved.yaml</span></code> also says what the build’s validation covered. A build checks only what its deployment needs
+(<a class="reference internal" href="solution.html#checking-one-deployment"><span class="std std-ref">Checking one deployment</span></a>), so it records the scope, how many errors and
+warnings in other documents were not reported, and which of those documents failed to load:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">validation</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">scope</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">spoke-a</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">outside_scope</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+<span class="w">  </span><span class="nt">failed_outside_scope</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">deploy/hubs/zone02/spoke-b/environment.yaml</span><span class="p p-Indicator">]</span><span class="w">   </span><span class="c1"># left out when there are none</span>
+</pre></div>
+</div>
+<p>The deploy validates again before it changes anything, and its audit manifest records that check as <code class="docutils literal notranslate"><span class="pre">validation</span></code>,
+in the same shape. Both are left out when the whole solution was validated.</p>
 <p>The build warns about a gap: <code class="docutils literal notranslate"><span class="pre">audit_remote_commit_unavailable</span></code> when a commit could not be read, and
 <code class="docutils literal notranslate"><span class="pre">remote_checkout_dirty</span></code> when files had uncommitted changes. A solution that is not a git repository records <code class="docutils literal notranslate"><span class="pre">null</span></code>
 without a warning.</p>

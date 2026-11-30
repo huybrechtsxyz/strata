@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Solution (kind: solution) &mdash; strata 2.11.0 documentation</title>
+  <title>Solution (kind: solution) &mdash; strata 2.13.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=1647406f"></script>
+      <script src="../_static/documentation_options.js?v=f5edd4dd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -81,6 +81,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#example">Example</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#a-repository-your-pipeline-checked-out">A repository your pipeline checked out</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#documents-in-other-repositories">Documents in other repositories</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#checking-one-deployment">Checking one deployment</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#notes">Notes</a></li>
 </ul>
 </li>
@@ -231,6 +232,22 @@ looked in. <code class="docutils literal notranslate"><span class="pre">build</s
 took had uncommitted changes. The deploy’s audit manifest copies both under
 <code class="docutils literal notranslate"><span class="pre">artifacts.repositories.&lt;name&gt;</span></code>. The folder must be a git checkout itself, not a plain folder
 inside another repository. See <a class="reference internal" href="configuration.html#which-commits-were-deployed"><span class="std std-ref">Which commits were deployed</span></a>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">requires</span></code> (optional) states which versions of the repository this solution accepts, as a range over
+the tag the checkout is on:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">remotes</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">iac</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">git</span>
+<span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://github.com/org/iac.git</span>
+<span class="w">    </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">../iac</span>
+<span class="w">    </span><span class="nt">requires</span><span class="p">:</span><span class="w"> </span><span class="s">"&gt;=1.4.0</span><span class="nv"> </span><span class="s">&lt;2.0.0"</span><span class="w">   </span><span class="c1"># also "&gt;=1.4.0, &lt;2.0.0" or "~&gt; 1.4"</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">validate</span></code>, and so <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">deploy</span></code>, fail with <code class="docutils literal notranslate"><span class="pre">remote_requires_unmet</span></code> when the checkout is
+on a version tag outside the range, or on a tag that is not a version. A <code class="docutils literal notranslate"><span class="pre">v</span></code> prefix is fine, and a
+prerelease counts as its version (<code class="docutils literal notranslate"><span class="pre">v1.5.0-rc1</span></code> is in the range above, <code class="docutils literal notranslate"><span class="pre">v2.0.0-rc1</span></code> is not). On a
+branch or a bare commit, such as a sandbox following <code class="docutils literal notranslate"><span class="pre">dev</span></code>, the range is not checked and an info
+finding says so (<code class="docutils literal notranslate"><span class="pre">remote_requires_unchecked</span></code>), so <code class="docutils literal notranslate"><span class="pre">validate</span> <span class="pre">--strict</span></code> still passes. A checkout
+that is not there is not checked. The pipeline must fetch tags (Azure DevOps: <code class="docutils literal notranslate"><span class="pre">fetchTags:</span> <span class="pre">true</span></code>).</p>
 </li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">reference</span></code> with <code class="docutils literal notranslate"><span class="pre">fetch:</span> <span class="pre">external</span></code></strong>. Strata expects the checkout at
 <code class="docutils literal notranslate"><span class="pre">.strata/remotes/&lt;name&gt;/&lt;reference&gt;</span></code>, so the pipeline must repeat the ref and place or link its
@@ -301,7 +318,8 @@ bases stay in the solution. List the zone checkouts as <code class="docutils lit
 <p>Each listed checkout is scanned like the solution root:</p>
 <ul class="simple">
 <li><p><strong>One namespace.</strong> Its documents join the solution’s index, so <code class="docutils literal notranslate"><span class="pre">validate</span></code>, <code class="docutils literal notranslate"><span class="pre">graph</span> <span class="pre">--unreferenced</span></code>,
-<code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">status</span></code> and <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">list</span></code> see every zone at once. A zone document can <code class="docutils literal notranslate"><span class="pre">extends</span></code> a base in the solution,
+<code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">status</span></code> and <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">list</span></code> see every zone at once. A build or deploy of one deployment checks only what
+it needs; see <a class="reference internal" href="#checking-one-deployment">Checking one deployment</a>. A zone document can <code class="docutils literal notranslate"><span class="pre">extends</span></code> a base in the solution,
 and a name defined in two roots is the usual <code class="docutils literal notranslate"><span class="pre">duplicate_document</span></code> error, naming both files.</p></li>
 <li><p><strong>Paths keep their meaning.</strong> A path inside a document, such as an asset’s <code class="docutils literal notranslate"><span class="pre">source_path</span></code>, is still relative to
 the solution root. To take a file from the zone’s own repository, name it: <code class="docutils literal notranslate"><span class="pre">remote:</span> <span class="pre">config-zone01</span></code>.</p></li>
@@ -320,8 +338,11 @@ counts, so any uncommitted change there makes the record <code class="docutils l
 <li><p><strong>Writes.</strong> A command that edits a document, such as <code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">apply</span></code>, writes the file where it was found, which
 can be a zone checkout. Commit it there. A new document (<code class="docutils literal notranslate"><span class="pre">version</span> <span class="pre">new</span></code>) goes to the solution root unless you pass
 a path.</p></li>
-<li><p><strong>Path conventions</strong> (<code class="docutils literal notranslate"><span class="pre">configuration.spec.paths</span></code>) describe the solution root’s layout and do not judge documents
-found in a document remote.</p></li>
+<li><p><strong>Path conventions</strong> (<code class="docutils literal notranslate"><span class="pre">configuration.spec.paths</span></code>) judge a document by its path relative to the root it was found
+in, as <code class="docutils literal notranslate"><span class="pre">exclude</span></code> does. A zone leaf at <code class="docutils literal notranslate"><span class="pre">repos/config-zone01/deploy/hubs/zone01/...</span></code> is judged as
+<code class="docutils literal notranslate"><span class="pre">deploy/hubs/zone01/...</span></code>, so write the conventions as <code class="docutils literal notranslate"><span class="pre">deploy/hubs/{hub}/...</span></code> and they hold wherever the pipeline
+checks the zone out. A deployment whose <code class="docutils literal notranslate"><span class="pre">layers.follows</span></code> names a convention its file is outside of, or that another
+convention matches instead, is <code class="docutils literal notranslate"><span class="pre">layers_follows_unmatched</span></code>, so a misplaced leaf never passes silently.</p></li>
 </ul>
 <p>In VS Code, open the solution and the zone checkouts as one multi-root workspace. <code class="docutils literal notranslate"><span class="pre">.vscode/settings.json</span></code> in the
 solution maps the schemas for the solution’s folder only, so map them for every folder in the <code class="docutils literal notranslate"><span class="pre">.code-workspace</span></code>
@@ -337,6 +358,46 @@ may differ between versions:</p>
 </div>
 <p>Whether to split a solution at all is a separate question. If the reason is different reviewers per zone,
 <code class="docutils literal notranslate"><span class="pre">CODEOWNERS</span></code> on each zone folder is much cheaper than separate repositories.</p>
+</section>
+<section id="checking-one-deployment">
+<h2>Checking one deployment<a class="headerlink" href="#checking-one-deployment" title="Link to this heading"></a></h2>
+<p>Hubs and spokes rarely move to a new platform version together. Until every spoke has moved, some spoke does not
+validate against the platform the others use. So a command that acts on one deployment checks only what that
+deployment needs:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code>, every <code class="docutils literal notranslate"><span class="pre">deploy</span></code> subcommand, the <code class="docutils literal notranslate"><span class="pre">values</span></code> commands, <code class="docutils literal notranslate"><span class="pre">policy</span></code>, and <code class="docutils literal notranslate"><span class="pre">integration</span></code> when given a deployment;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span> <span class="pre">--deployment</span> <span class="pre">NAME</span></code>, which can be repeated: <code class="docutils literal notranslate"><span class="pre">--deployment</span> <span class="pre">spoke-a</span> <span class="pre">--deployment</span> <span class="pre">spoke-b</span></code>.</p></li>
+</ul>
+<p>What a deployment needs is everything it reaches: its <code class="docutils literal notranslate"><span class="pre">extends</span></code> bases, workspace, tenant, environments and the
+bases they extend, version documents, parameter sets, and every document those name in turn, including through
+<code class="docutils literal notranslate"><span class="pre">${value:}</span></code> tokens. The solution-wide documents count for every deployment: the configuration, provider and
+topology configs, integrations and attribute configs.</p>
+<p>An error or warning in another document is not reported. One info line counts them and names the files:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>info  3 findings in 2 files outside the scope of deployment 'spoke-a' were not reported, including 1 file that
+      failed to load: deploy/hubs/zone02/spoke-b/deployment.yaml, deploy/hubs/zone02/spoke-b/environment.yaml.
+      [outside_scope]
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>A document the deployment needs that fails to load</strong> fails the run with its own error, not with the
+<code class="docutils literal notranslate"><span class="pre">unknown_reference</span></code> it would cause. A name defined twice fails the run when the deployment uses it, since
+strata cannot tell which copy is meant.</p></li>
+<li><p><strong>A file strata cannot judge</strong> (YAML that does not parse, a document without a readable kind or name) is a
+warning, so <code class="docutils literal notranslate"><span class="pre">validate</span> <span class="pre">--strict</span></code> still stops on it.</p></li>
+<li><p><strong>Matching is per file.</strong> A broken document in the same file as one the deployment needs still fails the run.</p></li>
+<li><p><strong>A problem one deployment’s values cause in a shared document belongs to that deployment.</strong> A base that both
+spokes extend can pick an environment by parameter (<code class="docutils literal notranslate"><span class="pre">&quot;ring-profile-${param:ring.profile}-env&quot;</span></code>). When spoke B’s
+profile exists only on a newer platform, the error is written against the base, but only spoke B fails, and the
+info line names spoke B’s file. The same goes for a <code class="docutils literal notranslate"><span class="pre">${var:}</span></code> in a shared module or workspace that only spoke B’s
+environment doesn’t declare. An error the base has for every spoke, such as an environment name it writes
+without a parameter, still fails every spoke that extends it.</p></li>
+<li><p><strong>Information findings about other documents</strong> (<code class="docutils literal notranslate"><span class="pre">document_unreferenced</span></code>, for example) are left out.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> without <code class="docutils literal notranslate"><span class="pre">--deployment</span></code> checks everything</strong>, as before. Run it in the pipeline that merges
+changes, so a broken spoke is still caught, just not by another spoke’s build.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> records the scope in <code class="docutils literal notranslate"><span class="pre">resolved.yaml</span></code>, and the deploy’s audit manifest records its own; see
+<a class="reference internal" href="configuration.html#which-commits-were-deployed"><span class="std std-ref">Which commits were deployed</span></a>. The checkout is not touched, so the
+commit record stays clean: there’s no need to delete the other spokes’ folders before a build.</p>
 </section>
 <section id="notes">
 <h2>Notes<a class="headerlink" href="#notes" title="Link to this heading"></a></h2>
