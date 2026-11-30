@@ -16,8 +16,9 @@ import click
 
 from strata.commands.exit_codes import EXIT_FAILURE
 from strata.commands.json_output import JsonReporter
-from strata.commands.options import output_option, pin_callback, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
 from strata.commands.run import command_run
+from strata.commands.solution_open import open_valid
 from strata.controllers.integration_readiness import (
     IntegrationReadiness,
     IntegrationUse,
@@ -26,7 +27,7 @@ from strata.controllers.integration_readiness import (
     readiness_diagnostics,
 )
 from strata.controllers.security_gate_controller import bind_resolved_credentials
-from strata.controllers.solution_context import SolutionContext, open_solution
+from strata.controllers.solution_context import SolutionContext
 from strata.controllers.value_controller import resolve_deployment
 from strata.integrations.capabilities import ConnectionCheckIntegration, CredentialedIntegration
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError
@@ -91,7 +92,7 @@ def check_command(
          misconfigured), or credentials missing, rejected or unresolved
     """
     with command_run("integration check", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",
@@ -181,7 +182,7 @@ def list_command(
          uses, is not ready
     """
     with command_run("integration list", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",

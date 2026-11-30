@@ -151,6 +151,30 @@ class IndexEntry:
         return self.written if self.written is not None else self.model
 
 
+@dataclass(frozen=True)
+class FailedDocument:
+    """A document, or a whole file, the loader reported an error on instead of indexing.
+
+    Kept beside the findings so a run scoped to some deployments can tell whether it needs the document
+    (docs/work/scoped-validation.md, "Load errors"). `kind` and `name` are read from the raw mapping, so they are
+    there even when the schema rejected the document; both are `None` when the file did not parse, and `name` is
+    `None` when the document has no readable `meta.name`.
+    """
+
+    source: Path
+    kind: str | None
+    name: str | None
+    reason: str
+    """`unparseable`, `unreadable_directory`, `unknown_kind`, `nested_solution`, `invalid` or `duplicate_document`."""
+
+
+def _raw_name(raw: dict[str, Any]) -> str | None:
+    """`meta.name` as written, or `None` when it is missing or not a string."""
+    meta = raw.get("meta")
+    name = meta.get("name") if isinstance(meta, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
 class DocumentIndex:
     """Documents keyed by identity, with the path each came from."""
 
@@ -252,6 +276,8 @@ class SolutionController:
         self.diagnostics = Diagnostics()
         #: `spec.discovery.remotes` that were scanned, by name: each checkout's resolved location.
         self.document_remotes: dict[str, Path] = {}
+        #: Every document or file the walk reported an error on instead of indexing, in discovery order.
+        self.failed: list[FailedDocument] = []
 
     @property
     def exclude_patterns(self) -> tuple[str, ...]:
@@ -291,6 +317,7 @@ class SolutionController:
         self.diagnostics = Diagnostics()
         self.index = DocumentIndex()
         self.document_remotes = {}
+        self.failed = []
 
         self._load_manifest()
         self.document_remotes = self._document_remotes()
@@ -403,6 +430,7 @@ class SolutionController:
                 self.diagnostics.error(
                     f"cannot read directory: {exc}", source=str(current), code="unreadable_directory"
                 )
+                self.failed.append(FailedDocument(current, None, None, "unreadable_directory"))
                 continue
 
             for child in children:
@@ -427,6 +455,7 @@ class SolutionController:
             documents = _parse_documents(path.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError) as exc:
             self.diagnostics.error(f"cannot parse YAML: {exc}", source=str(path), code="unparseable")
+            self.failed.append(FailedDocument(path, None, None, "unparseable"))
             return
 
         for position, raw in enumerate(documents):
@@ -439,6 +468,7 @@ class SolutionController:
     def _index_document(self, path: Path, position: int, raw: dict[str, Any]) -> None:
         """Validate one strata document and add it to the index."""
         where = f"{path}" if position == 0 else f"{path} (document {position + 1})"
+        raw_name = _raw_name(raw)
 
         kind_value = raw.get("kind")
         try:
@@ -451,6 +481,8 @@ class SolutionController:
                 location="kind",
                 code="unknown_kind",
             )
+            raw_kind = kind_value if isinstance(kind_value, str) else None
+            self.failed.append(FailedDocument(path, raw_kind, raw_name, "unknown_kind"))
             return
 
         if kind is PlatformKind.SOLUTION:
@@ -460,6 +492,7 @@ class SolutionController:
                 location="kind",
                 code="nested_solution",
             )
+            self.failed.append(FailedDocument(path, kind.value, raw_name, "nested_solution"))
             return
 
         service_class = SERVICE_BY_KIND[kind]
@@ -469,11 +502,15 @@ class SolutionController:
         result = service.validate()
         if not result.ok or service.model is None:
             self.diagnostics.extend(result, source=where)
+            self.failed.append(FailedDocument(path, kind.value, raw_name, "invalid"))
             return
 
         name = str(service.model.meta.name)
         entry = IndexEntry(ref=DocumentRef(kind=kind, name=name), model=service.model, source=path)
+        existing = self.index.get(kind, name)
         try:
             self.index.add(entry)
         except ValueError as exc:
-            self.diagnostics.error(str(exc), source=where, code="duplicate_document")
+            related = (str(existing.source),) if existing is not None else ()
+            self.diagnostics.error(str(exc), source=where, code="duplicate_document", related=related)
+            self.failed.append(FailedDocument(path, kind.value, name, "duplicate_document"))

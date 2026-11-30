@@ -2646,6 +2646,7 @@ def _check_dns_records(index: DocumentIndex) -> Diagnostics:
                 source=sources[0],
                 location="spec.zones",
                 code="dns_zone_declared_twice",
+                related=tuple(sources[1:]),
             )
     return diagnostics
 

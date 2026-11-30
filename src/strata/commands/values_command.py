@@ -21,9 +21,9 @@ from pathlib import Path
 import click
 
 from strata.commands.json_output import JsonReporter
-from strata.commands.options import output_option, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
-from strata.controllers.solution_context import open_solution
+from strata.commands.solution_open import open_valid
 from strata.controllers.value_controller import (
     VALUE_TYPE_FILTERS,
     DeclaredValueRow,
@@ -114,7 +114,7 @@ def values_list(
       1  system failure
     """
     with command_run("values list", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",
@@ -234,7 +234,7 @@ def values_get(
         if value_format == "raw" and len(keys) != 1:
             raise UsageError("--format raw requires exactly one KEY.")
 
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",
@@ -330,7 +330,7 @@ def values_resolve(
       1  system failure
     """
     with command_run("values resolve", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",
@@ -446,7 +446,7 @@ def values_set(
       1  system failure
     """
     with command_run("values set", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",
@@ -524,7 +524,7 @@ def values_rotate(
       1  system failure
     """
     with command_run("values rotate", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",
@@ -587,7 +587,7 @@ def values_status(
       1  system failure
     """
     with command_run("values status", output=output, quiet=quiet, verbose=verbose) as run:
-        context = open_solution(resolve_work_path(path)).require_valid()
+        context = open_valid(run, path, deployment)
         solution = context.controller.solution
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",

@@ -95,6 +95,20 @@ audit trail alone, and the manifest names what was built, even when
 build and deploy run in separate jobs or a checkout moved in between. A build made by an older strata has no record.
 Its deploy reads the commits at deploy time, as before.
 
+`resolved.yaml` also says what the build's validation covered. A build checks only what its deployment needs
+([Checking one deployment](solution.md#checking-one-deployment)), so it records the scope, how many errors and
+warnings in other documents were not reported, and which of those documents failed to load:
+
+```yaml
+validation:
+  scope: [spoke-a]
+  outside_scope: 3
+  failed_outside_scope: [deploy/hubs/zone02/spoke-b/environment.yaml]   # left out when there are none
+```
+
+The deploy validates again before it changes anything, and its audit manifest records that check as `validation`,
+in the same shape. Both are left out when the whole solution was validated.
+
 The build warns about a gap: `audit_remote_commit_unavailable` when a commit could not be read, and
 `remote_checkout_dirty` when files had uncommitted changes. A solution that is not a git repository records `null`
 without a warning.

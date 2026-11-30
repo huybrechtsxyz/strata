@@ -1,7 +1,7 @@
 # Remote commit provenance - Design
 
 - Status: current
-- Last updated: 2026-11-27
+- Last updated: 2026-11-29
 
 ## Overview
 
@@ -313,7 +313,10 @@ spec:
 
 - **Loading only the listed checkouts that are present.** Every listed remote must be checked out, so a pipeline
   for one zone checks out every zone. Loading what is there would need every cross-root check (`--unreferenced`,
-  `promote status`) to say that it ran on part of the solution. Revisit when checking out every zone hurts.
+  `promote status`) to say that it ran on part of the solution. Revisit when checking out every zone hurts. A
+  zone that does not validate no longer blocks another zone's build: a build or deploy checks only what its
+  deployment needs ([solution.md](../config/solution.md), "Checking one deployment"), and records that scope in
+  `resolved.yaml` as `validation`.
 - **"Is the commit pushed?"** See History.
 - **The SBOM.** `sbom.json` lists the solution's commit but not the remotes. CycloneDX could carry each one as a
   component with a `vcs` reference, but that changes what scanners read, so it is its own change, when someone

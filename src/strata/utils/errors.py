@@ -17,6 +17,8 @@ mapping, so controllers can raise these without knowing what a process
 returns.
 """
 
+from pathlib import Path
+
 from strata.utils.diagnostics import Diagnostics
 
 
@@ -41,9 +43,11 @@ class ValidationError(StrataError):
     do — which is why failures are raised rather than returned as booleans.
     """
 
-    def __init__(self, diagnostics: Diagnostics, message: str = "Validation failed"):
+    def __init__(self, diagnostics: Diagnostics, message: str = "Validation failed", *, root: Path | None = None):
         super().__init__(message)
         self.diagnostics = diagnostics
+        #: The solution root, when known, so the findings' files render relative to it.
+        self.root = root
 
 
 class SystemError(StrataError):

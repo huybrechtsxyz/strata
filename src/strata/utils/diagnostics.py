@@ -70,6 +70,11 @@ class Diagnostic:
     says what is wrong (docs/design/diagnostic-guidance.md). Rendered under the finding on the
     console and as `hint` in JSON. Optional: most findings carry their fix in the message today."""
 
+    related: tuple[str, ...] = ()
+    """Other files the finding is about, when it compares documents but is reported on one of them. A run scoped to
+    some deployments keeps the finding when any of these is in its scope (docs/work/scoped-validation.md). Not
+    rendered: the message names them."""
+
     def __str__(self) -> str:
         """Render as `source: location: message [code]`, omitting empty parts."""
         parts = [part for part in (self.source, self.location) if part]
@@ -109,10 +114,19 @@ class Diagnostics:
         location: str | None = None,
         code: str | None = None,
         hint: str | None = None,
+        related: tuple[str, ...] = (),
     ) -> None:
         """Record one finding."""
         self.items.append(
-            Diagnostic(severity=severity, message=message, source=source, location=location, code=code, hint=hint)
+            Diagnostic(
+                severity=severity,
+                message=message,
+                source=source,
+                location=location,
+                code=code,
+                hint=hint,
+                related=related,
+            )
         )
 
     def error(self, message: str, **kwargs: Any) -> None:

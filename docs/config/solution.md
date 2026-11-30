@@ -167,7 +167,8 @@ spec:
 Each listed checkout is scanned like the solution root:
 
 - **One namespace.** Its documents join the solution's index, so `validate`, `graph --unreferenced`,
-  `promote status` and `deploy list` see every zone at once. A zone document can `extends` a base in the solution,
+  `promote status` and `deploy list` see every zone at once. A build or deploy of one deployment checks only what
+  it needs; see [Checking one deployment](#checking-one-deployment). A zone document can `extends` a base in the solution,
   and a name defined in two roots is the usual `duplicate_document` error, naming both files.
 - **Paths keep their meaning.** A path inside a document, such as an asset's `source_path`, is still relative to
   the solution root. To take a file from the zone's own repository, name it: `remote: config-zone01`.
@@ -208,6 +209,42 @@ may differ between versions:
 
 Whether to split a solution at all is a separate question. If the reason is different reviewers per zone,
 `CODEOWNERS` on each zone folder is much cheaper than separate repositories.
+
+## Checking one deployment
+
+Hubs and spokes rarely move to a new platform version together. Until every spoke has moved, some spoke does not
+validate against the platform the others use. So a command that acts on one deployment checks only what that
+deployment needs:
+
+- `build run`, every `deploy` subcommand, the `values` commands, `policy`, and `integration` when given a deployment;
+- `strata validate --deployment NAME`, which can be repeated: `--deployment spoke-a --deployment spoke-b`.
+
+What a deployment needs is everything it reaches: its `extends` bases, workspace, tenant, environments and the
+bases they extend, version documents, parameter sets, and every document those name in turn, including through
+`${value:}` tokens. The solution-wide documents count for every deployment: the configuration, provider and
+topology configs, integrations and attribute configs.
+
+An error or warning in another document is not reported. One info line counts them and names the files:
+
+```text
+info  3 findings in 2 files outside the scope of deployment 'spoke-a' were not reported, including 1 that failed
+      to load: deploy/hubs/zone02/spoke-b/deployment.yaml, deploy/hubs/zone02/spoke-b/environment.yaml.
+      [outside_scope]
+```
+
+- **A document the deployment needs that fails to load** fails the run with its own error, not with the
+  `unknown_reference` it would cause. A name defined twice fails the run when the deployment uses it, since
+  strata cannot tell which copy is meant.
+- **A file strata cannot judge** (YAML that does not parse, a document without a readable kind or name) is a
+  warning, so `validate --strict` still stops on it.
+- **Matching is per file.** A broken document in the same file as one the deployment needs still fails the run.
+- **Information findings about other documents** (`document_unreferenced`, for example) are left out.
+- **`strata validate` without `--deployment` checks everything**, as before. Run it in the pipeline that merges
+  changes, so a broken spoke is still caught, just not by another spoke's build.
+
+`build run` records the scope in `resolved.yaml`, and the deploy's audit manifest records its own; see
+[Which commits were deployed](configuration.md#which-commits-were-deployed). The checkout is not touched, so the
+commit record stays clean: there's no need to delete the other spokes' folders before a build.
 
 ## Notes
 

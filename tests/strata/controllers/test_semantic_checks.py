@@ -3090,8 +3090,10 @@ spec:
 
     context = _resolve(root)
     assert context.ok  # warning, not an error — does not fail validate
-    assert any(d.code == "dns_zone_declared_twice" for d in context.diagnostics.warnings)
+    [finding] = [d for d in context.diagnostics.warnings if d.code == "dns_zone_declared_twice"]
     assert any("example.com" in m for m in context.diagnostics.messages(Severity.WARNING))
+    # Reported on one file, related to the other, so a run scoped to either keeps it (docs/work/scoped-validation.md).
+    assert {finding.source, *finding.related} == {str(root / "dns.yaml"), str(root / "dns-other-tenant.yaml")}
 
 
 def test_dns_zone_declared_once_is_not_flagged(tmp_path):

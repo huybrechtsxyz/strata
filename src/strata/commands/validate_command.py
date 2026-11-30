@@ -41,16 +41,29 @@ from strata.utils.diagnostics import Diagnostics
     default=False,
     help="Treat warnings as errors. For release pipelines that must not ship a stale pin.",
 )
-def validate_command(path: Path | None, output: str, quiet: bool, verbose: bool, strict: bool) -> None:
+@click.option(
+    "--deployment",
+    "deployments",
+    multiple=True,
+    metavar="NAME",
+    help="Check only what this deployment needs, as 'build run' and 'deploy' do. Repeat for several. Findings on "
+    "other documents are counted in one 'outside_scope' line, not reported.",
+)
+def validate_command(
+    path: Path | None, output: str, quiet: bool, verbose: bool, strict: bool, deployments: tuple[str, ...]
+) -> None:
     """Validate every document in the solution.
 
     Walks up from PATH (default: the current directory) to find the solution
-    root, then checks every document it contains.
+    root, then checks every document it contains. With --deployment, only
+    what those deployments need fails the run: the documents they reach,
+    and the documents every deployment uses (configuration, integrations,
+    attribute configs).
 
     \b
     Exit codes:
       0  valid
-      2  not inside a solution, or bad arguments
+      2  not inside a solution, bad arguments, or --deployment names no deployment
       3  validation errors found
       1  system failure
     """
@@ -66,10 +79,19 @@ def validate_command(path: Path | None, output: str, quiet: bool, verbose: bool,
         run.describe(
             solution=solution.meta.name if solution else "(unnamed)",
             root=context.root,
+            **({"scope": ", ".join(deployments)} if deployments else {}),
         )
         run.step(f"discovered {document_count} documents")
 
-        if context.ok:
+        if deployments:
+            # The scope decides which load errors count, so there is no "did everything load" gate here. The unused
+            # artifact lint is left out: it judges every deployment's images, which a scope does not cover.
+            context.resolve(deployments=deployments)
+            if context.scope_outcome is None or context.scope_outcome.checked:
+                run.step("checked what the scope needs")
+            else:
+                run.step("cross-document checks skipped — a document the scope needs did not load")
+        elif context.ok:
             run.step("schema validated")
             context.resolve()
             run.step("cross-document references and semantics checked")

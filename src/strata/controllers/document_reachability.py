@@ -87,23 +87,37 @@ def _model_edges(model: BaseModel) -> set[Node]:
     return targets
 
 
-def reached_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> set[Node] | None:
-    """Every `(kind, name)` some deployable deployment reaches, or `None` when there is no deployable deployment."""
+def reference_edges(
+    index: DocumentIndex, resolved: dict[str, DeploymentModel], *, as_written: bool = False
+) -> dict[Node, set[Node]]:
+    """`(kind, name)` -> every `(kind, name)` it names: the reference graph, plus each resolved deployment's own
+    references and `${value:}` tokens (a template's references exist only once its values are substituted).
+
+    `as_written` adds what a resolved environment or tenant named before resolution: its `extends` base and its
+    parameter sets. Resolution drops them from the indexed model, but their files went into it.
+    """
     edges: dict[Node, set[Node]] = defaultdict(set)
     for edge in build_reference_graph(index):
         edges[(edge.source_kind, edge.source_name)].add((edge.target_kind, edge.target_name))
-
-    roots: list[Node] = []
+    if as_written:
+        for entry in index.all():
+            if entry.written is not None:
+                edges[(entry.ref.kind.value, entry.ref.name)] |= _model_edges(entry.written)
     for entry in index.all_of(PlatformKind.DEPLOYMENT):
-        node = (PlatformKind.DEPLOYMENT.value, entry.ref.name)
         deployment = deployment_of(entry, resolved)
         if deployment is not None:
-            edges[node] |= _model_edges(deployment) | _value_token_targets(deployment)
-            if not deployment.spec.partial and deployment.spec.workspace:
-                roots.append(node)
-    if not roots:
-        return None
+            edges[(PlatformKind.DEPLOYMENT.value, entry.ref.name)] |= _model_edges(deployment) | _value_token_targets(
+                deployment
+            )
+    return edges
 
+
+def walk_references(index: DocumentIndex, edges: dict[Node, set[Node]], roots: list[Node]) -> set[Node]:
+    """Every `(kind, name)` reached from `roots` through `edges` and the `${value:}` tokens of each reached document.
+
+    A name nothing indexes is reached too, and has no edges of its own: a caller can tell a missing document the
+    roots need from one they don't.
+    """
     reached: set[Node] = set()
     pending = list(roots)
     while pending:
@@ -111,7 +125,7 @@ def reached_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]
         if node in reached:
             continue
         reached.add(node)
-        found = index.get(PlatformKind(node[0]), node[1]) if node[0] in _KIND_VALUES else None
+        found = entry_of(index, node)
         targets = set(edges.get(node, set()))
         if found is not None:
             targets |= _value_token_targets(found.model)
@@ -119,7 +133,26 @@ def reached_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]
     return reached
 
 
-_KIND_VALUES = {kind.value for kind in PlatformKind}
+def reached_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> set[Node] | None:
+    """Every `(kind, name)` some deployable deployment reaches, or `None` when there is no deployable deployment."""
+    roots: list[Node] = []
+    for entry in index.all_of(PlatformKind.DEPLOYMENT):
+        deployment = deployment_of(entry, resolved)
+        if deployment is not None and not deployment.spec.partial and deployment.spec.workspace:
+            roots.append((PlatformKind.DEPLOYMENT.value, entry.ref.name))
+    if not roots:
+        return None
+    return walk_references(index, reference_edges(index, resolved), roots)
+
+
+_KIND_VALUES = frozenset(kind.value for kind in PlatformKind)
+
+
+def entry_of(index: DocumentIndex, node: Node) -> IndexEntry | None:
+    """The indexed document `node` names; `None` when nothing indexes it or its kind is not a kind strata knows (a
+    `${value:}` token can name anything)."""
+    kind, name = node
+    return index.get(PlatformKind(kind), name) if kind in _KIND_VALUES else None
 
 
 def _is_partial(entry: IndexEntry) -> bool:

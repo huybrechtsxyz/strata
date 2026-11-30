@@ -13,12 +13,12 @@ from pathlib import Path
 import click
 
 from strata.commands.json_output import JsonReporter
-from strata.commands.options import output_option, quiet_option, resolve_work_path, verbose_option
+from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
+from strata.commands.solution_open import open_valid
 from strata.controllers.deployment_document import DocumentTemplateError, render_document
 from strata.controllers.deployment_output_view import status_line
 from strata.controllers.deployment_report_view import MASK, DeploymentReport, deployment_report
-from strata.controllers.solution_context import open_solution
 from strata.utils.errors import UsageError
 
 
@@ -98,7 +98,7 @@ def deploy_report_command(
     ) as run:
         if document_format == "table" and (template_path or output_path):
             raise UsageError("--template and --output-path render a document: use --format markdown.")
-        context = open_solution(resolve_work_path(start_path)).require_valid()
+        context = open_valid(run, start_path, deployment)
         solution = context.controller.solution
         run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root, deployment=deployment)
 
