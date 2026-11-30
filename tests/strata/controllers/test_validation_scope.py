@@ -584,3 +584,177 @@ def test_a_clean_scoped_build_reports_no_scope_notice(tmp_path: Path):
 
     assert code == EXIT_SUCCESS
     assert "outside_scope" not in _diagnostic_codes(payload)
+
+
+# -- a finding computed for another document: one leaf's values, filed on a shared base ------------------------------
+
+
+def _document(root: Path, relative: str, text: str) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("apiVersion: strata.huybrechts.xyz/v2\n" + text, encoding="utf-8")
+
+
+def _profiles(tmp_path: Path, *, profile_b: str = "premium", base_environment: str | None = None) -> Path:
+    """The team's case: a partial ring base picks its environment by parameter; ring-a's set says `standard`, ring-b's
+    says `premium`, and only `profile-standard-env` exists (the platform version both spokes are on)."""
+    root = _hub(tmp_path)
+    environment = base_environment or "profile-${param:ring.profile}-env"
+    _document(
+        root,
+        "deploy/rings/base.yaml",
+        "kind: deployment\nmeta:\n  name: ring-base\nspec:\n  partial: true\n  workspace: main\n"
+        f'  environments:\n    - "{environment}"\n',
+    )
+    _write(root, "deploy/rings/profile.yaml", "environment", "profile-standard-env", "  {}\n")
+    for ring, profile in (("a", "standard"), ("b", profile_b)):
+        _document(
+            root,
+            f"deploy/rings/{ring}/parameters.yaml",
+            f"kind: parameterset\nmeta:\n  name: ring-{ring}-values\nspec:\n  values:\n    profile: {profile}\n",
+        )
+        _document(
+            root,
+            f"deploy/rings/{ring}/deployment.yaml",
+            f"kind: deployment\nmeta:\n  name: ring-{ring}\n  params:\n    ring: ring-{ring}-values\n"
+            "spec:\n  extends: ring-base\n",
+        )
+    return root
+
+
+def test_a_leafs_value_filed_on_the_shared_base_is_about_that_leaf(tmp_path: Path):
+    root = _profiles(tmp_path)
+
+    with pytest.raises(ValidationError) as whole:
+        open_solution(root).require_valid()
+    [finding] = [item for item in whole.value.diagnostics.errors if "profile-premium-env" in item.message]
+    assert finding.source == str(root / "deploy/rings/base.yaml")  # where the token is
+    assert finding.subject == str(root / "deploy/rings/b/deployment.yaml")  # whose value made it wrong
+
+    context = open_solution(root).require_valid(deployments=["ring-a"])
+    summary = _outside(context)
+    assert "deploy/rings/b/deployment.yaml" in summary.message
+    assert "deploy/rings/base.yaml" not in summary.message
+
+    with pytest.raises(ValidationError) as own:
+        open_solution(root).require_valid(deployments=["ring-b"])
+    assert any("profile-premium-env" in item.message for item in own.value.diagnostics.errors)
+
+
+def test_the_teams_shared_base_case_from_the_command_line(tmp_path: Path):
+    root = _profiles(tmp_path)
+
+    code, payload = _cli("build", "run", "ring-a", "--path", root, "--dry-run", "-o", "json")
+    assert code == EXIT_SUCCESS, payload
+    [summary] = [item for item in payload["diagnostics"] if item.get("code") == "outside_scope"]
+    assert summary["message"].startswith("1 finding in 1 file outside the scope of deployment 'ring-a' was")
+    assert _cli("validate", root, "--deployment", "ring-a", "--strict")[0] == EXIT_SUCCESS
+
+    code, payload = _cli("build", "run", "ring-b", "--path", root, "--dry-run", "-o", "json")
+    assert code == EXIT_VALIDATION
+    assert _diagnostic_codes(payload) == ["unknown_reference"]
+    assert _cli("validate", root)[0] == EXIT_VALIDATION
+
+
+def test_a_literal_error_in_the_shared_base_fails_every_leaf(tmp_path: Path):
+    """The same for every leaf, so it is the base's own problem: no subject, and every scope keeps it."""
+    root = _profiles(tmp_path, profile_b="standard", base_environment="profile-missing-env")
+
+    for ring in ("ring-a", "ring-b"):
+        with pytest.raises(ValidationError) as failed:
+            open_solution(root).require_valid(deployments=[ring])
+        assert all(item.subject is None for item in failed.value.diagnostics.errors)
+        assert any("profile-missing-env" in item.message for item in failed.value.diagnostics.errors)
+
+
+def test_an_environments_value_filed_on_its_shared_base_is_about_that_environment(tmp_path: Path):
+    """The same rule for an environment chain, resolved at load time: prd-b's set lacks the key the base reads."""
+    root = _hub(tmp_path)
+    _document(
+        root,
+        "deploy/hub/environment.yaml",
+        "kind: environment\nmeta:\n  name: env-base\nspec:\n  partial: true\n"
+        '  custom:\n    size: "${param:size.value}"\n',
+    )
+    for spoke, values in (("a", "    value: s\n"), ("b", "    other: m\n")):
+        _document(
+            root,
+            f"deploy/hub/spoke-{spoke}/size.yaml",
+            f"kind: parameterset\nmeta:\n  name: size-{spoke}\nspec:\n  values:\n{values}",
+        )
+        _document(
+            root,
+            f"deploy/hub/spoke-{spoke}/environment.yaml",
+            f"kind: environment\nmeta:\n  name: prd-{spoke}\n  params:\n    size: size-{spoke}\n"
+            "spec:\n  extends: env-base\n",
+        )
+
+    with pytest.raises(ValidationError) as whole:
+        open_solution(root).require_valid()
+    [finding] = [item for item in whole.value.diagnostics.errors if "(for prd-b)" in item.message]
+    assert finding.source == str(root / "deploy/hub/environment.yaml")
+    assert finding.subject == str(root / "deploy/hub/spoke-b/environment.yaml")
+
+    context = open_solution(root).require_valid(deployments=["spoke-a"])
+    assert "deploy/hub/spoke-b/environment.yaml" in _outside(context).message
+    with pytest.raises(ValidationError):
+        open_solution(root).require_valid(deployments=["spoke-b"])
+
+
+def test_a_finding_with_a_subject_is_judged_by_it(tmp_path: Path):
+    root = _hub(tmp_path)
+    scope = _scope(open_solution(root), "spoke-a")
+    base = str(root / "deploy/hub/base.yaml")
+    spoke_a = str(root / "deploy/hub/spoke-a/deployment.yaml")
+    spoke_b = str(root / "deploy/hub/spoke-b/deployment.yaml")
+
+    def finding(subject: str) -> Diagnostic:
+        return Diagnostic(severity=Severity.ERROR, message="m", source=base, subject=subject)
+
+    assert scope.holds(finding(spoke_a))
+    assert not scope.holds(finding(spoke_b))
+
+
+def test_a_shared_module_judged_against_one_deployments_environment_is_about_that_deployment(tmp_path: Path):
+    """`${var:}` in a module both spokes use, declared only by spoke-a's environment: the error is spoke-b's."""
+    root = _hub(tmp_path)
+    _write(
+        root,
+        "platform/module.yaml",
+        "module",
+        "web",
+        "  type: compose\n  source:\n    source_path: web\n  services:\n    - name: web\n      image: nginx:1.27\n"
+        '  configuration:\n    ip: "${var:PUBLIC_IP}"\n',
+    )
+    _write(
+        root,
+        "deploy/hub/spoke-a/environment.yaml",
+        "environment",
+        "prd-a",
+        "  extends: env-base\n  variables:\n    - key: PUBLIC_IP\n      store: constant\n      value: 1.2.3.4\n",
+    )
+
+    with pytest.raises(ValidationError) as whole:
+        open_solution(root).require_valid()
+    [finding] = [item for item in whole.value.diagnostics.errors if item.code == "undeclared_value_token"]
+    assert finding.source == str(root / "platform/module.yaml")
+    assert finding.subject == str(root / "deploy/hub/spoke-b/deployment.yaml")
+
+    context = open_solution(root).require_valid(deployments=["spoke-a"])
+    assert "deploy/hub/spoke-b/deployment.yaml" in _outside(context).message
+    with pytest.raises(ValidationError):
+        open_solution(root).require_valid(deployments=["spoke-b"])
+
+
+def test_extend_attributes_a_subject_to_findings_without_one():
+    found = Diagnostics()
+    found.error("computed for a", code="x")
+    found.error("already about b", code="y", subject="b.yaml")
+
+    merged = Diagnostics()
+    merged.extend(found, source="shared.yaml", subject="a.yaml")
+
+    assert [(item.source, item.subject) for item in merged.items] == [
+        ("shared.yaml", "a.yaml"),
+        ("shared.yaml", "b.yaml"),
+    ]

@@ -83,7 +83,11 @@ class ValidationScope:
         return self.needs(failed.kind, failed.name)
 
     def holds(self, finding: Diagnostic) -> bool:
-        """Whether a finding is about the scope: no file, or a file (its own or a related one) in the scope."""
+        """Whether a finding is about the scope: no file, or a file (its own or a related one) in the scope. A finding
+        computed for another document (`subject`: one leaf's values, filed on the base holding the token) is about
+        that document alone."""
+        if finding.subject is not None:
+            return source_file(finding.subject) in self.files
         if finding.source is None:
             return True
         return any(source_file(source) in self.files for source in (finding.source, *finding.related))
@@ -231,10 +235,12 @@ class ScopeFilter:
         """The findings to report; the rest are counted (errors and warnings) or dropped (information)."""
         kept = Diagnostics()
         for item in findings:
-            if item.source is None or self.scope.holds(item):
+            # Judged, counted and named by the document it is about: its subject when it has one.
+            about = item.subject if item.subject is not None else item.source
+            if about is None or self.scope.holds(item):
                 kept.items.append(item)
                 continue
-            file = source_file(item.source)
+            file = source_file(about)
             if file in self._needed:
                 kept.items.append(item)
             elif file in self._unjudged:
