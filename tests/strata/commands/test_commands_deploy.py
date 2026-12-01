@@ -321,6 +321,24 @@ def test_stage_option_restricts_execution(runner, solution, _stub_terraform):
     result = _deploy(runner, "app", "--path", solution, "--force", "--stage", "apply_infra")
     assert result.exit_code == EXIT_SUCCESS, result.output
     assert any(call[1] == "apply" for call in _stub_terraform)
+    # A run narrowed to some steps says so in its record, so it never counts as deploying its pins.
+    assert _latest_manifest(solution)["restricted"] == {"stages": ["apply_infra"]}
+
+
+@pytest.mark.slow
+def test_a_run_of_every_step_records_no_restriction(runner, solution, _stub_terraform):
+    _build(runner, solution)
+    result = _deploy(runner, "app", "--path", solution, "--force")
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "restricted" not in _latest_manifest(solution)
+
+
+def _latest_manifest(solution: Path) -> dict:
+    """The newest `_manifest.json` under the solution's local audit folder."""
+    from strata.utils import layout
+
+    newest = max(layout.audit_dir(solution).rglob("_manifest.json"), key=lambda path: path.parent.name)
+    return json.loads(newest.read_text(encoding="utf-8"))
 
 
 def test_stage_and_scope_options_are_repeatable(runner, solution, monkeypatch):
@@ -693,6 +711,7 @@ def test_deploy_apply_forwards_stage_and_scope(runner, solution, _stub_terraform
         cli, ["deploy", "apply", "app", "--path", str(solution), "--stage", "apply_infra", "--scope", "infra"]
     )
     assert result.exit_code == EXIT_SUCCESS, result.output
+    assert _latest_manifest(solution)["restricted"] == {"stages": ["apply_infra"], "scopes": ["infra"]}
 
 
 @pytest.mark.slow
@@ -964,6 +983,7 @@ def test_deploy_destroy_forwards_stage(runner, solution, _stub_terraform):
     result = _destroy(runner, solution, "--force", "--stage", "apply_infra")
     assert result.exit_code == EXIT_SUCCESS, result.output
     assert [call[1] for call in _stub_terraform] == ["init", "destroy"]
+    assert _latest_manifest(solution)["restricted"] == {"stages": ["apply_infra"]}
 
 
 @pytest.mark.parametrize("filters", [["--stage", "ghost-stage"], ["--scope", "ghost-scope"]])

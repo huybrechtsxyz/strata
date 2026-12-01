@@ -15,7 +15,7 @@ The record answers the questions a change auditor asks (NIS2, ISO 27001 A.12.1.2
 
 | Question                     | Answered by                                                                                          |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
-| What changed                 | `artifacts`: the build's `resolved.yaml` by hash, each repository's commit, images, charts, providers; the SBOM by hash; both files kept next to the manifest |
+| What changed                 | `artifacts`: the build's `resolved.yaml` by hash, each repository's commit, images, charts, providers; the SBOM by hash; both files kept next to the manifest; `pins`: the version pins the build applied |
 | Why                          | `change_reference`, from the `--change-*` flags                                                      |
 | Who approved                 | `change_reference.approved_by`/`approved_at` (stated by the operator, not checked against a tracker) |
 | Who ran it, and how it went  | `deployed_by`, `pipeline` (the CI run and its log), `status`, timings, findings, `policy_results`    |
@@ -78,6 +78,15 @@ record:
   ([remote-commit-provenance.md](remote-commit-provenance.md));
 - `artifacts`: `platform` (`resolved.yaml` by hash and path, never its content), `repositories` (each remote's url,
   ref, commit and dirty flag), `images`, `charts`, and `providers` (each provisioner's type, tool version and path);
+- `pins`, `versions` and `pinned_by`: the pins the build applied, keyed `category/target` as pins are
+  (`{"assets/contoso-api": {"value": "v1.5.0", "document": "ring-qas"}}`), the version documents it composed, and
+  whether they came from the deployment's `spec.version` or the run's `--pin`. Read from the build's `version.yaml`
+  and `resolved.yaml`, not the solution at deploy time. `pins` is left out for a build without a version (or from
+  before 2.8), and `{}` when the deployment uses none of the version's pins. `artifacts` lists what ran by service
+  and reference; `pins` says it the way a version document does, so a reader compares the two without mapping one
+  onto the other (`deployed-state.md`, work doc);
+- `restricted` (`stages`, `scopes`), set when `--stage` or `--scope` narrowed the run to some of its steps. The steps
+  left out are not in `stages` at all, so without it a narrowed run would look like a complete one;
 - `stages`, one per provisioning step (see "Stages");
 - `sbom` (path, format, sha256, component count), `change_reference` and `policy_results`.
 

@@ -8,6 +8,13 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-01
+
+### Added
+
+- **The audit manifest records the pins the deploy ran.** `_manifest.json` gains `pins`, the pins the build applied keyed as pins are (`{"assets/contoso-api": {"value": "v1.5.0", "document": "ring-qas"}}`), `versions` (the version documents it composed) and `pinned_by` (`spec.version` or `--pin`), read from the build's `version.yaml` and `resolved.yaml`. A build without a version records none. Until now a manifest listed what ran only by service and image reference, so it could not be compared with a version document. This is the first step towards a command that shows which deployments are not running the pins they are pinned to; deploying with this release now means those records are there when it comes. See [audit-trail.md](../docs/design/audit-trail.md), "The audit files".
+- **A run narrowed by `--stage` or `--scope` says so in its manifest** (`restricted`), on `deploy run`, `deploy apply` and `deploy destroy`. The steps left out were not in the manifest at all, so a narrowed run looked like a complete one.
+
 ## [2.14.0] - 2026-11-30
 
 ### Added
