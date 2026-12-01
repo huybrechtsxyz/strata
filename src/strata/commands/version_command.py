@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`strata version` — show the CLI's own version, or manage `kind: version`
-documents (`new`/`update`/`set`). See docs/work/version-lifecycle.md
+documents (`new`/`update`/`set`). See docs/archive/version-lifecycle.md
 Phases 3-4.
 
 `version` was a single bare command before this (`strata version` printed

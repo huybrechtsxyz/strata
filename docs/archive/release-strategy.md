@@ -1,8 +1,11 @@
 # v2 Release Strategy — Design
 
-- Status: draft — Decisions 2, 4, 5, 6 executed (2026-09-30); Decisions 1, 3
-  and the actual tag push remain outstanding
-- Last updated: 2026-09-30
+- Status: **Archived (2026-12-01) — the plan ran its course.** `v2.0.0` was released on 2026-11-02, the v2 line is
+  `main`, v1 lives on `release/v1`, and every `vX.Y.Z` tag since has published through `ci-release.yml` (GitHub
+  Release, PyPI, GHCR; 2.14.0 is on PyPI). All seven decisions are executed or settled; see "Remaining Work" below.
+  Release notes are `.github/CHANGELOG.md` from 2.7 on; this doc's changelog stops at 2.6.0. Kept as the record of
+  the pre-release rules (`-` in a tag means pre-release) and of how v2 replaced v1.
+- Last updated: 2026-12-01
 
 ## Overview
 
@@ -212,39 +215,28 @@ disclaimers from `README.md`).
 
 ## Remaining Work / Open Questions
 
-Execution order (each its own small, checked phase per repo convention —
-`Check.ps1`/full suite green before moving to the next):
+None. Where each item ended up (checked 2026-12-01):
 
-1. Rename `pyproject.toml`'s `name` to `xyz-strata`; confirm `uv sync` /
-   `uv build` still produce a correctly named wheel/sdist; confirm
-   `strata.utils.version.get_distribution_name()` still resolves correctly
-   post-rename (it reads `packages_distributions()`, keyed by the *new*
-   name).
-2. Verify the real PyPI trusted-publisher configuration for `xyz-strata`
-   (pypi.org project settings → Publishing) covers a tag pushed from a
-   non-`main` ref through this repo's `ci-release.yml` path. This is an
-   account/website check, not a code change — flag to the user to confirm
-   directly on pypi.org since this agent has no PyPI access.
-3. Fix `ci-release.yml`: gate the Docker `latest` tag to stable releases,
-   and wire the `prerelease:` flag on the GitHub Release step.
-4. Normalize `VERSION.txt` to `2.0.0a1`.
-5. Decide whether to port a v2-adapted `scripts/Release.ps1` (supporting
-   PEP 440 pre-release suffixes, and not hard-requiring `main`) or cut the
-   first alpha tag manually. Given this is a one-off first alpha, manual
-   `git tag -a v2.0.0-alpha1 -m "..."` + `git push origin v2.0.0-alpha1` from
-   `v2` may be simpler than building tooling for a not-yet-repeated case —
-   revisit once a second/third alpha is needed.
-6. **Resolved (see Decision 7): merge `v2` → `main` at beta**, defined as
-   "can deploy both haven and config-repo." Still genuinely open:
-   what happens to v1's moving major tag (`v0`) and its existing stable
-   `xyz-strata` release line at that point — does `main` post-merge start
-   cutting `v2.x` stable releases immediately, or does a `v1` maintenance
-   branch get cut off first so v1 patches remain possible after the merge?
-   Revisit once beta is actually in sight (`build run`/`deploy run` both
-   proven against haven and config-repo) — per repo memory, `build
-   run` is the current next step, `deploy run` after that.
+1. **Distribution name `xyz-strata`** — done 2026-09-30 (`pyproject.toml`).
+2. **PyPI trusted publishing** — works: every release tag publishes through `ci-release.yml`'s `publish-pypi` job;
+   the latest on pypi.org is 2.14.0.
+3. **Docker `latest` gating and the prerelease flag** — done 2026-09-30 and still in place: the GitHub Release sets
+   `prerelease: ${{ contains(github.ref_name, '-') }}`, and both image jobs (GHCR and Docker Hub) enable `latest` and
+   `latest-<variant>` only for a tag without `-`. The VS Code Marketplace job is skipped for such a tag too.
+4. **`VERSION.txt` normalization** — done; it now holds a plain `X.Y.Z` (no trailing newline).
+5. **`scripts/Release.ps1`** — not ported, and not needed: a release is a version bump in the feature PR, then
+   `git tag -a vX.Y.Z -m "X.Y.Z"` on the merge commit and `git push origin vX.Y.Z`, once `ci-build` is green on that
+   commit (`ci-release` needs its `dist` artifact).
+6. **v2 → `main` and v1's line** — settled by the maintainer, not by Decision 7's beta gate: the RCs and `v2.0.0`
+   were cut from `v2-beta` without a beta (see the RC1 entry below), the v2 line became `main` on 2026-11-02, and v1
+   continues on `release/v1`.
 
 ## Changelog
+
+- 2026-12-01: **Archived.** Checked the open items against the repository: `latest` gating and the prerelease flag
+  are in `ci-release.yml`, PyPI publishing works (2.14.0 published from its tag), `Release.ps1` was never needed, and
+  v1 lives on `release/v1`. Releases after 2.6.0 are recorded only in `.github/CHANGELOG.md`. Moved from
+  `docs/work/` to `docs/archive/`.
 
 - 2026-11-09: **Built 2.6.0** - bumped `VERSION.txt` from `2.5.0` to `2.6.0`. Deployment documentation
   (docs/design/deployment-documentation.md), planned as four releases and shipped as one: the per-step output store

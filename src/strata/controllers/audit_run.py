@@ -161,7 +161,7 @@ def finalize_and_distribute_deploy_audit(
         run_diagnostics: What `deploy_run()` itself returned.
         dry_run: Same flag passed to `deploy_run()`.
         action: `"destroy"` for a `deploy destroy` run; see the module docstring for what changes.
-        pin: The same `--pin` passed to `deploy_run()` (docs/work/
+        pin: The same `--pin` passed to `deploy_run()` (docs/archive/
             version-lifecycle.md Phase 5) — forwarded to `resolve_deployment()`
             here too, so the manifest's `artifacts.repositories`/`.images`/
             `.charts` record what was *actually* deployed (the pinned
@@ -701,7 +701,7 @@ def _collect_artifacts_bom(
 ) -> tuple[dict[str, ManifestRepositoryModel] | None, list[ManifestImageModel] | None, list[ManifestChartModel] | None]:
     """The effective (pin-resolved) repositories/images/charts this
     deployment's workspace actually reaches — the fix for ADR-0019's own
-    flagged gap (docs/work/version-lifecycle.md's "The audit gap").
+    flagged gap (docs/archive/version-lifecycle.md's "The audit gap").
 
     Images come from `effective_images()` (module service images and artifacts, pins
     applied). Charts and repositories reuse the exact same overlay functions

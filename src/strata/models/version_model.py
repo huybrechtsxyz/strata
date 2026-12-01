@@ -59,7 +59,7 @@ Three v1 fields are deliberately NOT ported:
   Installing software is not strata's job.
 
 ``spec.hash`` was a v2-only field (never ported from v1, never built against
-any real consumer) removed on 2026-10-06 (docs/work/version-lifecycle.md
+any real consumer) removed on 2026-10-06 (docs/archive/version-lifecycle.md
 Phase 0): grepped every call site and found zero construction anywhere, and
 its own tamper-detection premise didn't survive scrutiny — `_manifest.json`
 is already pushed to a git audit sink, so its own commit history is the

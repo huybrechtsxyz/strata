@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`strata path get`/`strata path list` — resolve a document's `(kind, name)`
 identity to the real file strata loaded it from, or enumerate every document
-of one kind. See docs/work/version-lifecycle.md's "`strata path` — a
+of one kind. See docs/archive/version-lifecycle.md's "`strata path` — a
 dedicated group, decided" section for the design.
 
 Not version-specific, despite being designed alongside `kind: version`'s own

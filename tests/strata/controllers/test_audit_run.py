@@ -349,7 +349,7 @@ def test_finalize_and_distribute_deploy_audit_includes_policy_results_in_the_man
 
 
 # ---------------------------------------------------------------------------
-# artifacts.repositories/.images/.charts (docs/work/version-lifecycle.md
+# artifacts.repositories/.images/.charts (docs/archive/version-lifecycle.md
 # Phase 6 — the audit gap: effective, pin-resolved values, not the SBOM's
 # own index-sourced (never pin-overlaid) components).
 # ---------------------------------------------------------------------------

@@ -1582,7 +1582,7 @@ def test_deploy_run_injects_tf_var_env_for_every_step(tmp_path: Path, monkeypatc
 
 
 # ---------------------------------------------------------------------------
-# deploy_run()'s --pin (docs/work/version-lifecycle.md Phase 5) — covers the
+# deploy_run()'s --pin (docs/archive/version-lifecycle.md Phase 5) — covers the
 # `artifacts` pin category, the one that resolves live at deploy time.
 # ---------------------------------------------------------------------------
 

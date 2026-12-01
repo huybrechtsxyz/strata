@@ -271,7 +271,7 @@ def test_resolve_version_returns_none_when_reference_does_not_resolve(tmp_path):
 
 # ---------------------------------------------------------------------------
 # resolve_deployment()'s version_pin / resolve_values()'s version_pin
-# (docs/work/version-lifecycle.md Phase 5's --pin, ADR-0019)
+# (docs/archive/version-lifecycle.md Phase 5's --pin, ADR-0019)
 # ---------------------------------------------------------------------------
 
 

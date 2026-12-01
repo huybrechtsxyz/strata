@@ -1207,7 +1207,7 @@ def deploy_run(
             step's `tool` name before forwarding — the orchestrator is
             what knows which tool is running at any given point in the
             loop, not the caller.
-        pin: `--pin` (docs/work/version-lifecycle.md Phase 5) — overrides
+        pin: `--pin` (docs/archive/version-lifecycle.md Phase 5) — overrides
             `deployment.spec.version` for this invocation only, zero
             persisted mutation. Covers the `artifacts` pin category here
             (the one category that resolves live, at deploy time, via

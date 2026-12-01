@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`strata version new`/`update`/`set` — docs/work/version-lifecycle.md
+"""`strata version new`/`update`/`set` — docs/archive/version-lifecycle.md
 Phases 3-4: scaffolding a new `kind: version` document, reconciling an
 existing one's pin *keys* against the solution's real inventory of
 pinnable targets, and surgically mutating one pin's `version`/`available`.
