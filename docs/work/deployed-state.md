@@ -1,6 +1,6 @@
 # Deployed State — Work
 
-- Status: in-progress — Phase 1 (2.15.0) and Phase 2 (2.16.0) shipped; Phase 3 next
+- Status: in-progress — Phases 1-3 shipped in 2.15.0; Phase 4 (docs, scale, close-out) next
 - Last updated: 2026-12-01
 
 ## Overview
@@ -226,9 +226,15 @@ not tell "not deployed yet" from "the deploy failed". The failed step comes from
 ### D7 — `promote status` shows how many deployments run each pin
 
 A `deployed` column on each row: of the deployments in that slot that use the target, how many run the row's
-value, `3/3` or `2/3`. A deployment that is `unknown` or `never` counts in the total but not as running it, and is
-named: `2/3 (qas-wingtip: never)`. Computed from the same pass over the sink. Opt-in with `--deployed`, since it
-fetches the sink: without it `promote status` stays offline and as fast as today.
+value, `3/3` or `2/3`. Every deployment that does not run it counts in the total and is named, with what it runs
+instead (`2/3 (qas-contoso: v1.3.0)`, or `not pinned`) or, when nothing was recorded to compare, its state
+(`never`, `unknown`, `destroyed`). "Runs" is per key: a `behind` deployment runs this row's value when its deploy
+recorded it. Computed from one `deploy status` read for the whole table. Opt-in with `--deployed`, since it fetches
+the sink: without it `promote status` stays offline and as fast as today.
+
+"Uses the target" matters: the promotion view lists every pin of a slot's own document against every deployment of
+the slot (V10), so `assets/contoso-api` in `ring-qas` lists all qas deployments though only `qas-contoso` binds it.
+That slot list stays out of the JSON for the same reason: it would read as "who runs this".
 
 ### Rejected
 
@@ -309,11 +315,12 @@ Each customer's key is used by one deployment; `remotes/iac` by all three.
 Each phase ends with the check script clean.
 
 **Rollout.** Every deployment reads `unknown` until it is deployed once after Phase 1, and existing manifests cannot
-backfill it (they hold no pin keys). So Phase 1 ships in a release of its own, well before Phase 2, and the records
-build up in the sink while `deploy status` is built. The real consumer's sink is new, so its first records will
-already carry pins if Phase 1 is released before its pipelines start pushing.
+backfill it (they hold no pin keys). The plan was to release Phase 1 on its own, well before Phase 2, so records
+build up meanwhile. As built, Phases 1-3 were ready the same day and ship together in 2.15.0; what matters is
+unchanged: the real consumer's sink is new, so its first records will carry pins if 2.15.0 is released before its
+pipelines start pushing.
 
-### Phase 1 — ✅ DONE — Record the pins (D1, D2) — its own release (2.15.0)
+### Phase 1 — ✅ DONE — Record the pins (D1, D2) (2.15.0)
 
 - [x] `DeploymentManifestModel`: `pins` (`dict[str, ManifestPinModel{value, document}] | None`), `versions`,
   `pinned_by` and `restricted`, filled by `finalize_and_distribute_deploy_audit()` from the build's `version.yaml`
@@ -340,7 +347,7 @@ already carry pins if Phase 1 is released before its pipelines start pushing.
     destroy, an older manifest); in `test_commands_deploy.py`, `restricted` from `deploy run`, `apply` and `destroy`,
     and none for a full run.
 
-### Phase 2 — ✅ DONE — `strata deploy status` (D3, D4, D5, D6) (2.16.0)
+### Phase 2 — ✅ DONE — `strata deploy status` (D3, D4, D5, D6) (2.15.0)
 
 - [x] `controllers/deployed_state.py`: the folder walk and newest-first read of D3, keeping per deployment the
   deployed state, the last attempt and a newer destroy; compose the documents of D4, limited to the targets each
@@ -364,7 +371,7 @@ already carry pins if Phase 1 is released before its pipelines start pushing.
   `deploy`. `audit_read.py` gained `readable_sink()` and `read_sink_checkout()` (the old private `_read_checkout()`),
   used by all three readers; `git_checkout.ensure_synced_checkout(shallow=True)` and `_sync_shallow()`.
   `audit-commands.md`, the agent skill's command table (`templates/agent/strata/SKILL.md`, which a drift guard
-  requires for every visible command), CHANGELOG, 2.16.0.
+  requires for every visible command), CHANGELOG. Released with Phase 1 in 2.15.0, not on its own.
   - Settled while building, now in D3 and D4: a `spec.version` deploy is compared with what the deployment lists
     now, not with its recorded documents (its next deploy uses the list); only a `--pin` deploy is compared with its
     recorded documents. A record from before 2.15 is told from a 2.15 deploy without a version by the manifest's
@@ -383,12 +390,24 @@ already carry pins if Phase 1 is released before its pipelines start pushing.
     `--check`); five in `test_git_checkout.py` (the shallow commands, an existing checkout, a missing branch, an
     `ls-remote` failure, and a real round trip with depth 1); one in `test_audit_read.py` (the read is shallow).
 
-### Phase 3 — `promote status --deployed` (D7)
+### Phase 3 — ✅ DONE — `promote status --deployed` (D7) (2.15.0)
 
-- [ ] The `deployed` column, counting per row the deployments that use the target and run the value, naming those
+- [x] The `deployed` column, counting per row the deployments that use the target and run the value, naming those
   that are `unknown` or `never`.
 - **Tests:** counts with a deployment behind, one never deployed, one destroyed and one `unknown`; without
   `--deployed` the sink is not fetched.
+- **Shipped as:** `count_deployed()` and `DeployedCount` in `controllers/deployed_state.py`; `DeployedStateRow`
+  gains `deployed` (the recorded pins) and `used` (the keys the deployment uses), so one `deployed_state()` call
+  serves every row. `PromotionStatusRow.deployments`, from the view's pin. `promote status --deployed` in
+  `commands/promote_command.py`: the console column, and `deployed` (`running`, `total`, `others`) on each JSON row
+  plus `"deployed": true` at the top. The agent skill's `promote status` row, CHANGELOG.
+  - The deployments not running the value are named with what they run, not only their state: `v1.3.0` says more
+    than `behind`, and the state is in `deploy status`. D7 updated.
+  - `deployments` stays out of the JSON rows: the view lists every deployment of the slot for a slot document's
+    pin, used or not. An existing test that compares whole JSON rows caught it.
+  - Tests: seven in `test_deployed_state.py` (`count_deployed()` with every kind of other, and with none; the
+    column on the worked example; destroyed and unknown named; the JSON; no read and no column without the flag;
+    exit 2 without a sink).
 
 ### Phase 4 — Docs, scale, close-out
 
@@ -460,7 +479,10 @@ already carry pins if Phase 1 is released before its pipelines start pushing.
   still too slow; a shared index file and an external registry rejected.
 - 2026-12-01: **Shipped Phase 1** (2.15.0): the manifest records `pins`, `versions`, `pinned_by` and `restricted`.
   Settled one detail: `pins` is `{}`, not left out, when the build had a version the deployment uses no pin of.
-- 2026-12-01: **Shipped Phase 2** (2.16.0): `strata deploy status` and the shallow read checkout. D4 refined: only a
+- 2026-12-01: **Shipped Phase 2** (2.15.0): `strata deploy status` and the shallow read checkout. D4 refined: only a
   `--pin` deploy is compared with its recorded documents; any other with what the deployment lists now. `unknown`
   now has three reasons (an old record, told apart by the manifest's strata version; a missing `version.yaml`; a
   `--pin` document gone). D3's fallback is a full read for the whole run, re-deciding rows decided before it.
+- 2026-12-01: **Shipped Phase 3** (2.15.0): `promote status --deployed`. D7 refined: a deployment not running the
+  value is named with what it runs (`qas-contoso: v1.3.0`), its state only when nothing was recorded. Phases 1-3
+  ship together in 2.15.0, not as two releases; the 2.16.0 references were folded back.

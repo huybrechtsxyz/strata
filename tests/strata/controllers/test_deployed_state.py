@@ -16,7 +16,7 @@ from click.testing import CliRunner
 from strata.commands.cli import cli
 from strata.commands.exit_codes import EXIT_SUCCESS, EXIT_USAGE, EXIT_VALIDATION
 from strata.controllers import deployed_state as deployed_state_module
-from strata.controllers.deployed_state import deployed_state
+from strata.controllers.deployed_state import DeployedStateRow, count_deployed, deployed_state
 from strata.controllers.solution_context import SolutionContext, open_solution
 from strata.utils.errors import UsageError
 
@@ -251,7 +251,7 @@ def test_a_record_from_before_pins_were_recorded_is_unknown_and_says_why(shop: P
     row = _rows(shop, "qas-contoso")["qas-contoso"]
 
     assert row.state == "unknown"
-    assert row.reason is not None and "2.14.0" in row.reason and "2.15.0" in row.reason
+    assert row.reason is not None and "strata 2.14.0" in row.reason and "since strata 2.15" in row.reason
 
 
 def test_a_deploy_without_a_version_is_compared_with_what_the_deployment_lists_now(shop: Path, sink: Path):
@@ -553,3 +553,119 @@ def test_cli_an_unknown_key_category_exits_2(shop: Path, sink: Path):
     result = _status(shop, "--key", "asset/contoso-api")
 
     assert result.exit_code == EXIT_USAGE, result.output
+
+
+# ---------------------------------------------------------------------------
+# promote status --deployed (D7, Phase 3)
+# ---------------------------------------------------------------------------
+
+
+def _state(deployment: str, state: str, deployed: dict[str, str] | None, used: set[str]) -> DeployedStateRow:
+    return DeployedStateRow(
+        deployment=deployment,
+        workspace="shop",
+        ring="qas",
+        state=state,  # type: ignore[arg-type]
+        deployed=deployed,
+        used=frozenset(used),
+    )
+
+
+def test_count_deployed_counts_the_deployments_that_run_the_value():
+    key = "assets/platform-docs"
+    states = {
+        "a": _state("a", "current", {key: "v2.1.0"}, {key}),
+        "b": _state("b", "behind", {key: "v2.0.0"}, {key}),
+        "c": _state("c", "behind", {}, {key}),
+        "d": _state("d", "never", None, {key}),
+        "e": _state("e", "current", {key: "v2.1.0"}, set()),  # does not use the pin: not counted
+    }
+
+    count = count_deployed(key, "v2.1.0", ["a", "b", "c", "d", "e", "not-in-states"], states)
+
+    assert (count.running, count.total) == (1, 4)
+    assert count.text() == "1/4 (b: v2.0.0, c: not pinned, d: never)"
+
+
+def test_count_deployed_with_every_deployment_running_it_names_nobody():
+    key = "assets/contoso-api"
+    count = count_deployed(key, "v1.4.0", ["a"], {"a": _state("a", "current", {key: "v1.4.0"}, {key})})
+
+    assert count.text() == "1/1"
+
+
+def _table_header(output: str) -> str:
+    """The `promote status` table's header line (the run header above it names the command line, test file and all)."""
+    return next(line for line in output.splitlines() if line.split()[:2] == ["ring", "order"])
+
+
+def _promote_status(root: Path, *extra: str):
+    return CliRunner().invoke(cli, ["promote", "status", "shop", "--path", str(root), *extra])
+
+
+def _qas_ring_records(sink: Path) -> None:
+    """Contoso runs an older api; Fabrikam was never deployed; Contoso's platform and schema pins are current."""
+    _record(sink, "qas-contoso", "20261128-091240", pins={**QAS_CONTOSO, "assets/contoso-api": "v1.3.0"})
+
+
+def test_promote_status_deployed_adds_what_runs_next_to_what_is_pinned(shop: Path, sink: Path):
+    _qas_ring_records(sink)
+
+    result = _promote_status(shop, "--ring", "qas", "--deployed")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    lines = {line.split()[3]: line for line in result.output.splitlines() if line.strip().startswith("qas ")}
+    assert lines["assets/contoso-api"].rstrip().endswith("0/1 (qas-contoso: v1.3.0)")
+    assert lines["assets/fabrikam-api"].rstrip().endswith("0/1 (qas-fabrikam: never)")
+    assert lines["assets/platform-docs"].rstrip().endswith("1/2 (qas-fabrikam: never)")
+    assert lines["assets/shared-schema"].rstrip().endswith("1/2 (qas-fabrikam: never)")
+    assert _table_header(result.output).split()[-1] == "deployed"
+
+
+def test_promote_status_deployed_names_a_destroyed_and_an_unknown_deployment(shop: Path, sink: Path):
+    _record(sink, "qas-contoso", "20261128-091240", pins=QAS_CONTOSO)
+    _record(sink, "qas-contoso", "20261130-140211", pins=QAS_CONTOSO, action="destroy")
+    _record(sink, "qas-fabrikam", "20261128-091400", version="2.14.0")
+
+    result = _promote_status(shop, "--ring", "qas", "--deployed", "--key", "assets/platform-docs")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "0/2 (qas-contoso: destroyed, qas-fabrikam: unknown)" in result.output
+
+
+def test_promote_status_deployed_json_carries_the_counts_and_not_the_slot_list(shop: Path, sink: Path):
+    _qas_ring_records(sink)
+
+    result = _promote_status(shop, "--ring", "qas", "--key", "assets/contoso-api", "--deployed", "-o", "json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    data = json.loads(result.output)["data"]
+    assert data["deployed"] is True
+    (row,) = data["rows"]
+    assert row["deployed"] == {
+        "running": 0,
+        "total": 1,
+        "others": [{"deployment": "qas-contoso", "runs": "v1.3.0"}],
+    }
+    assert "deployments" not in row
+
+
+def test_promote_status_without_deployed_reads_no_sink_and_adds_no_column(shop: Path, sink: Path, sink_reads):
+    _qas_ring_records(sink)
+
+    console = _promote_status(shop, "--ring", "qas")
+    as_json = _promote_status(shop, "--ring", "qas", "-o", "json")
+
+    assert console.exit_code == EXIT_SUCCESS, console.output
+    assert _table_header(console.output).split() == ["ring", "order", "wave", "target", "version", "status", "owner"]
+    assert all("deployed" not in row for row in json.loads(as_json.output)["data"]["rows"])
+    assert sink_reads == []
+
+
+def test_promote_status_deployed_without_an_audit_sink_exits_2(shop: Path, sink: Path):
+    _write(shop, "configuration.yaml", "configuration", "cfg", "  {}\n")
+
+    result = _promote_status(shop, "--deployed")
+
+    assert result.exit_code == EXIT_USAGE, result.output
+    assert "No audit git sink" in result.output

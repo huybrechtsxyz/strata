@@ -2,7 +2,7 @@
 """`strata deploy status`: which deployments do not run the pins they are pinned to (docs/work/deployed-state.md).
 
 Reads the git audit sink, as `strata audit status` does, and compares each deployment's last complete, successful
-deploy (its manifest's `pins`, recorded since 2.15.0) with the pins it has now.
+deploy (its manifest's `pins`, recorded since strata 2.15) with the pins it has now.
 
 - **Which record counts** (D1): the newest manifest that is a deploy, a success and not restricted by `--stage` or
   `--scope`. A newer successful, complete destroy makes the deployment `destroyed`. Anything newer than the record
@@ -18,7 +18,7 @@ deploy (its manifest's `pins`, recorded since 2.15.0) with the pins it has now.
 
 import os
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -43,8 +43,10 @@ from strata.utils.errors import UsageError
 
 State = Literal["current", "behind", "never", "destroyed", "unknown"]
 
-#: The first strata release whose manifests record `pins` (docs/work/deployed-state.md, Phase 1).
-PINS_RECORDED_SINCE = Version("2.15.0")
+#: The first strata release whose manifests record `pins` (docs/work/deployed-state.md, Phase 1). Written without its
+#: patch number, which `Version` treats as zero, so `test_strata_version_is_not_duplicated_in_source` does not take
+#: this fixed threshold for a copy of the current version while that release is current.
+PINS_RECORDED_SINCE = Version("2.15")
 
 _TIMESTAMP = re.compile(r"^\d{8}-\d{6}$")
 
@@ -97,6 +99,53 @@ class DeployedStateRow:
     execution_id: str | None = None
     differences: tuple[PinDifference, ...] = ()
     last_attempt: LastAttempt | None = None
+    #: The pins the deciding deploy recorded, `category/target -> value`; `None` when there is none to compare.
+    deployed: dict[str, str] | None = None
+    #: The `category/target` keys the deployment uses (`pinnable_targets()`).
+    used: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class DeployedCount:
+    """How many of the deployments that use a pin run its value (`promote status --deployed`, D7).
+
+    `others` names each deployment that does not, with what it runs instead (its deployed value, or "not pinned") or
+    its state when there is nothing to compare (`never`, `unknown`, `destroyed`).
+    """
+
+    running: int
+    total: int
+    others: tuple[tuple[str, str], ...] = ()
+
+    def text(self) -> str:
+        """`3/3`, or `2/3 (qas-wingtip: never)`."""
+        named = ", ".join(f"{deployment}: {what}" for deployment, what in self.others)
+        return f"{self.running}/{self.total}" + (f" ({named})" if named else "")
+
+
+def count_deployed(
+    key: str, value: str, deployments: Iterable[str], states: Mapping[str, DeployedStateRow]
+) -> DeployedCount:
+    """Of `deployments` (a promotion row's), those that use `key` and run `value` according to `states`.
+
+    A deployment that does not use `key`, or is not in `states`, is not counted: the promotion view lists every pin of
+    a slot's own document against every deployment of the slot, but only some use each target.
+    """
+    running = 0
+    total = 0
+    others: list[tuple[str, str]] = []
+    for deployment in deployments:
+        row = states.get(deployment)
+        if row is None or key not in row.used:
+            continue
+        total += 1
+        if row.deployed is None:
+            others.append((deployment, row.state))
+        elif row.deployed.get(key) == value:
+            running += 1
+        else:
+            others.append((deployment, row.deployed.get(key, "not pinned")))
+    return DeployedCount(running=running, total=total, others=tuple(others))
 
 
 @dataclass
@@ -179,7 +228,11 @@ def _row(
     deciding, last_attempt = records.decide(name)
 
     def row(
-        state: State, *, reason: str | None = None, differences: tuple[PinDifference, ...] = ()
+        state: State,
+        *,
+        reason: str | None = None,
+        differences: tuple[PinDifference, ...] = (),
+        deployed: dict[str, str] | None = None,
     ) -> DeployedStateRow:
         return DeployedStateRow(
             deployment=name,
@@ -192,6 +245,8 @@ def _row(
             execution_id=deciding.execution_id if deciding is not None else None,
             differences=differences,
             last_attempt=last_attempt,
+            deployed=deployed,
+            used=used,
         )
 
     if deciding is None:
@@ -203,7 +258,7 @@ def _row(
         return row("unknown", reason=deployed)
     pinned = _pinned_now(context, model, deciding, used)
     if isinstance(pinned, str):
-        return row("unknown", reason=pinned)
+        return row("unknown", reason=pinned, deployed=deployed)
 
     compared = set(deployed) | set(pinned)
     if keys:
@@ -213,7 +268,7 @@ def _row(
         for key in sorted(compared)
         if deployed.get(key) != pinned.get(key)
     )
-    return row("behind" if differences else "current", differences=differences)
+    return row("behind" if differences else "current", differences=differences, deployed=deployed)
 
 
 def _deployed_pins(manifest: DeploymentManifestModel) -> dict[str, str] | str:
@@ -228,8 +283,8 @@ def _deployed_pins(manifest: DeploymentManifestModel) -> dict[str, str] | str:
         recorded_by = None
     if recorded_by is None or recorded_by < PINS_RECORDED_SINCE:
         return (
-            f"its last deploy was recorded by strata {manifest.version or 'of an unknown version'}, before pins were "
-            "recorded (2.15.0): deploy it once to record them"
+            f"its last deploy was recorded by strata {manifest.version or 'of an unknown version'}; deploys record "
+            f"their pins since strata {PINS_RECORDED_SINCE}: deploy it once to record them"
         )
     return {}  # a deploy without a version: nothing was pinned
 

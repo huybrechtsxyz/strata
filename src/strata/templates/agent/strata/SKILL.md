@@ -45,7 +45,7 @@ Exit codes: 0 success, 1 system failure, 2 usage error, 3 validation failure (th
 | `strata values get DEPLOYMENT KEY...` | Full values, secrets included. Not for inspection. |
 | `strata values set / rotate / generate / mask` | Write or generate secret values. |
 | `strata version new / set / update / show NAME` | Manage `kind: version` pin documents; `show` lists a document's pins and the deployments that list it. |
-| `strata promote status / view / apply WORKSPACE` | Ring/order/wave rollout of version documents. |
+| `strata promote status / view / apply WORKSPACE` | Ring/order/wave rollout of version documents. `promote status --deployed` adds how many of the deployments using each pin run its value, from the git audit sink (`2/3 (qas-contoso: v1.3.0)`). |
 | `strata audit status / changes [DEPLOYMENT]` | Read back the deployment audit trail. |
 | `strata policy list / check / findings DEPLOYMENT` | List the workspace's policies, evaluate them now (`cve_policy`, `checkov_policy`, `image_tag_policy`, the deploy gates), or list a policy's findings (`cve_policy`, `checkov_policy`, `image_gate_policy`). |
 | `strata integration check NAME` | Is an integration ready: enabled, tool on PATH, right version, and (where supported) credentials accepted. NAME is a document or a type; `--deployment` resolves credentials. |

@@ -141,7 +141,7 @@ remote"). The read still clones `remote.url` at `sink.branch` into
 - **Not the pipeline's checkout.** It may be on another branch or behind the
   branch the records were pushed to, and on a developer's machine it usually
   does not exist. The sink's branch on the server is the record.
-**The read checkout is shallow** (since 2.16.0): `ensure_synced_checkout(shallow=True)` asks `git ls-remote` whether
+**The read checkout is shallow** (since 2.15.0): `ensure_synced_checkout(shallow=True)` asks `git ls-remote` whether
 `sink.branch` exists, then fetches only its tip, at depth 1, into a checkout made with `git init` and an `origin`.
 Every reader reads the tip's files only, and in CI the read checkout is gone after every run, so a full clone fetched
 the sink's whole history each time. The push checkout stays a full clone: it commits and rebases. A read checkout an
@@ -714,9 +714,9 @@ unchanged.
 
 - After 2.10.0: `audit status` and `changes` read a sink whose remote has a `path`, by cloning the sink's branch (see "A sink on a path remote"). They used to refuse it, although deploys could write to it since path-remote sinks were added. With it, the read always fetches its own checkout, reports a missing sink branch instead of reading the default branch, and uses the remote's `integration` through a named deployment.
 
-- 2.16.0: the read checkout became shallow, and `strata deploy status` became the third reader of the sink
-  (`readable_sink()`, `read_sink_checkout()`); it compares each deployment's last deploy with its pins now
-  (`deployed-state.md`, work doc).
+- 2.15.0: the read checkout became shallow, and `strata deploy status` became the third reader of the sink
+  (`readable_sink()`, `read_sink_checkout()`); it compares each deployment's last deploy with its pins now, and
+  `promote status --deployed` counts per pin how many deployments run it (`deployed-state.md`, work doc).
 - Both commands show each record's `action`. `audit status` keeps the latest manifest per deployment, and a `deploy destroy` writes a manifest like any other, so without the action a torn-down deployment would read as a successful deploy. There is no `--action` filter yet; add one when a pipeline asks for it.
 - Multi-sink reads (a `--sink NAME` flag, merge+dedup across more than one `git`-arm sink) are deliberately out of scope - no real config (this repo's dogfood example or the one real consumer) configures even a single audit sink today, so zero or multiple configured sinks both fail loudly rather than building a disambiguation UI for a need nothing has hit yet.
 - No retention/pruning - a sink's remote branch only grows; revisit once a real remote has actually accumulated enough history to be a problem, not a hypothetical one.

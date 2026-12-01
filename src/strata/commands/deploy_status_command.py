@@ -77,7 +77,7 @@ def deploy_status_command(
       behind     a pin changed, was added or was removed since (~, +, -)
       never      no complete, successful deploy is recorded
       destroyed  a destroy is newer than the last deploy
-      unknown    nothing to compare, with the reason (a record from before 2.15.0)
+      unknown    nothing to compare, with the reason (a record from before strata 2.15)
 
     DEPLOYMENT also picks the sink's credentials, as for 'strata audit status'. See 'strata audit status' for the
     latest record of each deployment, whatever it was.

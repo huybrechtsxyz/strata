@@ -45,6 +45,7 @@ import yaml
 from strata.commands.json_output import JsonReporter
 from strata.commands.options import output_option, quiet_option, resolve_work_path, verbose_option
 from strata.commands.run import command_run
+from strata.controllers.deployed_state import DeployedCount, count_deployed, deployed_state
 from strata.controllers.deployment_resolution import resolve_deployment_chains
 from strata.controllers.promotion_controller import (
     ApplyResult,
@@ -58,6 +59,7 @@ from strata.controllers.promotion_controller import (
 )
 from strata.controllers.solution_context import open_solution
 from strata.controllers.version_composition import VersionMatrix
+from strata.models.version_model import pin_key
 from strata.utils.diagnostics import Diagnostics
 
 _PATH_HELP = "Where to start looking for the solution. Defaults to the current directory."
@@ -90,6 +92,13 @@ def promote_command() -> None:
     help="Only pins whose category/target matches PATTERN (repeatable; glob: *, ?, [...]): "
     "'assets/contoso-api' shows one customer across rings. Quote the pattern.",
 )
+@click.option(
+    "--deployed",
+    is_flag=True,
+    default=False,
+    help="Add a 'deployed' column: of the deployments that use each pin, how many run its value, by their last "
+    "complete, successful deploy in the solution's git audit sink ('strata deploy status').",
+)
 @click.option("--path", "start_path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
 @output_option
 @quiet_option
@@ -98,6 +107,7 @@ def promote_status(
     workspace: str | None,
     rings: tuple[str, ...],
     keys: tuple[str, ...],
+    deployed: bool,
     start_path: Path | None,
     output: str,
     quiet: bool,
@@ -113,13 +123,17 @@ def promote_status(
     owns it (OWNER; "shared" when deployments of another workspace list that document too). A workspace with no
     tagged documents at all (the common, single-app case) prints an empty table, not an error.
 
+    The version column is what each ring is pinned to, not what runs there. --deployed adds what runs: '3/3', or
+    '2/3 (qas-contoso: v1.3.0)' naming each deployment that runs another value, or that was never deployed, is
+    unknown or destroyed. It reads the git audit sink, as 'strata deploy status' does; without it nothing is read.
+
     \b
     Exit codes:
       0  always — a promotion inconsistency is shown, not failed on; run
          `strata validate` for pass/fail. A filter matching nothing too.
       2  not inside a solution, or bad arguments (a --key with an unknown
-         category)
-      1  system failure
+         category); with --deployed, no (or several) git audit sinks
+      1  system failure; with --deployed, the audit sink could not be read
     """
     with command_run("promote status", output=output, quiet=quiet, verbose=verbose) as run:
         check_key_patterns(keys)
@@ -150,12 +164,29 @@ def promote_status(
             rows.sort(key=lambda item: (item[1].order, item[0]))
         run.step(f"found {len(rows)} row(s) across {len(workspaces)} workspace(s)")
 
+        counts: list[DeployedCount | None] | None = None
+        if deployed:
+            # One read of the sink for every row: the deployed state of the workspace's deployments (or all of them).
+            state = deployed_state(context, workspace=workspace)
+            diagnostics.extend(state.diagnostics)
+            by_name = {item.deployment: item for item in state.rows}
+            counts = [
+                count_deployed(pin_key(row.category, row.target), row.value, row.deployments, by_name)
+                if row.category is not None and row.target is not None and row.value is not None
+                else None
+                for _, row in rows
+            ]
+
         if output == "console":
             if not rows and (keys or rings):
                 filters = [f"--key '{key}'" for key in keys] + [f"--ring {ring}" for ring in rings]
                 click.echo(f"  (no row matches {' '.join(filters)})")
             else:
-                _print_rows([row for _, row in rows], workspaces=None if workspace else [name for name, _ in rows])
+                _print_rows(
+                    [row for _, row in rows],
+                    workspaces=None if workspace else [name for name, _ in rows],
+                    counts=counts,
+                )
 
         run.report(diagnostics, root=context.root)
         if isinstance(run.reporter, JsonReporter):
@@ -163,12 +194,42 @@ def promote_status(
                 "workspace": workspace,
                 "rings": list(rings),
                 "keys": list(keys),
-                "rows": [asdict(row) if workspace else {"workspace": name, **asdict(row)} for name, row in rows],
+                "rows": [
+                    _row_json(name, row, workspace=workspace, count=counts[position] if counts is not None else None)
+                    for position, (name, row) in enumerate(rows)
+                ],
             }
+            if counts is not None:
+                run.reporter.data["deployed"] = True
         run.ok = True
 
 
-def _print_rows(rows: list[PromotionStatusRow], *, workspaces: list[str] | None = None) -> None:
+def _row_json(
+    name: str, row: PromotionStatusRow, *, workspace: str | None, count: DeployedCount | None
+) -> dict[str, Any]:
+    """One JSON row: the row's fields, the workspace when several are shown, and `deployed` with `--deployed`.
+
+    Not `deployments`: the view lists every deployment of the slot for a pin of its own document, whether it uses the
+    pin or not, so it would read as "who runs this" when it is not. `deployed` says that.
+    """
+    data = {key: value for key, value in asdict(row).items() if key != "deployments"}
+    if not workspace:
+        data = {"workspace": name, **data}
+    if count is not None:
+        data["deployed"] = {
+            "running": count.running,
+            "total": count.total,
+            "others": [{"deployment": deployment, "runs": what} for deployment, what in count.others],
+        }
+    return data
+
+
+def _print_rows(
+    rows: list[PromotionStatusRow],
+    *,
+    workspaces: list[str] | None = None,
+    counts: list[DeployedCount | None] | None = None,
+) -> None:
     """Render the flat table: ring/order/wave/target/version/status, plus a
     '<- behind' marker. A 'target' column beyond the doc's illustrative
     5-column example is deliberate — a real document pins several targets
@@ -200,6 +261,12 @@ def _print_rows(rows: list[PromotionStatusRow], *, workspaces: list[str] | None 
         # Several workspaces in one table: say whose row it is, after the ring.
         headers = (*headers[:2], "workspace", *headers[2:])
         table = [(*cells[:2], name, *cells[2:]) for cells, name in zip(table, workspaces, strict=True)]
+    if counts is not None:
+        # `promote status --deployed` (docs/work/deployed-state.md, D7): what runs, next to what is pinned.
+        headers = (*headers, "deployed")
+        table = [
+            (*cells, count.text() if count is not None else "-") for cells, count in zip(table, counts, strict=True)
+        ]
     widths = [max(len(headers[i]), *(len(r[i]) for r in table)) for i in range(len(headers))]
 
     click.echo("  " + "  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)))
