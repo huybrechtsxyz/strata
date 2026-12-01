@@ -184,7 +184,7 @@ def test_the_reference_graph_grows_about_linearly_with_the_customer_count(small:
 
 
 # ---------------------------------------------------------------------------
-# Promoting one customer of many (docs/work/selective-promotion.md, Phase 4)
+# Promoting one customer of many (docs/design/selective-promotion.md, Cost)
 # ---------------------------------------------------------------------------
 
 RINGS = (("qas", 1, "v1.5.0"), ("prd", 2, "v1.4.0"))

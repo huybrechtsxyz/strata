@@ -475,7 +475,7 @@ def test_promote_apply_never_writes_a_customers_own_document(tmp_path: Path):
 
 
 def test_promote_apply_key_selecting_a_customers_own_document_still_skips_it(tmp_path: Path):
-    """`--key` narrows; it never overrides a skip (docs/work/selective-promotion.md K3)."""
+    """`--key` narrows; it never overrides a skip (docs/design/selective-promotion.md K3)."""
     root = _rollout(tmp_path)
     _version(root, "prd-fabrikam", {"images": {"datahub-api": "acme/datahub:1.4.2"}})
     _version(root, "prd-datahub", {}, ring="prd")

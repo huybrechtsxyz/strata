@@ -1,7 +1,7 @@
 # Promotion — Work
 
-- Status: in-progress — selective promotion shipped (selective-promotion.md); see Remaining Work
-- Last updated: 2026-11-30
+- Status: in-progress — selective promotion shipped (docs/design/selective-promotion.md); see Remaining Work
+- Last updated: 2026-12-01
 
 ## Overview
 
@@ -235,7 +235,7 @@ Still genuinely open:
 ### Selective promotion — one customer on its own cadence
 
 Designed here on 2026-10-20 as decisions S1-S10, then restated against 2.7's owning documents and built in
-[selective-promotion.md](selective-promotion.md): `--key PATTERN` (not `--pin`, which 2.7 gave to the commands
+[selective-promotion.md](../design/selective-promotion.md): `--key PATTERN` (not `--pin`, which 2.7 gave to the commands
 that run a deployment), `--dry-run`, `--changed-only`, `promote status --key`, and `apply` naming the
 deployments to redeploy.
 
@@ -919,7 +919,7 @@ doc's own Phase 1 can start.
 
 ### Phases 7-10 — selective promotion
 
-Moved to [selective-promotion.md](selective-promotion.md), which rebuilt them on 2.7 and shipped them in 2.14.0.
+Moved to [selective-promotion.md](../design/selective-promotion.md), which rebuilt them on 2.7 and shipped them in 2.14.0.
 
 ## Related Decisions
 
@@ -1172,3 +1172,5 @@ Moved to [selective-promotion.md](selective-promotion.md), which rebuilt them on
   before, a valid pin (`acme/api:1.2.0`) never parsed as a version, so no image pin was ever marked behind.
 - 2026-11-30: Selective promotion (Phases 7-10) moved to selective-promotion.md, restated against 2.7 and
   shipped in 2.14.0; the section and the phases here are now pointers.
+- 2026-12-01: selective-promotion.md promoted to docs/design/; Q7 was decided before the open items became
+  GitHub issues, so there is no issue to close.

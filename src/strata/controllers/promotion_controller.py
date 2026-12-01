@@ -425,7 +425,7 @@ def _pin_order(category: str, value: str) -> tuple[str, SemVer]:
 
 @dataclass(frozen=True)
 class KeySelection:
-    """What `--key` patterns matched in one set of pin keys (docs/work/selective-promotion.md K1, K10).
+    """What `--key` patterns matched in one set of pin keys (docs/design/selective-promotion.md K1, K10).
 
     `matched` maps each pattern to the keys it matched; `errors` holds one message per pattern whose category part
     names no pin category, so a typo is an error rather than a silent no-match.
@@ -649,7 +649,7 @@ def apply_promotion(
       written: customers move on their own cadence (R5).
     - A source pin the target does not pin is reported, not created (`version update`'s job).
     - `keys` (`--key`) narrows the target's keys to those a pattern matches before any of the above
-      (docs/work/selective-promotion.md K3); unselected keys are neither written nor reported. Pattern errors are
+      (docs/design/selective-promotion.md K3); unselected keys are neither written nor reported. Pattern errors are
       collected and raised together, before anything is written.
     - `dry_run` decides everything and writes nothing (K5).
     - `changed_only` leaves a key whose target value already equals the source's as it is, `status`, `reason` and

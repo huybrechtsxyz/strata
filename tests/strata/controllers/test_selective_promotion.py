@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`promote apply --key/--dry-run` and the deployments it names (docs/work/selective-promotion.md, Phase 1).
+"""`promote apply --key/--dry-run` and the deployments it names (docs/design/selective-promotion.md).
 
 The fixture is the doc's worked example: workspace `shop` in three rings (`ring-dev`, `ring-qas`, `ring-prd`), each
 ring document pinning a platform asset every deployment uses plus one asset per customer, and an untagged `core`
