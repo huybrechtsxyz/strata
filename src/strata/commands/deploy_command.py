@@ -30,6 +30,7 @@ from strata.commands.deploy_images_command import deploy_images_command
 from strata.commands.deploy_list_command import deploy_list_command
 from strata.commands.deploy_output_command import deploy_output_command
 from strata.commands.deploy_report_command import deploy_report_command
+from strata.commands.deploy_status_command import deploy_status_command
 from strata.commands.deploy_steps_command import deploy_steps_command
 from strata.commands.json_output import JsonReporter
 from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
@@ -66,6 +67,7 @@ deploy_command.add_command(deploy_list_command)
 deploy_command.add_command(deploy_images_command)
 deploy_command.add_command(deploy_output_command)
 deploy_command.add_command(deploy_report_command)
+deploy_command.add_command(deploy_status_command)
 deploy_command.add_command(deploy_steps_command)
 
 

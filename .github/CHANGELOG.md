@@ -8,6 +8,16 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-01
+
+### Added
+
+- **`strata deploy status`: which deployments do not run the pins they are pinned to.** It reads the solution's git audit sink, like `strata audit status`, and compares each deployment's last complete, successful deploy with the pins it has now: `current`, `behind` (each differing pin as `~ key deployed -> pinned`, `+` added since, `-` removed since), `never`, `destroyed`, or `unknown` with the reason (a deploy recorded before 2.15.0, which recorded no pins). A deploy that took its version documents from `--pin` is compared with those documents as they are now; any other with what the deployment lists now. A failed, partial or `--stage`/`--scope` run never counts as deployed: it is shown next to the state as the last attempt. `--workspace`, `--ring` and `--key PATTERN` select; `--key` also limits the rows to the deployments that use a matching pin. `--check` exits 3 when a deployment is behind or was never deployed, a gate before promoting to the next ring; JSON lists them in `behind`. Records are found through the sink's folder layout, newest first per deployment, so a run parses about one record per deployment however long the history. See [audit-commands.md](../docs/design/audit-commands.md).
+
+### Changed
+
+- **`audit status`, `audit changes` and `deploy status` fetch only the tip of the audit sink's branch** (one commit, depth 1) instead of cloning its whole history, which in CI happened on every run.
+
 ## [2.15.0] - 2026-12-01
 
 ### Added

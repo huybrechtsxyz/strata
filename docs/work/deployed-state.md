@@ -1,6 +1,6 @@
 # Deployed State — Work
 
-- Status: in-progress — Phase 1 shipped (2.15.0); Phase 2 next
+- Status: in-progress — Phase 1 (2.15.0) and Phase 2 (2.16.0) shipped; Phase 3 next
 - Last updated: 2026-12-01
 
 ## Overview
@@ -136,10 +136,11 @@ sorts as text in time order. So:
 2. Per deployment the comparison concerns (after the command's filters), sort its records newest first and parse
    them in that order until the first complete, successful deploy (D1). Everything newer is the last attempt (D6)
    or a destroy (D5). Usually one parse per deployment, two after a failed run.
-3. Trust the folder name only as a hint: a parsed manifest whose `deployment` field differs from its folder is
-   skipped with a warning, and that deployment falls back to parsing all its folders' manifests. A folder whose
-   name is not a timestamp is ignored the same way. A record written in a layout this does not expect is therefore
-   still found, at the old cost.
+3. Trust the folder name only as a hint: a folder holding a manifest whose name is not a timestamp, or a parsed
+   manifest whose `deployment` differs from its folder's, means the layout cannot be used. The read then parses
+   every manifest, as `audit status` does, with one info finding (`deploy_status_full_read`), and if that happens
+   part-way, every row is decided again from the full read: a row decided earlier trusted a layout that does not
+   hold. A record written in a layout this does not expect is therefore still found, at the old cost.
 
 Nothing new is written to the sink, so nothing has to be kept consistent with the manifests, and it works on records
 written before this feature.
@@ -160,12 +161,14 @@ step.
 strata deploy status [DEPLOYMENT] [--workspace W] [--ring R] [--key PATTERN]... [--check]
 ```
 
-One row per deployable deployment (filters as `deploy list`), comparing the recorded pins with **the same documents
-as they are now**: the recorded `versions`, composed again and limited to the targets the deployment uses (the set
-`version.yaml` would hold). With `pinned_by: spec.version` those are the documents the deployment lists, as the
-`VersionMatrix` composes them; with `pinned_by: --pin` they are the documents the pipeline passed, which the
-deployment may not list at all. Comparing a `--pin` deploy with `spec.version` would show every pin as changed or
-removed, and the pipeline docs tell users to deploy with `--pin`.
+One row per deployable deployment (filters as `deploy list`), comparing the recorded pins with **the pins its next
+deploy would run**, limited to the targets the deployment uses (`pinnable_targets()`, the set `version.yaml` holds):
+
+- `pinned_by: --pin`: the recorded `versions`, composed as they are now. The pipeline passes the same `--pin`
+  again, and the deployment may not list those documents at all: comparing with its `spec.version` would show every
+  pin as changed or removed, and the pipeline docs tell users to deploy with `--pin`.
+- `pinned_by: spec.version`, or no version at all: what the deployment lists now. Its next deploy uses that list,
+  so a document added to or dropped from it since is a difference too.
 
 | State       | When                                                         |
 | ----------- | ------------------------------------------------------------ |
@@ -175,7 +178,13 @@ removed, and the pipeline docs tell users to deploy with `--pin`.
 | `destroyed` | a successful destroy is newer than the last deploy (D5)      |
 | `unknown`   | no pins to compare, with the reason shown                    |
 
-`unknown` has two reasons: the deploy's manifest predates D2 (no `pins`); a recorded document no longer exists.
+`unknown` has three reasons:
+
+- the deploy was recorded by a strata older than 2.15.0 (its manifest's `version`), which recorded no pins. A 2.15
+  manifest without `pins` and without `versions` is a deploy without a version: nothing was pinned, and it is
+  compared as `{}`;
+- the manifest has `versions` but no `pins`: the build's `version.yaml` was missing or unreadable;
+- a document a `--pin` deploy was given no longer exists.
 
 For `behind`, the differing keys print as `~ key deployed -> pinned`, `+ key pinned` (new pin) or
 `- key deployed` (pin removed: the target falls back to its declared value). A `+` key may already run that value
@@ -331,13 +340,13 @@ already carry pins if Phase 1 is released before its pipelines start pushing.
     destroy, an older manifest); in `test_commands_deploy.py`, `restricted` from `deploy run`, `apply` and `destroy`,
     and none for a full run.
 
-### Phase 2 — `strata deploy status` (D3, D4, D5, D6)
+### Phase 2 — ✅ DONE — `strata deploy status` (D3, D4, D5, D6) (2.16.0)
 
-- [ ] `controllers/deployed_state.py`: the folder walk and newest-first read of D3, keeping per deployment the
-  deployed state, the last attempt and a newer destroy; compose the recorded `versions` as they are now, limited to
-  the targets each deployment uses, and compare.
-- [ ] `ensure_synced_checkout()` gains a shallow mode (one branch, depth 1), used by the read checkout only.
-- [ ] The command with `--workspace`, `--ring`, `--key`, `--check`, console and JSON.
+- [x] `controllers/deployed_state.py`: the folder walk and newest-first read of D3, keeping per deployment the
+  deployed state, the last attempt and a newer destroy; compose the documents of D4, limited to the targets each
+  deployment uses, and compare.
+- [x] `ensure_synced_checkout()` gains a shallow mode (one branch, depth 1), used by the read checkout only.
+- [x] The command with `--workspace`, `--ring`, `--key`, `--check`, console and JSON.
 - **Tests:**
   - each state, and `unknown` with each reason;
   - `~`/`+`/`-` differences; a `--pin` deploy of a document the deployment does not list is `current` when that
@@ -350,6 +359,29 @@ already carry pins if Phase 1 is released before its pipelines start pushing.
   - the walk parses only until the deployed state is found (count the parses); a manifest whose `deployment`
     differs from its folder, and a folder that is not a timestamp, fall back to a full read of that deployment;
   - the read checkout is shallow (one branch, depth 1) and still syncs to a newer tip; the push checkout is not.
+- **Shipped as:** `controllers/deployed_state.py` (`deployed_state()`, `DeployedState`, `DeployedStateRow`,
+  `PinDifference`, `LastAttempt`, the `_Records` index) and `commands/deploy_status_command.py`, registered under
+  `deploy`. `audit_read.py` gained `readable_sink()` and `read_sink_checkout()` (the old private `_read_checkout()`),
+  used by all three readers; `git_checkout.ensure_synced_checkout(shallow=True)` and `_sync_shallow()`.
+  `audit-commands.md`, the agent skill's command table (`templates/agent/strata/SKILL.md`, which a drift guard
+  requires for every visible command), CHANGELOG, 2.16.0.
+  - Settled while building, now in D3 and D4: a `spec.version` deploy is compared with what the deployment lists
+    now, not with its recorded documents (its next deploy uses the list); only a `--pin` deploy is compared with its
+    recorded documents. A record from before 2.15 is told from a 2.15 deploy without a version by the manifest's
+    strata `version`. A layout that cannot be trusted switches the whole read to a full parse, and rows decided
+    before the switch are decided again (a test caught the first version deciding them from the bad layout).
+  - The shallow checkout is `git init`, `origin`, `git ls-remote` (a missing branch is not an error), then
+    `git fetch --depth 1` of the branch only. A real round trip uses a `file://` URL: git ignores `--depth` for a
+    plain local path.
+  - `--check` turns each `behind` or `never` row into an error finding (`deployment_behind`, `deployment_never`),
+    so the run fails with exit 3 and says why, as `version update --check` does.
+  - Rows are the deployable deployments `deploy list` gives (`--workspace`, `--ring`); validation is scoped to
+    `DEPLOYMENT` when one is named.
+  - Tests: 34 in `test_deployed_state.py` (each state and reason, the documents compared for `spec.version`,
+    `--pin` and no version, attempts, restricted runs, destroys, filters, `--key` on rows and keys, the errors
+    before any read, the parse count, both fallbacks, an unreadable record, and the command's console, JSON and
+    `--check`); five in `test_git_checkout.py` (the shallow commands, an existing checkout, a missing branch, an
+    `ls-remote` failure, and a real round trip with depth 1); one in `test_audit_read.py` (the read is shallow).
 
 ### Phase 3 — `promote status --deployed` (D7)
 
@@ -428,3 +460,7 @@ already carry pins if Phase 1 is released before its pipelines start pushing.
   still too slow; a shared index file and an external registry rejected.
 - 2026-12-01: **Shipped Phase 1** (2.15.0): the manifest records `pins`, `versions`, `pinned_by` and `restricted`.
   Settled one detail: `pins` is `{}`, not left out, when the build had a version the deployment uses no pin of.
+- 2026-12-01: **Shipped Phase 2** (2.16.0): `strata deploy status` and the shallow read checkout. D4 refined: only a
+  `--pin` deploy is compared with its recorded documents; any other with what the deployment lists now. `unknown`
+  now has three reasons (an old record, told apart by the manifest's strata version; a missing `version.yaml`; a
+  `--pin` document gone). D3's fallback is a full read for the whole run, re-deciding rows decided before it.
