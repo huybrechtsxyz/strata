@@ -1,6 +1,6 @@
 # Deployed State — Work
 
-- Status: in-progress — Phases 1-3 shipped in 2.15.0; Phase 4 (docs, scale, close-out) next
+- Status: in-progress — Phases 1-4 shipped in 2.15.0; open: `promotion.md`'s close-out (after PR #367) and Q3
 - Last updated: 2026-12-01
 
 ## Overview
@@ -152,8 +152,8 @@ sink's branch: the read checkout clones and fetches that branch alone, at depth 
 checkout (it commits and rebases). This also speeds up `audit status`; `audit changes` reads only the tip tree as
 well, so it is not affected.
 
-Phase 4's scale test measures both. If the walk is still too slow, Q2's per-deployment pointer file is the next
-step.
+Phase 4's scale test measured both (Measurements): with the index, 300 deployments and 15,000 records take about
+two seconds, of which the folder walk is one; the full read takes minutes. Q2's pointer file is not needed.
 
 ### D4 — `strata deploy status`
 
@@ -409,14 +409,29 @@ pipelines start pushing.
     column on the worked example; destroyed and unknown named; the JSON; no read and no column without the flag;
     exit 2 without a sink).
 
-### Phase 4 — Docs, scale, close-out
+### Phase 4 — ✅ DONE except `promotion.md` — Docs, scale, close-out (2.15.0)
 
-- [ ] `docs/config/version.md`, the deploy command docs, `audit-commands.md` (a second reader of the sink) and
+- [x] `docs/config/version.md`, the deploy command docs, `audit-commands.md` (a second reader of the sink) and
   `ci-deploy-pipeline.md` (the gate in step 3).
-- [ ] `test_scale_per_customer.py` (slow): 300 deployments with 50 manifests each in a sink checkout; assert the
+- [x] `test_scale_per_customer.py` (slow): 300 deployments with 50 manifests each in a sink checkout; assert the
   parses stay near one per deployment and the matrix is built once; record the time of the walk, and decide on Q2
   from it.
-- [ ] CHANGELOG and version; `promotion.md`'s "version column" item closed.
+- [x] CHANGELOG and version (2.15.0, with Phases 1-3).
+- [ ] `promotion.md`'s "version column" item closed. Waits for PR #367, which rewrites the same paragraph (it moved
+  version-lifecycle.md to the archive): closing it here would conflict. After #367 merges: mark the item done with a
+  link to this doc, and add a changelog line.
+- **Shipped as:**
+  - `docs/config/version.md`: a "What runs where" bullet after "One customer at a time": the recorded pins,
+    `deploy status` and `promote status --deployed`.
+  - `docs/how-to/ci-deploy-pipeline.md`: "check that the last ring runs what it is pinned to" before promoting,
+    with `deploy status --check`, next to "deploy only what moved"; exit code 3 names it.
+  - `docs/design/deploy-command.md`: v1's `deploy status` was a *live* infrastructure view, surveyed there as a gap.
+    The table now says the name is taken for deployed versus pinned, and that the live view belongs with drift. That
+    reopens Q3.
+  - `audit-commands.md` was updated in Phases 2 and 3 (the shallow read, the third reader).
+  - `test_deploy_status_over_a_long_history_parses_about_one_record_per_deployment` (slow): 300 deployments, 50
+    records each, 300 parsed, every deployment walked once, all `current`; the time is printed, not asserted.
+  - Q2 decided from the measurements: no pointer file. Measurements has the table.
 
 ## Related Decisions
 
@@ -431,21 +446,30 @@ pipelines start pushing.
 
 - **Q1 — Where does the real consumer keep its records?** Answered 2026-12-01: a git audit sink, no output store.
   D3 reads the sink; the output-store design moved to Rejected.
-- **Q2 — A pointer file per deployment, if the walk is too slow?** D3 reads newest first per deployment folder, with
-  no index. If Phase 4's scale test still finds it too slow, the push could also write
-  `_latest/<deployment>.json` (the paths of the deployed state, the last attempt and the last destroy) in the same
-  commit. One file per deployment, so parallel deploys of different deployments never conflict; two deploys of the
-  same one would, and the rebase retry would have to keep the newer `started_at`. It adds a write-side duty, a file
-  that can disagree with the manifests, and a fallback for sinks written before it. Not built until measured.
-  Rejected outright: **one shared index file**, which every pipeline would rewrite (the push's rebase works today
-  only because each deploy writes its own folder), and **an external registry** (a table or database), one more
-  system to secure and keep in step.
+- **Q2 — A pointer file per deployment, if the walk is too slow?** **Decided 2026-12-01: not built.** Measured
+  (see Measurements): listing 15,000 record folders takes about 0.9 s and opens no file, so the walk grows by
+  roughly a second per 15,000 records, a few seconds after five years of weekly deploys at 300 deployments. The
+  cost that matters is opening a freshly written file (about 19 ms each on the build machine), and the layout index
+  already avoids it. Revisit only if a real sink's walk passes ten seconds. The design stays on record: the push
+  would also write `_latest/<deployment>.json` (the paths of the deployed state, the last attempt and the last
+  destroy) in the same commit; one file per deployment, so parallel deploys of different deployments never
+  conflict, but two deploys of the same one would, and it adds a write-side duty and a file that can disagree with
+  the manifests. Rejected outright: **one shared index file**, which every pipeline would rewrite (the push's rebase
+  works today only because each deploy writes its own folder), and **an external registry** (a table or database),
+  one more system to secure and keep in step.
 - **Q3 — The command's name.** `deploy status` sits next to `audit status`, which shows the latest record's outcome.
-  Alternatives: `deploy state`, or `deploy list --deployed`. Recommendation: `deploy status`, with each command's
-  help naming the other.
+  Alternatives: `deploy state`, or `deploy list --deployed`. Shipped as `deploy status`, with each command's help
+  naming the other. One fact found in Phase 4 weighs on it: v1 had a `deploy status` that showed *live*
+  infrastructure (resource and output counts, last apply), which deploy-command.md surveyed as a gap. If drift
+  detection later brings that view back, it needs another name, or `deploy status` grows a live mode. Still open:
+  renaming before users depend on it is cheap now, and costly after.
 - **Q4 — Targets without a pin.** A deployment whose module's declared image changed, with no pin, is not seen by
   D1. Comparing the solution commit (`commit_sha` in the manifest) would flag every deployment on every commit.
   Leave it to drift detection, the next step.
+- **`audit status` and `audit changes` parse every manifest** (found in Phase 4). On 15,000 records that took
+  minutes on the build machine, where `deploy status` takes two seconds. `audit status` wants the newest record per
+  deployment, exactly what the layout index gives; `audit changes` with `--since` could skip timestamp folders
+  outside the range by name. Outside this doc's scope: a follow-up for audit-commands.md.
 
 ## Measurements
 
@@ -455,6 +479,21 @@ pipelines start pushing.
   140 bytes per image pin; about 74 pins fit App Configuration's 10,000 bytes and 179 Key Vault's 25,000. haven's
   real prd `version.yaml` is 2.3 KB. Reasons are not stored, and a deployment's pins do not grow with the number of
   customers. Kept because the store may return as a second source.
+- **The cost of reading a long history**, measured on 2026-12-01 (`test_scale_per_customer.py` and a scratch run
+  with its generator): 300 qas deployments with 50 records each, 15,000 manifests, the example solution with 600
+  deployments in two rings. Best of three, on the Windows build machine:
+
+  | Step                                                     | Time   |
+  | -------------------------------------------------------- | ------ |
+  | Listing the 15,000 record folders (`os.walk`)            | 0.87 s |
+  | The layout index (`_Records`: list and group)            | 1.05 s |
+  | `deploy status --ring qas`, indexed: 300 parsed          | 2.12 s |
+  | The same with the full-read fallback: 15,000 parsed      | 286 s  |
+
+  Opening a freshly written file costs about 19 ms there, so a full read of the history takes minutes while the
+  index takes two seconds. Inside the test, where the newest records were written moments before, the indexed run
+  takes about 7 s. `audit status` and `audit changes` still parse every manifest (`_iter_manifests()`), so on a sink
+  of this size they take minutes; they could reuse the index (see Remaining Work).
 
 ## Changelog
 
@@ -486,3 +525,9 @@ pipelines start pushing.
 - 2026-12-01: **Shipped Phase 3** (2.15.0): `promote status --deployed`. D7 refined: a deployment not running the
   value is named with what it runs (`qas-contoso: v1.3.0`), its state only when nothing was recorded. Phases 1-3
   ship together in 2.15.0, not as two releases; the 2.16.0 references were folded back.
+- 2026-12-01: **Shipped Phase 4** (2.15.0), except closing `promotion.md`'s item, which waits for PR #367. User docs
+  in version.md ("What runs where") and ci-deploy-pipeline.md (the gate). The scale test measured the index: two
+  seconds for 300 deployments and 15,000 records, minutes for the full read, so **Q2 is decided: no pointer file**.
+  Found that v1's `deploy status` meant a live view (Q3 reopened) and that `audit status`/`changes` do the full
+  read (a follow-up). A guard test caught `2.15.0` written as a threshold while it is the current version; it is
+  `Version("2.15")`.

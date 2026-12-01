@@ -261,3 +261,105 @@ def test_promoting_one_customer_of_hundreds_changes_one_entry_and_walks_each_dep
     assert result.deployments == [f"prd-{middle}"]
     assert len(calls) == len(set(calls)), "a deployment was walked more than once"
     assert {f"qas-{_code(i)}" for i in range(LARGE)} <= set(calls)
+
+
+# ---------------------------------------------------------------------------
+# Deployed versus pinned over a long audit history (docs/work/deployed-state.md, D3, Phase 4)
+# ---------------------------------------------------------------------------
+
+#: Records per deployment in the sink: about a year of weekly deploys.
+HISTORY = 50
+
+
+def _add_audit_sink(root: Path) -> None:
+    """A git audit remote and sink on the example solution, as the real consumer has."""
+    import yaml
+
+    solution_path = root / "strata.yaml"
+    solution = yaml.safe_load(solution_path.read_text(encoding="utf-8"))
+    solution["spec"]["remotes"].append(
+        {"name": "audit-repo", "type": "git", "url": "https://git.example.com/audit.git", "reference": "main"}
+    )
+    solution_path.write_text(yaml.safe_dump(solution, sort_keys=False), encoding="utf-8")
+    configuration_path = root / "configuration.yaml"
+    configuration = yaml.safe_load(configuration_path.read_text(encoding="utf-8"))
+    configuration["spec"]["audit"] = {
+        "sinks": [{"name": "archive", "git": {"remote": "audit-repo", "branch": "main", "path": "records"}}]
+    }
+    configuration_path.write_text(yaml.safe_dump(configuration, sort_keys=False), encoding="utf-8")
+
+
+def _write_history(checkout: Path, customers: int) -> None:
+    """`HISTORY` deploys of every qas deployment, laid out as the write side lays them out; the newest ran the pin."""
+    import json
+
+    for i in range(customers):
+        deployment = f"qas-{_code(i)}"
+        for week in range(HISTORY):
+            stamp = f"2026{1 + week // 28:02d}{1 + week % 28:02d}-090000"
+            started = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}T09:00:00+00:00"
+            value = "v1.5.0" if week == HISTORY - 1 else f"v1.{week // 10}.0"
+            folder = checkout / "records" / "main" / deployment / stamp
+            folder.mkdir(parents=True)
+            (folder / "_manifest.json").write_text(
+                json.dumps(
+                    {
+                        "execution_id": f"{deployment}-{week}",
+                        "action": "deploy",
+                        "version": "2.15.0",
+                        "deployment": deployment,
+                        "workspace": "main",
+                        "started_at": started,
+                        "status": "success",
+                        "artifacts": {"platform": {"hash": "sha256:abc", "path": "resolved.yaml"}},
+                        "pins": {f"assets/{_code(i)}-api": {"value": value, "document": "ring-qas"}},
+                        "versions": ["ring-qas"],
+                        "pinned_by": "spec.version",
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+
+@pytest.fixture(scope="module")
+def audited_rings(tmp_path_factory) -> tuple[Path, Path]:
+    base = tmp_path_factory.mktemp("audited")
+    root = base / "sln"
+    shutil.copytree(_repo_config_dir(), root, ignore=shutil.ignore_patterns(".strata", "build"))
+    _generate_rings(root, LARGE)
+    _add_audit_sink(root)
+    checkout = base / "audit-checkout"
+    _write_history(checkout, LARGE)
+    return root, checkout
+
+
+def test_deploy_status_over_a_long_history_parses_about_one_record_per_deployment(
+    audited_rings: tuple[Path, Path], monkeypatch
+):
+    """300 deployments with 50 records each (15,000 manifests): the layout index parses the newest record of each
+    deployment only, and each deployment is walked once. The time is recorded, not asserted (Q2 is decided from it)."""
+    import strata.controllers.deployed_state as deployed_state_module
+    import strata.controllers.pinnable_targets as pinnable_targets_module
+
+    root, checkout = audited_rings
+    monkeypatch.setattr(deployed_state_module, "read_sink_checkout", lambda *args: checkout)
+    calls: list[str] = []
+    original = pinnable_targets_module.documents_reached_by_deployment
+
+    def counting(index, deployment, source, *, enabled_only=False):
+        calls.append(deployment.meta.name)
+        return original(index, deployment, source, enabled_only=enabled_only)
+
+    monkeypatch.setattr(pinnable_targets_module, "documents_reached_by_deployment", counting)
+    context = open_solution(root)
+    assert context.ok, context.diagnostics.messages()[:5]
+
+    started = time.perf_counter()
+    result = deployed_state_module.deployed_state(context, ring="qas")
+    elapsed = time.perf_counter() - started
+
+    assert len(result.rows) == LARGE
+    assert {row.state for row in result.rows} == {"current"}
+    assert result.parsed == LARGE, "more than the newest record of a deployment was parsed"
+    assert len(calls) == len(set(calls)), "a deployment was walked more than once"
+    print(f"\ndeploy status: {LARGE} deployments, {LARGE * HISTORY} records, {result.parsed} parsed, {elapsed:.2f}s")

@@ -29,6 +29,22 @@ git commit -am "promote contoso to qas"
 # matrix over data.deployments: strata build run D, then strata deploy run D
 ```
 
+Before promoting to the next ring, check that the last one runs what it is pinned to. A deploy that failed, was
+cancelled or ran only some steps leaves a deployment behind its pins without anything saying so. `strata deploy
+status` reads the solution's git audit sink and compares each deployment's last complete, successful deploy with its
+pins now; with `--check` it exits 3 when one is `behind` or was `never` deployed, and `-o json` lists them in
+`data.behind`, a matrix to redeploy:
+
+```
+strata deploy status --workspace shop --ring qas --key 'assets/contoso-api' --check -o json
+# exit 3, data.behind: ["qas-contoso"]: redeploy it, then promote
+strata promote apply shop prd --key 'assets/contoso-api'
+```
+
+It needs one `git` audit sink (`spec.audit.sinks[].git`), and a deployment counts only once it has been deployed with
+strata 2.15 or later, which records the pins in the audit record; before that it is `unknown`. `--key` limits the
+check to the deployments that use the pin. See [version.md](../config/version.md), "What runs where".
+
 ## 1. The four steps
 
 | Step                    | What it does                                                                                                    | Needs                                                   |
@@ -389,7 +405,7 @@ Every command uses the same four codes, so a pipeline can react without parsing 
 | 0    | Success. A policy under `enforcement: warn` that is breached still exits 0.                                                              | Continue.                            |
 | 1    | System failure: a source or remote could not be fetched, or a path could not be cleaned.                                                 | A retry can help.                    |
 | 2    | The pipeline itself is wrong: not inside a solution, unknown deployment, a bad flag or `--pin`, or `policy check` with nothing to check. | Fix the workflow.                    |
-| 3    | The content failed: a validation error, a value that did not resolve, a gate breach, a required tool missing or too old, a failed step.  | Fix the cause. Do not retry blindly. |
+| 3    | The content failed: a validation error, a value that did not resolve, a gate breach, a required tool missing or too old, a failed step, or `deploy status --check` finding a deployment behind. | Fix the cause. Do not retry blindly. |
 
 Add `--output json` (or set `STRATA_OUTPUT=json`) when a later step parses the result. It writes
 exactly one JSON document to stdout, on success and on failure, and `--follow` output moves to
