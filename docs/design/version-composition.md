@@ -214,6 +214,8 @@ exactly once.
 
 ## Related Decisions
 
+- [selective-promotion.md](selective-promotion.md) — `promote apply --key`, `--dry-run`, `--changed-only`, and the
+  deployments a promotion moved.
 - [ADR-0063](../decisions/0063-a-deployment-lists-several-version-documents.md) — a deployment lists several
   version documents; every pin has one owning document.
 - [ADR-0064](../decisions/0064-deprecate-version-spec-workspace.md) — the deployments decide where a version

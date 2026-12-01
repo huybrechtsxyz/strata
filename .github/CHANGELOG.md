@@ -8,6 +8,20 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-11-30
+
+### Added
+
+- **Promote one customer at a time: `--key PATTERN` on `promote apply` and `promote status`.** With a pin per customer in each ring document, `promote apply` copied every common pin, so a customer could only move ahead of the others by hand-editing its pin. `--key` (repeatable) narrows both commands to the pins whose `category/target` matches a glob, the spelling `promote status` prints: `assets/contoso-api` is one customer, `assets/c10*` a cohort, `remotes/*` the platform's remotes. Every other pin is left exactly as it is. A pattern with an unknown category, one that matches nothing in the preceding ring, or one that matches only pins the ring does not have exits 2, all reported together, and nothing is written. Shared and customer-own documents are still skipped as before. `promote status --key` hides rows only: `← behind` is worked out over the whole ring first. See [version.md](../docs/config/version.md), "One customer at a time".
+- **`promote apply --dry-run`** shows what would change, with each pin's current and new value grouped by file, and writes nothing.
+- **`promote apply --changed-only`** leaves a pin already at the preceding ring's value as it is, its `status`, `reason` and `reviewed` included, so a `held` pin that did not move stays held. Without it every common pin is rewritten as promoted today, as before.
+- **`promote apply` names the deployments to redeploy**: `redeploy:` on the console (`would redeploy:` with `--dry-run`) and `deployments` in JSON: every deployment that runs a pin whose value changed, from the document written, so with `--shared` also other workspaces' and rings' deployments of the shared document (a pin rewritten at the same value moves nobody). A pipeline can deploy just those; see [ci-deploy-pipeline.md](../docs/how-to/ci-deploy-pipeline.md).
+
+### Changed
+
+- **`promote apply` console output**: a pin is printed as `~  images/api  1.0.0 -> 1.2.0` under the file it is written to (before: `+  images.api = 1.2.0`), and `=` marks a pin rewritten at the value it already had. The JSON output only gains fields: `written[]` has `previous` and `changed`, and the result has `selection`, `dry_run`, `changed_only` and `deployments`.
+- **`promote status` with a filter that matches nothing** says so (`no row matches --ring qas`), instead of "no tagged version documents for this workspace".
+
 ## [2.13.0] - 2026-11-30
 
 ### Changed

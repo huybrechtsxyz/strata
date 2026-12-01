@@ -52,6 +52,8 @@ from strata.controllers.promotion_controller import (
     apply_promotion,
     build_promotion_view,
     build_status_rows,
+    check_key_patterns,
+    filter_status_rows,
     rollout_workspaces,
 )
 from strata.controllers.solution_context import open_solution
@@ -59,6 +61,10 @@ from strata.controllers.version_composition import VersionMatrix
 from strata.utils.diagnostics import Diagnostics
 
 _PATH_HELP = "Where to start looking for the solution. Defaults to the current directory."
+
+#: `promote apply --changed-only` names the keys it left alone up to this many; beyond it, only the count (JSON
+#: `skipped` always lists every one).
+_UNCHANGED_LISTED = 5
 
 
 @click.group("promote")
@@ -76,16 +82,31 @@ def promote_command() -> None:
     help="Only these rings (repeatable). Without WORKSPACE, every workspace in a rollout is shown, so "
     "'--ring prd' answers what the whole prd ring runs.",
 )
+@click.option(
+    "--key",
+    "keys",
+    multiple=True,
+    metavar="PATTERN",
+    help="Only pins whose category/target matches PATTERN (repeatable; glob: *, ?, [...]): "
+    "'assets/contoso-api' shows one customer across rings. Quote the pattern.",
+)
 @click.option("--path", "start_path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
 @output_option
 @quiet_option
 @verbose_option
 def promote_status(
-    workspace: str | None, rings: tuple[str, ...], start_path: Path | None, output: str, quiet: bool, verbose: bool
+    workspace: str | None,
+    rings: tuple[str, ...],
+    keys: tuple[str, ...],
+    start_path: Path | None,
+    output: str,
+    quiet: bool,
+    verbose: bool,
 ) -> None:
     """Show where WORKSPACE's rollout stands — one row per pin, per wave, per ring.
 
-    Without WORKSPACE, every workspace in a rollout, with a workspace column; with --ring, only those rings.
+    Without WORKSPACE, every workspace in a rollout, with a workspace column; with --ring, only those rings; with
+    --key, only matching pins. Filters only hide rows: '<- behind' is worked out over the whole ring first.
 
     Reads WORKSPACE's deployments: the tagged version document each lists says its ring, order and wave, and its
     rows are the pins the deployments run with, all their listed documents together, each with the document that
@@ -95,11 +116,13 @@ def promote_status(
     \b
     Exit codes:
       0  always — a promotion inconsistency is shown, not failed on; run
-         `strata validate` for pass/fail
-      2  not inside a solution, or bad arguments
+         `strata validate` for pass/fail. A filter matching nothing too.
+      2  not inside a solution, or bad arguments (a --key with an unknown
+         category)
       1  system failure
     """
     with command_run("promote status", output=output, quiet=quiet, verbose=verbose) as run:
+        check_key_patterns(keys)
         context = open_solution(resolve_work_path(start_path))
         solution = context.controller.solution
         run.describe(
@@ -119,19 +142,27 @@ def promote_status(
         for name in workspaces:
             view, promotion_diagnostics = build_promotion_view(name, index, resolved_deployments, matrix)
             diagnostics.extend(promotion_diagnostics)
-            rows.extend((name, row) for row in build_status_rows(view) if not rings or row.ring in rings)
+            shown = build_status_rows(view)  # `behind` is computed here, over the whole view
+            if keys:
+                shown = filter_status_rows(shown, keys)
+            rows.extend((name, row) for row in shown if not rings or row.ring in rings)
         if workspace is None:
             rows.sort(key=lambda item: (item[1].order, item[0]))
         run.step(f"found {len(rows)} row(s) across {len(workspaces)} workspace(s)")
 
         if output == "console":
-            _print_rows([row for _, row in rows], workspaces=None if workspace else [name for name, _ in rows])
+            if not rows and (keys or rings):
+                filters = [f"--key '{key}'" for key in keys] + [f"--ring {ring}" for ring in rings]
+                click.echo(f"  (no row matches {' '.join(filters)})")
+            else:
+                _print_rows([row for _, row in rows], workspaces=None if workspace else [name for name, _ in rows])
 
         run.report(diagnostics, root=context.root)
         if isinstance(run.reporter, JsonReporter):
             run.reporter.data = {
                 "workspace": workspace,
                 "rings": list(rings),
+                "keys": list(keys),
                 "rows": [asdict(row) if workspace else {"workspace": name, **asdict(row)} for name, row in rows],
             }
         run.ok = True
@@ -188,6 +219,22 @@ def _print_rows(rows: list[PromotionStatusRow], *, workspaces: list[str] | None 
     help="Also write pins owned by a version document that deployments of other workspaces list too (a shared "
     "core document): promoting them moves those workspaces as well.",
 )
+@click.option(
+    "--key",
+    "keys",
+    multiple=True,
+    metavar="PATTERN",
+    help="Only promote pins whose category/target matches PATTERN (repeatable; glob: *, ?, [...]), as "
+    "`promote status` prints them: 'assets/contoso-api', 'assets/c10*', 'remotes/*'. Quote the pattern.",
+)
+@click.option("--dry-run", is_flag=True, default=False, help="Show what would be written, and write nothing.")
+@click.option(
+    "--changed-only",
+    is_flag=True,
+    default=False,
+    help="Leave a pin already at the preceding ring's value as it is (its status, reason and reviewed date "
+    "included), instead of rewriting it as promoted today.",
+)
 @click.option("--path", "start_path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
 @output_option
 @quiet_option
@@ -197,6 +244,9 @@ def promote_apply(
     ring: str,
     wave: str | None,
     shared: bool,
+    keys: tuple[str, ...],
+    dry_run: bool,
+    changed_only: bool,
     start_path: Path | None,
     output: str,
     quiet: bool,
@@ -211,11 +261,17 @@ def promote_apply(
     only some of RING's deployments list (a customer's own document). Zero pins copied is a real, reported
     outcome, not an error.
 
+    --key narrows the promotion to matching pins, so one customer moves on its own cadence; every other pin is left
+    exactly as it is. --dry-run shows the result and writes nothing. --changed-only leaves pins whose value would
+    not change alone, so a held pin that did not move stays held. The deployments running a pin whose value
+    changes are listed as "redeploy" (JSON: deployments), for a CI to build and deploy.
+
     \b
     Exit codes:
       0  applied (including zero pins copied, when nothing is common)
       2  bad arguments (unknown ring/wave, no preceding order, an
-         unresolved promotion inconsistency in WORKSPACE), or not inside
+         unresolved promotion inconsistency in WORKSPACE, a --key with an
+         unknown category or matching nothing to promote), or not inside
          a solution
       1  system failure
     """
@@ -230,8 +286,18 @@ def promote_apply(
             wave=wave,
         )
 
-        result = apply_promotion(workspace, ring, context.controller.index, wave=wave, shared=shared)
-        run.step(f"copied {len(result.copied)} pin(s) from '{result.source_version}' into '{result.target_version}'")
+        result = apply_promotion(
+            workspace,
+            ring,
+            context.controller.index,
+            wave=wave,
+            shared=shared,
+            keys=keys,
+            dry_run=dry_run,
+            changed_only=changed_only,
+        )
+        verb = "would copy" if dry_run else "copied"
+        run.step(f"{verb} {len(result.copied)} pin(s) from '{result.source_version}' into '{result.target_version}'")
 
         if output == "console":
             _print_apply_result(result, context.root)
@@ -247,8 +313,22 @@ def promote_apply(
                 "target_version": result.target_version,
                 "path": str(result.path),
                 "copied": [{"category": c, "target": n, "value": v} for c, n, v in result.copied],
-                "written": [{"category": c, "target": n, "value": v, "owner": o} for c, n, v, o in result.written],
+                "written": [
+                    {
+                        "category": c,
+                        "target": n,
+                        "value": v,
+                        "owner": o,
+                        "previous": result.previous.get((c, n, o)),
+                        "changed": result.changed((c, n, v, o)),
+                    }
+                    for c, n, v, o in result.written
+                ],
                 "skipped": [{"target": t, "owner": o or None, "reason": r} for t, o, r in result.skipped],
+                "selection": list(result.selection) if result.selection is not None else None,
+                "dry_run": result.dry_run,
+                "changed_only": result.changed_only,
+                "deployments": result.deployments,
             }
         run.ok = True
 
@@ -256,25 +336,58 @@ def promote_apply(
 def _print_apply_result(result: ApplyResult, root: Path) -> None:
     from strata.utils.layout import display_path
 
+    notes = []
+    if result.dry_run:
+        notes.append("dry run, nothing written")
+    if result.selection is not None:
+        notes.append(f"{result.selected} of {result.total} keys selected")
+    icon = "\U0001f50d" if result.dry_run else "\u2705"
+    # With nothing written there is no file heading below, so the header names the target document's file.
+    where = "" if result.written else f" in {display_path(str(result.path), root)}"
     click.echo(
-        f"\n  \u2705  '{result.ring}'"
+        f"\n  {icon}  '{result.ring}'"
         + (f" (wave: {result.wave})" if result.wave else "")
-        + f" <- '{result.source_version}' in {display_path(str(result.path), root)}\n"
+        + f" <- '{result.source_version}'{where}"
+        + (f" ({', '.join(notes)})" if notes else "")
+        + "\n"
     )
+    unchanged = [target for target, _owner, reason in result.skipped if reason == "unchanged"]
     if not result.copied:
-        click.echo("  (no common pin keys between source and target \u2014 nothing copied)")
-    for category, target, value, owner in result.written:
-        into = f"  into {owner}" if owner != result.target_version else ""
-        click.echo(f"  +  {category}.{target} = {value}  (status: current){into}")
+        if result.skipped:
+            click.echo("  (nothing written)")  # the lines below say why, key by key
+        else:
+            click.echo("  (no common pin keys between source and target \u2014 nothing copied)")
+    by_owner: dict[str, list[tuple[str, str, str, str]]] = {}
+    for pin in result.written:
+        by_owner.setdefault(pin[3], []).append(pin)
+    for owner, pins in by_owner.items():
+        click.echo(f"  {display_path(str(result.paths[owner]), root)}")
+        width = max(len(f"{category}/{target}") for category, target, _, _ in pins)
+        for pin in pins:
+            category, target, value, _ = pin
+            key = f"{category}/{target}".ljust(width)
+            if result.changed(pin):
+                click.echo(f"    ~  {key}  {result.previous.get((category, target, owner))} -> {value}")
+            else:
+                click.echo(f"    =  {key}  {value}  (unchanged, rewritten)")
     reasons = {
         "shared": "is shared by other workspaces; use --shared",
         "own document": "is a document only some deployments list (a customer's own); promote it by hand",
         "not pinned": "is not pinned in the target ring; add it with 'strata version set'",
         "source own documents": "comes only from customers' own documents in the source ring; no one value to promote",
     }
+    if unchanged:
+        # One line, not one per key: a whole-ring promotion can leave hundreds of customer pins alone.
+        names = f" ({', '.join(unchanged)})" if len(unchanged) <= _UNCHANGED_LISTED else ""
+        click.echo(f"  {len(unchanged)} unchanged, left as they are{names}")
     for target, owner, reason in result.skipped:
+        if reason == "unchanged":
+            continue
         where = f" ({owner})" if owner else ""
         click.echo(f"  -  {target}{where} not promoted: {reasons.get(reason, reason)}")
+    if result.deployments:
+        label = "would redeploy" if result.dry_run else "redeploy"
+        click.echo(f"  {label}: {', '.join(result.deployments)}")
 
 
 @promote_command.command("view")

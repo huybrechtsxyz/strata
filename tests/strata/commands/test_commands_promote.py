@@ -261,7 +261,7 @@ def test_apply_copies_the_preceding_orders_common_pin_into_the_target(runner, so
 
     assert result.exit_code == EXIT_SUCCESS
     assert "'api-qas'" in result.output
-    assert "images.api = acme/api:1.2.0" in result.output
+    assert "~  images/api  acme/api:1.0.0 -> acme/api:1.2.0" in result.output
 
     written = (solution / "version-prd-general.yaml").read_text(encoding="utf-8")
     assert "version: acme/api:1.2.0" in written

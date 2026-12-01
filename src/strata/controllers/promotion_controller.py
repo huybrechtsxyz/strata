@@ -19,8 +19,10 @@ a warning (`promotion_orphan_ring`).
 """
 
 from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import cast
 
@@ -36,7 +38,7 @@ from strata.controllers.solution_controller import DocumentIndex, IndexEntry
 from strata.controllers.version_composition import DeploymentPins, VersionMatrix
 from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import DeploymentModel
-from strata.models.version_model import VersionModel, pin_key, pin_owner
+from strata.models.version_model import PIN_CATEGORIES, VersionModel, pin_key, pin_owner
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.sbom_utils import canonical_image_name, parse_image_ref, split_image_tag
@@ -422,6 +424,73 @@ def _pin_order(category: str, value: str) -> tuple[str, SemVer]:
 
 
 @dataclass(frozen=True)
+class KeySelection:
+    """What `--key` patterns matched in one set of pin keys (docs/design/selective-promotion.md K1, K10).
+
+    `matched` maps each pattern to the keys it matched; `errors` holds one message per pattern whose category part
+    names no pin category, so a typo is an error rather than a silent no-match.
+    """
+
+    patterns: tuple[str, ...]
+    matched: dict[str, set[str]]
+    errors: list[str]
+
+    @property
+    def keys(self) -> set[str]:
+        """Every key at least one pattern matched."""
+        return set().union(*self.matched.values()) if self.matched else set()
+
+
+def _category_error(pattern: str) -> str | None:
+    """The error for a pattern whose literal category part is not a pin category, else `None`."""
+    category = pattern.split("/", 1)[0]
+    if any(char in category for char in "*?["):
+        return None
+    if category in PIN_CATEGORIES:
+        return None
+    return f"--key '{pattern}': unknown category '{category}' ({', '.join(PIN_CATEGORIES)})."
+
+
+def select_keys(patterns: Sequence[str], keys: Iterable[str]) -> KeySelection:
+    """Match `--key` patterns against `category/target` keys (`pin_key()`), case-sensitively with
+    `fnmatch.fnmatchcase` (`*`, `?`, `[...]`). The one matcher `promote apply` and `promote status` share (K10).
+
+    A pattern whose category part (before the first `/`) has no wildcard must be one of `PIN_CATEGORIES`; one that
+    is not is reported in `errors` and matches nothing.
+    """
+    candidates = sorted(set(keys))
+    matched: dict[str, set[str]] = {}
+    errors: list[str] = []
+    for pattern in patterns:
+        error = _category_error(pattern)
+        if error is not None:
+            errors.append(error)
+            matched[pattern] = set()
+            continue
+        matched[pattern] = {key for key in candidates if fnmatchcase(key, pattern)}
+    return KeySelection(patterns=tuple(patterns), matched=matched, errors=errors)
+
+
+def check_key_patterns(patterns: Sequence[str]) -> None:
+    """Raise one `UsageError` listing every pattern with an unknown category — before any work, so a typo is never
+    mistaken for "matches nothing"."""
+    errors = select_keys(patterns, ()).errors
+    if errors:
+        raise UsageError("\n".join(errors))
+
+
+def filter_status_rows(rows: Iterable[PromotionStatusRow], patterns: Sequence[str]) -> list[PromotionStatusRow]:
+    """`promote status --key`: the rows whose `category/target` a pattern matches, in their order (K9).
+
+    Applied to rows already built, so `behind` keeps the value computed over the whole view: a filter never changes
+    what a row means. The placeholder row of a tagged document with no pins has no key and never matches.
+    """
+    keyed = [row for row in rows if row.category is not None and row.target is not None]
+    chosen = select_keys(patterns, (pin_key(cast(str, row.category), cast(str, row.target)) for row in keyed)).keys
+    return [row for row in keyed if pin_key(cast(str, row.category), cast(str, row.target)) in chosen]
+
+
+@dataclass(frozen=True)
 class ApplyResult:
     """What `promote apply` actually did — rendered by the command, and the return value a test asserts against
     directly."""
@@ -442,7 +511,29 @@ class ApplyResult:
     """`(category, target, value, owner)`: each written pin and the document it was written into (V11)."""
     skipped: list[tuple[str, str, str]] = field(default_factory=list)
     """`(category/target, owner, reason)`: each source pin not written, and why — `shared`, `own document`, or
-    `not pinned`. Nothing is dropped silently."""
+    `not pinned`. Nothing is dropped silently; with `--key`, only selected keys are reported."""
+    previous: dict[tuple[str, str, str], str] = field(default_factory=dict)
+    """`(category, target, owner) -> value` each written pin had in the target before the run."""
+    selection: tuple[str, ...] | None = None
+    """The `--key` patterns, or `None` when every key was considered."""
+    selected: int = 0
+    """How many of the target wave's keys the selection kept (all of them without `--key`)."""
+    total: int = 0
+    """How many distinct keys the target wave's deployments run."""
+    dry_run: bool = False
+    """Nothing was written; the rest of the result is what a real run would do."""
+    changed_only: bool = False
+    """A key already at the source value was left as it is (skipped `unchanged`) rather than rewritten."""
+    deployments: list[str] = field(default_factory=list)
+    """Every deployment that runs a pin whose value changes, from the document written, and uses its target — what to
+    redeploy (K11). With `--shared` that includes other workspaces' and other rings' deployments of a shared document."""
+    paths: dict[str, Path] = field(default_factory=dict)
+    """Owner -> its file, for every owner written into (output is grouped by file, K5)."""
+
+    def changed(self, pin: tuple[str, str, str, str]) -> bool:
+        """Whether a `written` entry `(category, target, value, owner)` differs from the value it had."""
+        category, target, value, owner = pin
+        return self.previous.get((category, target, owner)) != value
 
 
 def _round_trip_yaml() -> YAML:
@@ -544,6 +635,9 @@ def apply_promotion(
     *,
     wave: str | None = None,
     shared: bool = False,
+    keys: Sequence[str] | None = None,
+    dry_run: bool = False,
+    changed_only: bool = False,
     resolved: dict[str, DeploymentModel] | None = None,
 ) -> ApplyResult:
     """Promote `workspace` into `ring`: every pin its deployments in `ring` run that the preceding ring's deployments
@@ -554,15 +648,26 @@ def apply_promotion(
     - A pin owned by a document only some of the wave's deployments list (a customer's own document) is never
       written: customers move on their own cadence (R5).
     - A source pin the target does not pin is reported, not created (`version update`'s job).
+    - `keys` (`--key`) narrows the target's keys to those a pattern matches before any of the above
+      (docs/design/selective-promotion.md K3); unselected keys are neither written nor reported. Pattern errors are
+      collected and raised together, before anything is written.
+    - `dry_run` decides everything and writes nothing (K5).
+    - `changed_only` leaves a key whose target value already equals the source's as it is, `status`, `reason` and
+      `reviewed` included, and reports it as skipped `unchanged` (K6). Without it such a key is rewritten as
+      promoted today, as before.
 
     Refuses to run when `build_promotion_view()` reports an error for this workspace (ring/order bijection,
     duplicate slot, mixed waveless/waved): `apply` writes files, so an ambiguous slot is not guessed.
 
     Raises:
         UsageError: The workspace has an unresolved promotion error; `ring` is not in its rollout; `wave` is
-            required/unmatched/mismatched; there is no preceding order; or the source deployments disagree.
+            required/unmatched/mismatched; there is no preceding order; a `--key` pattern is invalid, matches
+            nothing in the source ring, or only keys the target does not pin; or the source deployments disagree.
     """
-    view, diagnostics = build_promotion_view(workspace, index, resolved)
+    if resolved is None:
+        resolved, _ = resolve_deployment_chains(index)
+    matrix = VersionMatrix.build(index, resolved)
+    view, diagnostics = build_promotion_view(workspace, index, resolved, matrix)
     if diagnostics.errors:
         raise UsageError(
             f"Workspace '{workspace}' has unresolved promotion inconsistencies — run 'strata validate' and fix "
@@ -586,15 +691,20 @@ def apply_promotion(
     source_ring = next(r for r in view.rings if r.order == preceding_orders[0])
     source_wave = _select_source_wave(source_ring, target_wave.wave)
     source_values = _source_values(source_wave)
+    source_any = {(pin.category, pin.target) for pin in source_wave.pins}
+    target_any = {(pin.category, pin.target) for pin in target_wave.pins}
+    chosen, source_chosen = _choose_keys(keys, source_any, target_any, source_ring.ring, ring)
 
     by_owner: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
     written: list[tuple[str, str, str, str]] = []
     skipped: list[tuple[str, str, str]] = []
+    previous: dict[tuple[str, str, str], str] = {}
     disagreeing: dict[tuple[str, str], set[str]] = {}
     seen: set[tuple[str, str, str]] = set()
-    source_any = {(pin.category, pin.target) for pin in source_wave.pins}
     for pin in target_wave.pins:
         key = (pin.category, pin.target)
+        if key not in chosen:
+            continue
         # One decision per (key, owner): two rows of one owner differ only in value or in who runs them.
         if (*key, pin.owner) in seen:
             continue
@@ -615,8 +725,13 @@ def apply_promotion(
             disagreeing[key] = values
             continue
         value = next(iter(values))
+        if changed_only and pin.value == value:
+            # Nothing moves, so nothing is promoted: a hold or an earlier review on this pin still stands.
+            skipped.append((pin_key(*key), pin.owner, "unchanged"))
+            continue
         by_owner[pin.owner].append((pin.category, pin.target, value))
         written.append((pin.category, pin.target, value, pin.owner))
+        previous[(pin.category, pin.target, pin.owner)] = pin.value
     if disagreeing:
         # Only for what would be written: a key the target skips anyway does not block the rest.
         shown = "; ".join(f"{pin_key(*key)}: {sorted(found)}" for key, found in sorted(disagreeing.items()))
@@ -624,13 +739,18 @@ def apply_promotion(
             f"The deployments of ring '{source_ring.ring}' do not agree on what to promote ({shown}) — align them "
             "first, or promote from one wave with --wave."
         )
-    for key in sorted(set(source_values) - {(pin.category, pin.target) for pin in target_wave.pins}):
+    for key in sorted((source_chosen & set(source_values)) - target_any):
         skipped.append((pin_key(*key), "", "not pinned"))
 
-    for owner, keys in by_owner.items():
+    paths: dict[str, Path] = {}
+    for owner, owner_keys in by_owner.items():
         owner_entry = index.get(PlatformKind.VERSION, owner)
         assert owner_entry is not None  # came from the index itself; always resolves
-        _write_copied_pins(owner_entry.source, keys)
+        paths[owner] = owner_entry.source
+        if not dry_run:
+            _write_copied_pins(owner_entry.source, owner_keys)
+
+    moved = _moved_deployments(matrix, written, previous)
 
     target_entry = index.get(PlatformKind.VERSION, target_wave.version.meta.name)
     assert target_entry is not None
@@ -645,4 +765,75 @@ def apply_promotion(
         path=target_entry.source,
         written=written,
         skipped=skipped,
+        previous=previous,
+        selection=tuple(keys) if keys else None,
+        selected=len(chosen),
+        total=len(target_any),
+        dry_run=dry_run,
+        changed_only=changed_only,
+        deployments=sorted(moved),
+        paths=paths,
     )
+
+
+def _moved_deployments(
+    matrix: VersionMatrix,
+    written: list[tuple[str, str, str, str]],
+    previous: dict[tuple[str, str, str], str],
+) -> set[str]:
+    """K11: every deployment that takes a written pin whose value changes from the document written, and uses its
+    target — in any workspace or ring, since a document `--shared` writes is listed beyond the target wave.
+
+    "Runs it" alone is not enough: the view lists every pin of a slot's own document against every deployment in the
+    slot (V10), so the targets each deployment uses (`pinnable_targets()`) decide. A key rewritten at the same value
+    moves nobody.
+    """
+    moving = {
+        (category, target, owner)
+        for category, target, value, owner in written
+        if previous[(category, target, owner)] != value
+    }
+    moved: set[str] = set()
+    for item in matrix.deployments:
+        if item.version is None:
+            continue
+        for category, target, owner in moving:
+            if (category, target) in item.targets and pin_owner(item.version, category, target) == owner:
+                moved.add(item.deployment.meta.name)
+                break
+    return moved
+
+
+def _choose_keys(
+    patterns: Sequence[str] | None,
+    source: set[tuple[str, str]],
+    target: set[tuple[str, str]],
+    source_ring: str,
+    target_ring: str,
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """The target keys and the source keys `--key` selects (all of them without `--key`); every pattern error raised
+    together (K3). The source keys feed the `not pinned` report, which names only selected keys.
+
+    A pattern is an error when its category is unknown, when it matches no key the source ring runs, or when every
+    source key it matches is one the target does not pin (promote never creates a key).
+    """
+    if not patterns:
+        return set(target), set(source)
+    by_name = {pin_key(*key): key for key in source | target}
+    in_source = select_keys(patterns, (pin_key(*key) for key in source))
+    in_target = select_keys(patterns, (pin_key(*key) for key in target))
+    errors = list(in_source.errors)
+    for pattern in patterns:
+        if _category_error(pattern) is not None:
+            continue
+        found = in_source.matched[pattern]
+        if not found:
+            errors.append(f"--key '{pattern}': matches nothing in ring '{source_ring}'.")
+        elif not found & in_target.matched[pattern]:
+            errors.append(
+                f"--key '{pattern}' matches keys ring '{target_ring}' does not pin ({', '.join(sorted(found))}) — "
+                "promote never creates a key; add it with 'strata version set'."
+            )
+    if errors:
+        raise UsageError("\n".join(errors))
+    return {by_name[name] for name in in_target.keys}, {by_name[name] for name in in_source.keys}
