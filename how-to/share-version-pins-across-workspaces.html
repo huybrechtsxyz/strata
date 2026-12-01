@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How To: Share version pins between products in one ring &mdash; strata 2.13.0 documentation</title>
+  <title>How To: Share version pins between products in one ring &mdash; strata 2.14.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f5edd4dd"></script>
+      <script src="../_static/documentation_options.js?v=7bb62513"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -76,6 +76,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#building-and-deploying">Building and deploying</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#promoting-one-product">Promoting one product</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#a-customer-that-differs">A customer that differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#moving-one-customer-through-the-rings">Moving one customer through the rings</a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="structured-properties-with-attributeconfig.html">How To: Model your own structured data in <code class="docutils literal notranslate"><span class="pre">properties</span></code> and enforce its shape</a></li>
@@ -265,6 +266,18 @@ moves Staging. Move the shared part when every product is ready for it:</p>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span> <span class="pre">new</span> <span class="pre">prd-datahub-fabrikam</span> <span class="pre">--from</span> <span class="pre">prd-datahub</span></code> starts that file. <code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">apply</span></code> never writes a
 customer’s own document.</p>
+</section>
+<section id="moving-one-customer-through-the-rings">
+<h2>Moving one customer through the rings<a class="headerlink" href="#moving-one-customer-through-the-rings" title="Link to this heading"></a></h2>
+<p>When each ring document pins every customer (<code class="docutils literal notranslate"><span class="pre">assets/contoso-api</span></code> in <code class="docutils literal notranslate"><span class="pre">ring-qas</span></code>, <code class="docutils literal notranslate"><span class="pre">ring-prd</span></code>, …), a customer can
+move ahead of the others with <code class="docutils literal notranslate"><span class="pre">--key</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">strata</span> <span class="n">promote</span> <span class="n">status</span> <span class="n">shop</span> <span class="o">--</span><span class="n">key</span> <span class="s1">'assets/contoso-api'</span>                <span class="c1"># where is Contoso?</span>
+<span class="n">strata</span> <span class="n">promote</span> <span class="n">apply</span> <span class="n">shop</span> <span class="n">qas</span> <span class="o">--</span><span class="n">key</span> <span class="s1">'assets/contoso-api'</span> <span class="o">--</span><span class="n">dry</span><span class="o">-</span><span class="n">run</span>   <span class="c1"># what would change</span>
+<span class="n">strata</span> <span class="n">promote</span> <span class="n">apply</span> <span class="n">shop</span> <span class="n">qas</span> <span class="o">--</span><span class="n">key</span> <span class="s1">'assets/contoso-api'</span>             <span class="c1"># one entry in ring-qas changes</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">apply</span></code> prints <code class="docutils literal notranslate"><span class="pre">redeploy:</span> <span class="pre">qas-contoso</span></code>: only that deployment runs a pin that moved. For a whole-ring promotion that
+should not touch pins whose value is already right (a <code class="docutils literal notranslate"><span class="pre">held</span></code> pin keeps its hold), add <code class="docutils literal notranslate"><span class="pre">--changed-only</span></code>.</p>
 </section>
 </section>
 

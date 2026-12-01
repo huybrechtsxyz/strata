@@ -119,6 +119,22 @@ together; the findings are listed under [Findings](#findings). How it works, and
   pin into its owner, and skips a shared document unless `--shared` is given, and a document only some of the
   ring's deployments list (a customer's own). Without a workspace, `promote status --ring prd` shows what the whole
   ring runs, every workspace in one table with a workspace column.
+- **One customer at a time.** With a pin per customer in each ring document (`assets/contoso-api`), `--key PATTERN`
+  narrows `promote apply` and `promote status` to the pins whose `category/target` matches: `assets/contoso-api`,
+  `assets/c10*`, `remotes/*`. Repeatable; quote the pattern. Every other pin is left exactly as it is.
+  - `promote status WORKSPACE --key 'assets/contoso-api'` shows where that customer is in every ring.
+  - `promote apply WORKSPACE RING --key 'assets/contoso-api' --dry-run` shows what would change, grouped by file
+    (`~ old -> new`, `=` for a pin rewritten at the same value, `-` for one skipped and why), and writes nothing.
+  - `--changed-only` leaves a pin already at the preceding ring's value alone, its `status`, `reason` and
+    `reviewed` included, so a `held` pin that did not move stays held. Without it every common pin is rewritten
+    as promoted today.
+  - `apply` ends with `redeploy:` (`would redeploy:` with `--dry-run`), every deployment that runs a pin whose
+    value changed, from the document written, other workspaces' included when `--shared` writes a shared document
+    (JSON `deployments`): what a
+    pipeline should build and deploy next ([CI pipeline](../how-to/ci-deploy-pipeline.md)).
+  - A pattern with an unknown category (`asset/…`), one that matches nothing in the preceding ring, or one that
+    matches only pins the ring does not have exits 2, all reported together, and nothing is written: `promote`
+    never creates a pin (`strata version set` does).
 - `strata version show NAME` lists a document's pins and the deployments that list it.
 
 ### No `spec.workspace`

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How To: Run strata in a CI pipeline &mdash; strata 2.13.0 documentation</title>
+  <title>How To: Run strata in a CI pipeline &mdash; strata 2.14.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f5edd4dd"></script>
+      <script src="../_static/documentation_options.js?v=7bb62513"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -160,6 +160,16 @@ deployment marked <code class="docutils literal notranslate"><span class="pre">(
 the deployable ones of one workspace and ring: <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">list</span> <span class="pre">--workspace</span> <span class="pre">W</span> <span class="pre">--ring</span> <span class="pre">R</span> <span class="pre">--deployable</span> <span class="pre">-o</span> <span class="pre">json</span></code>
 returns <code class="docutils literal notranslate"><span class="pre">data.deployments[]</span></code> (<code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">versions</span></code>, <code class="docutils literal notranslate"><span class="pre">ring</span></code>, <code class="docutils literal notranslate"><span class="pre">order</span></code>, …). A filter that names nothing
 exits 2 instead of returning an empty list.</p>
+<p>After a promotion, deploy only what moved. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">promote</span> <span class="pre">apply</span> <span class="pre">W</span> <span class="pre">R</span> <span class="pre">-o</span> <span class="pre">json</span></code> returns <code class="docutils literal notranslate"><span class="pre">data.deployments</span></code>: every
+deployment that runs a pin whose value changed, from the document written. That is ring <code class="docutils literal notranslate"><span class="pre">R</span></code>’s, plus, with
+<code class="docutils literal notranslate"><span class="pre">--shared</span></code>, those of other workspaces and rings that list the shared document. It is returned with <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code>
+too, so a pipeline can plan its matrix before anything is written. Commit the version file, then run the four steps below for each of
+them. Strata runs one deployment per command; the matrix, the order and the approvals are the pipeline’s.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">strata</span> <span class="n">promote</span> <span class="n">apply</span> <span class="n">shop</span> <span class="n">qas</span> <span class="o">--</span><span class="n">key</span> <span class="s1">'assets/contoso-api'</span> <span class="o">-</span><span class="n">o</span> <span class="n">json</span>   <span class="c1"># data.deployments: ["qas-contoso"]</span>
+<span class="n">git</span> <span class="n">commit</span> <span class="o">-</span><span class="n">am</span> <span class="s2">"promote contoso to qas"</span>
+<span class="c1"># matrix over data.deployments: strata build run D, then strata deploy run D</span>
+</pre></div>
+</div>
 <section id="the-four-steps">
 <span id="1-the-four-steps"></span><h2>1. The four steps<a class="headerlink" href="#the-four-steps" title="Link to this heading"></a></h2>
 <table class="docutils align-default">
