@@ -1,6 +1,6 @@
 # Deployed State — Work
 
-- Status: in-progress — Phases 1-4 shipped in 2.15.0; open: `promotion.md`'s close-out (after PR #367) and Q3
+- Status: in-progress — Phases 1-4 shipped in 2.15.0; open: `promotion.md`'s close-out (after PR #367)
 - Last updated: 2026-12-01
 
 ## Overview
@@ -457,12 +457,15 @@ pipelines start pushing.
   the manifests. Rejected outright: **one shared index file**, which every pipeline would rewrite (the push's rebase
   works today only because each deploy writes its own folder), and **an external registry** (a table or database),
   one more system to secure and keep in step.
-- **Q3 — The command's name.** `deploy status` sits next to `audit status`, which shows the latest record's outcome.
-  Alternatives: `deploy state`, or `deploy list --deployed`. Shipped as `deploy status`, with each command's help
-  naming the other. One fact found in Phase 4 weighs on it: v1 had a `deploy status` that showed *live*
-  infrastructure (resource and output counts, last apply), which deploy-command.md surveyed as a gap. If drift
-  detection later brings that view back, it needs another name, or `deploy status` grows a live mode. Still open:
-  renaming before users depend on it is cheap now, and costly after.
+- **Q3 — The command's name. Decided (2026-12-01): `deploy status`.** It compares what is with what should be, as
+  `promote status` and `git status` do, and a `--check` gate fits a status. The alternatives lost: `deploy state`
+  reads as `terraform state`, the one thing the command never touches; `deploy list --deployed` puts a remote read
+  and a gating exit code on a command that lists definitions; `deploy behind` or `deploy current` names one outcome,
+  not the view. The cost is the neighbour `audit status`, which shows the latest record's outcome; each command's
+  help names the other. v1's `deploy status` showed *live* infrastructure (resource and output counts, last apply,
+  backend reachability). That view does not need the name back: it returns with drift detection, under
+  `deploy drift` (v1's name for it too), and `deploy verify` already checks what is deployed now. `deploy status`
+  does not grow a live mode.
 - **Q4 — Targets without a pin.** A deployment whose module's declared image changed, with no pin, is not seen by
   D1. Comparing the solution commit (`commit_sha` in the manifest) would flag every deployment on every commit.
   Leave it to drift detection, the next step.
@@ -531,3 +534,5 @@ pipelines start pushing.
   Found that v1's `deploy status` meant a live view (Q3 reopened) and that `audit status`/`changes` do the full
   read (a follow-up). A guard test caught `2.15.0` written as a threshold while it is the current version; it is
   `Version("2.15")`.
+- 2026-12-01: **Q3 decided: the name stays `deploy status`.** v1's live view returns with drift detection as
+  `deploy drift`; `deploy status` gets no live mode.
