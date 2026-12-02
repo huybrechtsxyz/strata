@@ -264,7 +264,7 @@ def test_promoting_one_customer_of_hundreds_changes_one_entry_and_walks_each_dep
 
 
 # ---------------------------------------------------------------------------
-# Deployed versus pinned over a long audit history (docs/work/deployed-state.md, D3, Phase 4)
+# Deployed versus pinned over a long audit history (docs/design/deployed-state.md, D3 and Cost)
 # ---------------------------------------------------------------------------
 
 #: Records per deployment in the sink: about a year of weekly deploys.

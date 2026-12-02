@@ -86,7 +86,7 @@ def ensure_synced_checkout(
             alone and report `branch_found=False` (what a read wants: the
             default branch's files are not `branch`'s).
         shallow: Fetch only the tip of `branch`, nothing else (`_sync_shallow()`): what a read checkout wants, since
-            it reads only the tip's files and in CI is cloned afresh on every run (docs/work/deployed-state.md, D3).
+            it reads only the tip's files and in CI is cloned afresh on every run (docs/design/deployed-state.md, D3).
             Never falls back to the default branch; `fetch` is ignored, since only strata's own read checkout asks
             for it. A push keeps the full checkout: it commits and rebases.
     """

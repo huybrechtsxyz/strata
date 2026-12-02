@@ -512,7 +512,7 @@ def test_manifest_pin_records_the_pinned_effective_values_not_the_on_disk_ones(t
 
 
 # ---------------------------------------------------------------------------
-# The pins the build applied (docs/work/deployed-state.md, D2)
+# The pins the build applied (docs/design/deployed-state.md, D2)
 # ---------------------------------------------------------------------------
 
 _WORKLOAD_PINS = {

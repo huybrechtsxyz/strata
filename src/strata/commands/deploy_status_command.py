@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`strata deploy status` - which deployments do not run the pins they are pinned to (docs/work/deployed-state.md).
+"""`strata deploy status` - which deployments do not run the pins they are pinned to (docs/design/deployed-state.md).
 
 The command layer over `controllers/deployed_state.py`. Reads the solution's git audit sink, like `strata audit
 status`; every error it can raise is a `StrataError`, which `command_run()` maps to its exit code.

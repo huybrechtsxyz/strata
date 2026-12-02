@@ -84,7 +84,7 @@ record:
   and `resolved.yaml`, not the solution at deploy time. `pins` is left out for a build without a version (or from
   before 2.8), and `{}` when the deployment uses none of the version's pins. `artifacts` lists what ran by service
   and reference; `pins` says it the way a version document does, so a reader compares the two without mapping one
-  onto the other (`deployed-state.md`, work doc);
+  onto the other ([deployed-state.md](deployed-state.md));
 - `restricted` (`stages`, `scopes`), set when `--stage` or `--scope` narrowed the run to some of its steps. The steps
   left out are not in `stages` at all, so without it a narrowed run would look like a complete one;
 - `stages`, one per provisioning step (see "Stages");

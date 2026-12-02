@@ -322,7 +322,7 @@ class PromotionStatusRow:
     exists rather than it silently vanishing from the table. `owner` is the document the pin comes from, `shared`
     whether deployments of another workspace list it too. `deployments` are the slot's deployments the view lists
     for the pin (every one of the slot for a pin of its own document, used or not); `promote status --deployed`
-    counts those that use it (docs/work/deployed-state.md, D7).
+    counts those that use it (docs/design/deployed-state.md, D7).
     """
 
     ring: str

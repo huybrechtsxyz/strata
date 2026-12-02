@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`strata deploy status`: deployed versus pinned (docs/work/deployed-state.md, Phase 2).
+"""`strata deploy status`: deployed versus pinned (docs/design/deployed-state.md, D3-D7).
 
 The fixture is the doc's worked example, cut down: workspace `shop` in two rings (`ring-qas`, `ring-prd`), each ring
 document pinning a platform asset every deployment uses and one asset per customer, an untagged `core` document the

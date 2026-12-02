@@ -202,7 +202,7 @@ def finalize_and_distribute_deploy_audit(
             when empty (docs/design/post-deploy-verification.md, D9).
         verified: `StageLog.verified()`: whether every check that ran answered pass or warn, `None` when none ran.
         selected_stages: The run's `--stage` names. With `selected_scopes`, recorded as `restricted`: a run narrowed
-            to some steps never counts as deploying its pins (docs/work/deployed-state.md, D1).
+            to some steps never counts as deploying its pins (docs/design/deployed-state.md, D1).
         selected_scopes: The run's `--scope` labels.
 
     Returns:
@@ -868,7 +868,7 @@ def _built_pins(
     build_path: Path, resolved_bytes: bytes, diagnostics: Diagnostics
 ) -> tuple[dict[str, ManifestPinModel] | None, list[str] | None, Literal["spec.version", "--pin"] | None]:
     """The pins the build applied, the documents it composed and where they came from
-    (docs/work/deployed-state.md, D2): `(pins, versions, pinned_by)`.
+    (docs/design/deployed-state.md, D2): `(pins, versions, pinned_by)`.
 
     Read from the build, not the solution: the deploy may run from a later commit than the build, and the record says
     what the build applied. The pins come from `version.yaml` (`build_controller.write_effective_version()`), each with

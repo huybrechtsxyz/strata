@@ -169,7 +169,7 @@ def test_reset_failure_is_reported(tmp_path: Path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Shallow mode — the read checkout (docs/work/deployed-state.md, D3)
+# Shallow mode — the read checkout (docs/design/deployed-state.md, D3)
 # ---------------------------------------------------------------------------
 
 

@@ -262,7 +262,7 @@ def _print_rows(
         headers = (*headers[:2], "workspace", *headers[2:])
         table = [(*cells[:2], name, *cells[2:]) for cells, name in zip(table, workspaces, strict=True)]
     if counts is not None:
-        # `promote status --deployed` (docs/work/deployed-state.md, D7): what runs, next to what is pinned.
+        # `promote status --deployed` (docs/design/deployed-state.md, D7): what runs, next to what is pinned.
         headers = (*headers, "deployed")
         table = [
             (*cells, count.text() if count is not None else "-") for cells, count in zip(table, counts, strict=True)

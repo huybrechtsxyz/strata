@@ -716,7 +716,7 @@ unchanged.
 
 - 2.15.0: the read checkout became shallow, and `strata deploy status` became the third reader of the sink
   (`readable_sink()`, `read_sink_checkout()`); it compares each deployment's last deploy with its pins now, and
-  `promote status --deployed` counts per pin how many deployments run it (`deployed-state.md`, work doc).
+  `promote status --deployed` counts per pin how many deployments run it ([deployed-state.md](deployed-state.md)).
 - Both commands show each record's `action`. `audit status` keeps the latest manifest per deployment, and a `deploy destroy` writes a manifest like any other, so without the action a torn-down deployment would read as a successful deploy. There is no `--action` filter yet; add one when a pipeline asks for it.
 - Multi-sink reads (a `--sink NAME` flag, merge+dedup across more than one `git`-arm sink) are deliberately out of scope - no real config (this repo's dogfood example or the one real consumer) configures even a single audit sink today, so zero or multiple configured sinks both fail loudly rather than building a disambiguation UI for a need nothing has hit yet.
 - No retention/pruning - a sink's remote branch only grows; revisit once a real remote has actually accumulated enough history to be a problem, not a hypothetical one.

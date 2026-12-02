@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`strata deploy status`: which deployments do not run the pins they are pinned to (docs/work/deployed-state.md).
+"""`strata deploy status`: which deployments do not run the pins they are pinned to (docs/design/deployed-state.md).
 
 Reads the git audit sink, as `strata audit status` does, and compares each deployment's last complete, successful
 deploy (its manifest's `pins`, recorded since strata 2.15) with the pins it has now.
@@ -43,7 +43,7 @@ from strata.utils.errors import UsageError
 
 State = Literal["current", "behind", "never", "destroyed", "unknown"]
 
-#: The first strata release whose manifests record `pins` (docs/work/deployed-state.md, Phase 1). Written without its
+#: The first strata release whose manifests record `pins` (docs/design/deployed-state.md, D2). Written without its
 #: patch number, which `Version` treats as zero, so `test_strata_version_is_not_duplicated_in_source` does not take
 #: this fixed threshold for a copy of the current version while that release is current.
 PINS_RECORDED_SINCE = Version("2.15")

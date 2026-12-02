@@ -177,7 +177,7 @@ def sync_read_checkout(
 
     The checkout is shallow, the tip of `sink.branch` only: every reader reads the tip's files, and in CI the read
     checkout is gone after each run, so a full clone would fetch the sink's whole history every time
-    (docs/work/deployed-state.md, D3).
+    (docs/design/deployed-state.md, D3).
 
     Args:
         auth: `remote.integration`'s authentication, or `None` for ambient

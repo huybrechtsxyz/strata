@@ -169,7 +169,7 @@ class ManifestArtifactsModel(PlatformBaseModel):
 
 
 class ManifestPinModel(PlatformBaseModel):
-    """One pin the deploy's build applied (docs/work/deployed-state.md, D2): its value and the version document it
+    """One pin the deploy's build applied (docs/design/deployed-state.md, D2): its value and the version document it
     came from."""
 
     value: str = Field(description="The pinned value, as the build applied it")
@@ -180,7 +180,7 @@ class ManifestPinModel(PlatformBaseModel):
 
 class ManifestRestrictedModel(PlatformBaseModel):
     """What narrowed a run to some of its steps (`--stage`, `--scope`). Such a run never counts as deploying the
-    pins it records (docs/work/deployed-state.md, D1)."""
+    pins it records (docs/design/deployed-state.md, D1)."""
 
     stages: list[str] | None = Field(default=None, description="The `--stage` names given")
     scopes: list[str] | None = Field(default=None, description="The `--scope` labels given")
@@ -349,7 +349,7 @@ class DeploymentManifestModel(PlatformBaseModel):
     # Artifacts (BOM)
     artifacts: ManifestArtifactsModel = Field(description="Complete artifact bill of materials")
 
-    # The pins the build applied, keyed as pins are (docs/work/deployed-state.md, D2), so a reader compares them with
+    # The pins the build applied, keyed as pins are (docs/design/deployed-state.md, D2), so a reader compares them with
     # the pins now without mapping the BOM back.
     pins: dict[str, ManifestPinModel] | None = Field(
         default=None,
