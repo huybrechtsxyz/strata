@@ -35,14 +35,24 @@ from strata.commands.deploy_status_command import deploy_status_command
 from strata.commands.deploy_steps_command import deploy_steps_command
 from strata.commands.json_output import JsonReporter
 from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
-from strata.commands.run import command_run
+from strata.commands.run import CommandRun, command_run
 from strata.commands.solution_open import open_valid
 from strata.controllers.audit_run import finalize_and_distribute_deploy_audit
 from strata.controllers.deploy_controller import deploy_run, deploy_verify
 from strata.controllers.deploy_stage_log import StageLog
 from strata.controllers.integration_readiness import IntegrationReadiness
+from strata.controllers.plan_review import (
+    PlannedStep,
+    pipeline_outputs,
+    render_markdown,
+    review_plans,
+    write_review,
+)
+from strata.controllers.solution_context import SolutionContext
 from strata.models.audit_manifest_model import ManifestProviderModel
 from strata.models.deployment_model import VersionPins
+from strata.utils.ci_output import publish_to_pipeline
+from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.layout import build_dir
 
@@ -319,6 +329,19 @@ _no_verify_option = click.option(
     "when the deployed workload does not work (or is not gone). For a pipeline that verifies in a later stage.",
 )
 
+#: `deploy plan`/`deploy run --dry-run`: count the plans and say whether a person should approve them
+#: (docs/work/ai-output-review.md, P2).
+_summary_option = click.option(
+    "--summary",
+    is_flag=True,
+    default=False,
+    help="After planning, write a summary of the plans: what each Terraform step creates, updates, replaces and "
+    "destroys, and why. It also sets the pipeline outputs 'required' (true when a person should approve the plan: "
+    "a destroy, a replace, or a resource the workspace's 'review' watches) and 'reasons'. Writes _review.json and "
+    "_review.md to the build path, and shows the summary on the Azure Pipelines or GitHub Actions run. Never "
+    "changes the exit code.",
+)
+
 
 @deploy_command.command("run")
 @click.argument("deployment")
@@ -405,6 +428,7 @@ _no_verify_option = click.option(
     "no staleness enforcement by default).",
 )
 @_no_verify_option
+@_summary_option
 @_change_reference_options
 @output_option
 @quiet_option
@@ -422,6 +446,7 @@ def deploy_run_command(
     pin: VersionPins,
     output_max_age: int | None,
     no_verify: bool,
+    summary: bool,
     change_system: str | None,
     change_id: str | None,
     change_reason: str | None,
@@ -451,6 +476,12 @@ def deploy_run_command(
     with command_run("deploy run", output=output, quiet=quiet, verbose=verbose, compact=(follow == "ndjson")) as run:
         if dry_run and smoke_test:
             raise UsageError("--dry-run and --smoke-test are mutually exclusive — pick one.")
+
+        if summary and not dry_run:
+            raise UsageError(
+                "--summary needs --dry-run: a run that applies has no moment for anyone to read the summary. "
+                "Use 'deploy plan --summary', then 'deploy apply'."
+            )
 
         if follow == "ndjson" and output != "json":
             raise UsageError("--follow ndjson requires --output json.")
@@ -495,6 +526,7 @@ def deploy_run_command(
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
         stage_log = StageLog()
+        planned: list[PlannedStep] = []
 
         diagnostics = deploy_run(
             context,
@@ -512,8 +544,13 @@ def deploy_run_command(
             on_tool=on_tool,
             stage_log=stage_log,
             verify=not no_verify,
+            on_plan=planned.append if summary else None,
         )
         duration_seconds = round(time.monotonic() - started, 3)
+        if summary and diagnostics.ok:
+            _publish_plan_review(
+                run, context, deployment, target, planned, pin=pin, output=output, diagnostics=diagnostics
+            )
 
         # Audit trail — finalize + write locally + distribute (docs/design/
         # audit-trail.md). Never affects which deploy stages ran or
@@ -552,6 +589,51 @@ def deploy_run_command(
         run.ok = diagnostics.ok
 
 
+def _publish_plan_review(
+    run: CommandRun,
+    context: SolutionContext,
+    deployment: str,
+    target: Path,
+    planned: list[PlannedStep],
+    *,
+    pin: VersionPins,
+    output: str,
+    diagnostics: Diagnostics,
+) -> None:
+    """`--summary`: review the planned steps, write the review, and hand it to the pipeline and the reader.
+
+    Runs only after every step planned. Writing or publishing it can only add a warning: the plans themselves
+    succeeded, and the pipeline decides what a missing `required` means.
+    """
+    review = review_plans(context, deployment, planned, pin=pin)
+    markdown = render_markdown(review)
+    try:
+        _, markdown_path = write_review(review, target, markdown)
+    except OSError as exc:
+        diagnostics.warning(
+            f"The plan review could not be written to '{target}': {exc}", code="plan_review_not_written"
+        )
+        markdown_path = None
+
+    # Under --output json stdout holds one JSON document, so Azure Pipelines' logging commands go to stderr.
+    def emit(line: str) -> None:
+        click.echo(line, err=output == "json")
+
+    try:
+        system = publish_to_pipeline(pipeline_outputs(review), markdown_path, emit=emit)
+    except OSError as exc:
+        diagnostics.warning(
+            f"The plan review could not be handed to the pipeline: {exc}", code="plan_review_not_published"
+        )
+        system = None
+    if system is not None:
+        run.step(f"plan review: required={'true' if review.required else 'false'} ({system})")
+    if isinstance(run.reporter, JsonReporter):
+        run.reporter.data["review"] = review.to_dict()
+    else:
+        click.echo(markdown)
+
+
 def _run_partial_deploy(
     *,
     command_name: str,
@@ -568,6 +650,7 @@ def _run_partial_deploy(
     verbose: bool,
     stop_after: Literal["setup", "check"] | None = None,
     dry_run: bool = False,
+    summary: bool = False,
 ) -> None:
     """Shared body for `deploy setup`/`deploy check` (and its hidden `deploy
     validate` alias)/`deploy plan` — none of these reach a real `deploy()`
@@ -595,6 +678,7 @@ def _run_partial_deploy(
         )
 
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
+        planned: list[PlannedStep] = []
 
         diagnostics = deploy_run(
             context,
@@ -608,7 +692,12 @@ def _run_partial_deploy(
             on_line=on_line,
             pin=pin,
             output_max_age=output_max_age,
+            on_plan=planned.append if summary else None,
         )
+        if summary and diagnostics.ok:
+            _publish_plan_review(
+                run, context, deployment, target, planned, pin=pin, output=output, diagnostics=diagnostics
+            )
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok
@@ -1053,6 +1142,7 @@ def deploy_destroy_command(
 @deploy_command.command("plan")
 @click.argument("deployment")
 @_shared_deploy_options(follow_default="console")
+@_summary_option
 @output_option
 @quiet_option
 @verbose_option
@@ -1065,6 +1155,7 @@ def deploy_plan_command(
     scope: tuple[str, ...],
     pin: VersionPins,
     output_max_age: int | None,
+    summary: bool,
     output: str,
     quiet: bool,
     verbose: bool,
@@ -1089,10 +1180,14 @@ def deploy_plan_command(
     real-preview treatment. Saves '<step>.tfplan' for a later 'deploy
     apply' to apply exactly this plan — never a fresher one
     (docs/design/deploy-pipeline-stage-commands.md).
+
+    --summary adds the plan review: counts, Terraform's reasons, and the
+    pipeline outputs 'required' and 'reasons' for an approval stage.
     """
     _run_partial_deploy(
         command_name="deploy plan",
         dry_run=True,
+        summary=summary,
         deployment=deployment,
         path=path,
         build_path=build_path,

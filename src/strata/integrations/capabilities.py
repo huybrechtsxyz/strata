@@ -583,6 +583,23 @@ class InfraIntegration(Integration):
             diagnostics.warning(f"no plan preview available for '{self.name}' — {exc}", location=location)
             return None
 
+    def plan_document(
+        self, path: Path, plan_file: str, *, env: Mapping[str, str] | None = None, timeout: int = 600
+    ) -> str | None:
+        """The saved plan `plan_file` as the tool's own JSON, for the plan review (docs/work/ai-output-review.md, P1).
+
+        Called right after a successful `plan()`, while the working directory is initialised. The document holds
+        every value in clear text, as the saved plan does: an implementation must never stream it.
+
+        Returns:
+            The document, or `None` when the tool has no such form (the default).
+
+        Raises:
+            strata.integrations.errors.IntegrationError: The tool has the form but could not produce it.
+        """
+        del path, plan_file, env, timeout
+        return None
+
     def plan_destroy(self, path: Path, **kwargs: Any) -> CommandResult:
         """Preview what `destroy()` would remove from `path`, changing nothing and writing no file.
 

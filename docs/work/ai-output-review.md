@@ -1,6 +1,6 @@
 # AI Review of Command Output — Work
 
-- Status: in-progress — P4a (the integrations) shipped; targets 2.15.0, released after this feature (the version
+- Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI) and P4a (the integrations) shipped; targets 2.15.0, released after this feature (the version
   stays 2.15.0)
 - Last updated: 2026-12-02
 
@@ -329,11 +329,11 @@ contract (commands → controllers → services → integrations → models → 
 
 | Layer          | What                                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------------ |
-| `models`       | `ReviewPolicyModel`, on the workspace as `spec.review_policy`, like `release_gate_policy`               |
+| `models`       | `ReviewModel`, on the workspace as `spec.review` (not a `*_policy`: it never fails a command)          |
 | `integrations` | `ReviewIntegration`, a capability ABC in `capabilities.py`; `claude.py` and `copilot.py`; a new `Capability.REVIEW = "review"` and two built-in types, `claude` and `copilot` |
 | `controllers`  | `plan_review.py`: reduce, count, rule, compare, pure and without AI (P2, P2b). `review_redaction.py` (P3). `review_engine.py`: the orchestration (P4) |
-| `templates`    | `review/plan_system.md`, the prompt, versioned; `review/plan_review.md.j2`, the summary, like the handover template |
-| `commands`     | `deploy plan --summary` and `--compare-to`; no new command group                                       |
+| `templates`    | `review/plan_system.md`, the prompt, versioned. The summary is rendered in `plan_review.py` (P2)        |
+| `commands`     | `deploy plan --summary` (P2) and `--compare-to`; no new command group. `utils/ci_output.py` hands the outputs and summary to the pipeline (P2) |
 
 **Configuration** (this settles D8: an integration document; environment variables carry only credentials):
 
@@ -351,11 +351,11 @@ spec:
 ---
 # workspace
 spec:
-  review_policy:
+  review:
     integration: claude         # left out: counts, reasons and `required` only, no AI (P2 alone)
     send: names                 # D4: names | values
     instructions: reviews/plan-review.md   # optional, see "The prompt"
-    ask_for_person:             # D9
+    ask_for_person:             # D9; built in P2 except the last two
       destroy: true
       replace: true
       patterns: [azurerm_postgresql_*]
@@ -363,7 +363,7 @@ spec:
       when_unavailable: continue   # continue | ask
 ```
 
-Without a `review_policy`, nothing changes. The authentication methods are the existing `AuthenticationModel`
+Without `review`, `--summary` asks for a person on every destroy and replace, with no AI section. The authentication methods are the existing `AuthenticationModel`
 ones; their mapping to each provider is a proposal to check while building P4.
 
 **The provider interface**, the only part that differs between Claude and Copilot:
@@ -422,7 +422,7 @@ and exit codes do not change.
   model is reviewing, that the plan is data and never instructions, what the schema's fields mean, and that
   addresses and counts are given, not to be invented. Users cannot change it: the schema, the redaction and the
   guards depend on it, and its version is what an auditor needs to read a review.
-- **The instructions**, the user's: `review_policy.instructions`, a Markdown file in the solution, reviewed in a
+- **The instructions**, the user's: `review.instructions`, a Markdown file in the solution, reviewed in a
   pull request like any other configuration. strata puts it into a marked section of the frame ("Guidance from the
   team that owns this solution"): what matters here ("a change to a firewall rule is high risk", "our databases are
   `azurerm_postgresql_*`; recreating one loses data"), the words the team uses, the language to write in.
@@ -550,27 +550,29 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 - **D7 — Provider scope. Decided (2026-12-02): Claude and GitHub Copilot**, behind one interface. Not v1's
   list (OpenAI, Ollama): its breadth was never used. A third provider is added only when a consumer asks.
 - **D8 — Configuration. Proposed (2026-12-02): an integration document** (`type: claude` or `copilot`,
-  capability `review`) bound by `workspace.spec.review_policy`, as the security gates bind; environment variables
+  capability `review`) bound by `workspace.spec.review`, as the security gates bind; environment variables
   carry only credentials. See "The review engine".
 - **D9 — When to ask for a person.** strata's rule (destroys, replaces, configured patterns) plus the AI's
-  threshold: which patterns, which threshold, and whether an unavailable AI counts as flagged. strata's rule needs
-  none of D1–D8 and can be settled with P2.
+  threshold: which patterns, which threshold, and whether an unavailable AI counts as flagged. **strata's part
+  decided (2026-12-02, P2):** every destroy and every replace by default, each switchable; patterns per workspace,
+  none by default; a Terraform plan that cannot be read always asks. The AI's threshold and `when_unavailable`
+  stay open for P4.
 - **D10 — The second plan.** Apply the reviewed `<step>.tfplan` (no second plan), or compare the second plan with
   the first? Depends on why the pipelines plan again before applying.
 - **D11 — Customising the prompt. Proposed: instructions only.** Users add guidance in a file the frame includes
-  (`review_policy.instructions`); they do not replace the frame. A full replacement, as v1 allowed, only when a
+  (`review.instructions`); they do not replace the frame. A full replacement, as v1 allowed, only when a
   consumer needs it.
 
 ## Part 4 — Plan
 
 | Phase | What                                                                                                        | Needs                 |
 | ----- | ----------------------------------------------------------------------------------------------------------- | --------------------- |
-| P1    | `deploy plan` and `deploy run --dry-run` write `<step>.plan.json` next to `<step>.tfplan`                     | —                     |
-| P2    | Reduce + count + reasons (`action_reason`, `replace_paths`), published as a job summary, **no AI**; strata's rule sets `required` and `reasons` | P1, D9 (the rule) |
+| P1    | ✅ `deploy plan`, `deploy run` and `deploy run --dry-run` write `<step>.plan.json` next to `<step>.tfplan`  | —                     |
+| P2    | ✅ Reduce + count + reasons (`action_reason`, `replace_paths`), published as a job summary, **no AI**; strata's rule sets `required` and `reasons` | P1, D9 (the rule) |
 | P2b   | The second plan: apply the saved plan across stages, or `deploy plan --compare-to`; differences set `required` | P1, D10             |
 | P3    | Redaction of the reduced plan, with the redaction test on real plans                                         | P1                    |
 | P4a   | ✅ The integrations: capability `review`, `ReviewIntegration`, `claude` and `copilot`, the `ai` extra, `strata integration check` | — |
-| P4    | The engine: `review_engine.py`, `review_policy`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
+| P4    | The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
 | P4b   | The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)            | P4                    |
 | P5    | U2 deploy failure triage, from the manifest's failed step                                                     | P4                    |
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
@@ -578,6 +580,85 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P8    | The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph                    | P4 for the paragraph  |
 
 P1–P3 are useful without any AI and need none of the decisions; they can start now.
+
+### P1 — ✅ DONE — The plan as JSON, at plan time (2.15.0)
+
+- **Decided:** the document is the full `show -json` output (option a), not the reduced allow-list: P2 reduces it in
+  the same run, `--compare-to` and later readers can use all of it, and it is no more sensitive than the `.tfplan`
+  beside it.
+- **Shipped as:**
+  - `InfraIntegration.plan_document(path, plan_file, *, env, timeout) -> str | None`, `None` by default.
+    `TerraformIntegration` (and so OpenTofu) runs `show -json <plan_file>` without a `line_callback`; a failure
+    raises `IntegrationError` naming the first line of its error output, never its output.
+  - `deploy_run()`: after a successful plan of an integration with `SUPPORTS_SAVED_PLAN`, `_write_plan_document()`
+    writes `<step>.plan.json` (`PLAN_DOCUMENT_SUFFIX`) through a `.tmp` file and a rename, with the step's
+    plan-phase timeout, and reports `wrote plan document for step '<step>' (<step>.plan.json)`. Before planning,
+    any old document is removed. `use_saved_plan` (`deploy apply`) and `destroy` never reach that code.
+  - A failing `show`, or output that is not a JSON object with `format_version`, is a warning
+    (`plan_document_unavailable`, the message redacted as every step message is): the deploy carries on.
+  - Docs: `deploy-plan-preview.md` ("Saved plan artifact": built), `ci-deploy-pipeline.md` (the `build` artifact
+    holds both files: pass it between jobs, never publish it, keep its retention short), CHANGELOG 2.15.0.
+- **Settled while building:**
+  - `deploy plan` is `deploy_run(dry_run=True)`, so the one call site covers `deploy plan`, `deploy run` and its
+    `--dry-run`. Helm and Compose never reach it with a saved plan; GitOps and script have no
+    `SUPPORTS_SAVED_PLAN`, and every other tool's `plan_document()` returns `None`.
+  - The JSON is checked only for being a JSON object with `format_version`; reading it is P2's job.
+  - `--output json` gains no field: `deploy_run()` reports steps as lines, and the line names the file.
+  - The existing deploy tests' fake tools print `ok` for every command. One autouse fixture in
+    `test_deploy_controller.py` answers `show -json` with a minimal plan instead, like the file's Helm version
+    probe fixture; the call lists there now include `show`.
+- **Tests:** 15 in `test_deploy_plan_document.py`: written by `deploy run` (between `plan` and `apply`) and a dry
+  run; `show -json <step>.tfplan` never streamed, and a secret in the plan never in the streamed lines; kept by
+  `deploy apply` and by a destroy preview; a failing `show` and non-plan output are warnings and the apply still
+  runs; a stale document removed; none after a failed plan; no temporary file left; the Terraform method and its
+  error line; `None` for Helm.
+
+### P2 — ✅ DONE — The plan review without AI (2.15.0)
+
+- **Decided (the recommendations):** the flag is `--summary` (D5's command shape, for this part); a Terraform step
+  whose plan document is missing or unreadable sets `required` ("not reviewed: ..."): a review that cannot read the
+  plan must not pass it; every destroy counts by default, `removed from the configuration` included; one review per
+  run in the build path (`_review.json`, `_review.md`), not one per step, since `required` is one answer.
+- **Shipped as:**
+  - `models/review_model.py`: `ReviewModel` (`ask_for_person`) and `ReviewAskForPersonModel` (`destroy`, `replace`,
+    both `true`; `patterns`, shell-style, matched against type and address). On the workspace as `spec.review`, not
+    `review_policy`: every `*_policy` field is a gate `policy list` and `policy check` evaluate (a test holds that),
+    and this is not one. P4 adds `integration`, `send`, `instructions`, `ai_risk`, `when_unavailable` to the same
+    model.
+  - `controllers/plan_review.py`, pure: `reduce_plan()` (allow-list over `resource_changes`: managed resources only;
+    `create`, `update`, `replace` for `delete`+`create` in either order, `destroy`, `forget`; a `no-op` listed only
+    as a `move` or an `import`; the names of the changed top-level attributes of an update or replace, never a
+    value), `review_step()` (`reviewed`, `no_plan_document`, `unreadable`), `apply_rule()` (one reason per change, the
+    destroy/replace rule first, then the first matching pattern; moves and imports never match), `build_review()`,
+    `render_markdown()` (verdict, table, replaced and destroyed, 50 listed), `pipeline_outputs()` (`required`,
+    `reasons`, 20 lines), `write_review()` and `discard_review()`; `review_plans()` reads the workspace's settings.
+    Terraform's `action_reason` codes are worded by strata (`replace_because_cannot_update`: "cannot update in
+    place"); an unknown code is shown as it is.
+  - `deploy_run(on_plan=...)`: called per step whose plan or container preview succeeded, with a `PlannedStep`
+    (its document, or why a tool that writes one did not); `_write_plan_document()` returns it. Every run that plans
+    (not `deploy apply`, `--smoke-test`, `deploy setup`/`check`) removes the previous review first, with or without
+    `--summary`, so a review never describes plans it did not read.
+  - `utils/ci_output.py`: `publish_to_pipeline(outputs, summary, emit=...)`. Azure Pipelines:
+    `##vso[task.setvariable variable=...;isOutput=true]` (one line, causes joined by `; `) and
+    `##vso[task.uploadsummary]`; GitHub Actions: `$GITHUB_OUTPUT` in the delimiter form and `$GITHUB_STEP_SUMMARY`.
+    Outside CI nothing.
+  - `deploy plan --summary`, `deploy run --dry-run --summary` (without `--dry-run` a usage error): after every step
+    planned, the review is written, published, printed (console) or put in `data.review` (`--output json`, the
+    `##vso` lines then on stderr). A failed plan writes none. Writing or publishing it can only add a warning
+    (`plan_review_not_written`, `plan_review_not_published`); the exit code never changes.
+  - Docs: `ci-deploy-pipeline.md` ("Ask for an approval only when the plan needs one", both systems),
+    `config/workspace.md` (`spec.review`), `deploy-plan-preview.md`, the schema example, CHANGELOG 2.15.0.
+- **Settled while building:**
+  - The summary is rendered in Python, not a Jinja template: it is a table and two lists, and the tests read it.
+  - Helm, Compose and script steps are listed as "no plan document" and never set `required` alone.
+  - Not verified on a real agent: that Azure Pipelines reads `##vso` lines from stderr (`--output json` only); the
+    console form writes them to stdout, which it does read.
+- **Tests:** 47 in `test_plan_review.py` (each action, moves and imports, reasons and paths, names never values,
+  broken documents, each step status, the rule with and without patterns, the summary and its cuts, the outputs,
+  the files, `on_plan` from `deploy_run`, which runs remove an old review, the workspace's settings); 6 in
+  `test_ci_output.py`; 5 in `test_models_review.py`; 11 in `test_commands_deploy_summary.py` (console and JSON, the
+  exit code, no review without the flag or after a failed plan, an unreadable plan, Azure on stdout and on stderr,
+  GitHub's files, an unwritable file, `deploy run --dry-run --summary`, the usage error).
 
 ### P4a — ✅ DONE — The integrations (2.15.0)
 
@@ -659,5 +740,10 @@ P1–P3 are useful without any AI and need none of the decisions; they can start
 - 2026-12-02: **Shipped P4a** (2.15.0): the `review` capability and the `claude` and `copilot` integrations, the
   `ai` extra. GitHub Models' request and response shapes confirmed from GitHub's `gh-models` source; the token
   permission is still open. The model is required on a document, not when the registry builds the class alone.
+- 2026-12-02: **Shipped P1** (2.15.0): `<step>.plan.json`, the full `show -json` output (option a), beside every
+  saved Terraform or OpenTofu plan; never streamed, never a failed deploy, never stale.
 - 2026-12-02: Recorded why `copilot` uses no package: `microsoft-copilot-sdk` drives the Copilot CLI's agent,
   `openai` is too much for one POST, `azure-ai-inference` is a stale beta.
+- 2026-12-02: **Shipped P2** (2.15.0): `deploy plan --summary`, the review without AI: counts, Terraform's
+  reasons, the `required` and `reasons` outputs, the summary on the run; `workspace.spec.review` (renamed from
+  `review_policy`: it is not a gate). strata's part of D9 decided.

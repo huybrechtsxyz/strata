@@ -74,6 +74,11 @@ parameters.
 - `spec.provisioner_lock_policy` — fail `build run` when a Terraform or OpenTofu provisioner has no
   `.terraform.lock.hcl`, or one that does not lock every provider it declares (see "Provisioner lock policy"
   below)
+- `spec.review` — what `deploy plan --summary` counts as needing a person's approval: `ask_for_person.destroy` and
+  `ask_for_person.replace` (both `true` by default) and `ask_for_person.patterns`, shell-style patterns matched
+  against each changed resource's type and address (`azurerm_postgresql_*`, `module.network.*`), an update included.
+  It never fails a command; it sets the pipeline output `required`. Omit it to ask on every destroy and replace. See
+  [Ask for an approval only when the plan needs one](../how-to/ci-deploy-pipeline.md#ask-for-an-approval-only-when-the-plan-needs-one).
 
   Every policy has `enforcement` (`deny` | `warn`). The CVE, Checkov and gate policies also have
   `on_missing_data` (`skip` | `warn` | `block`, default `block`); `image_tag_policy` and

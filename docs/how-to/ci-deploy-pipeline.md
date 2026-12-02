@@ -241,6 +241,11 @@ To review the plan before anything changes, split the deploy with `deploy plan` 
 re-running `init` first, and skips validate and plan. Put the apply job behind a protected
 environment so a person approves it.
 
+Next to each `<step>.tfplan`, `plan` also writes `<step>.plan.json`: the same plan as Terraform's own JSON
+(`terraform show -json`), for the plan review. Both files hold every value of the plan in clear text,
+secrets included, so treat the `build` artifact as you treat the plan: pass it between jobs, never
+publish it, and keep its retention short.
+
 ```yaml
 jobs:
   build:
@@ -306,6 +311,77 @@ Things to know:
   the run but never recorded in the `output_store`.
 - `deploy setup` and `deploy check` run only init, or init and validate, if you want those as
   separate stages.
+
+### Ask for an approval only when the plan needs one
+
+Most plans only create and update, and a person approving every one of them soon stops reading. `deploy plan
+--summary` reviews the plans and tells the pipeline whether this one needs a person:
+
+- It counts what each Terraform step creates, updates, replaces and destroys, with Terraform's own reason for every
+  replace and destroy ("cannot update in place: sku_name", "removed from the configuration").
+- It sets two step outputs: `required` (`true` or `false`) and `reasons`, one line per cause. `required` is true for
+  a destroy, a replace, or a change to a resource the workspace's [`review`](../config/workspace.md) watches, and for
+  a Terraform step whose plan it could not read.
+- It shows the summary on the run: the job summary in GitHub Actions, the run's summary tab in Azure Pipelines (and
+  on the console, or as `data.review` under `--output json`).
+- It writes `_review.json` and `_review.md` to the build directory. They hold names and counts only, never a value.
+
+It never changes the exit code: the pipeline decides. Helm and Compose steps have no plan document; the summary lists
+them as not reviewed, and they never set `required` by themselves. `deploy run --dry-run --summary` does the same.
+
+**GitHub Actions**: choose the apply job's environment from `required`, so only a risky plan waits for the
+environment's required reviewers:
+
+```yaml
+  plan:
+    outputs:
+      required: ${{ steps.review.outputs.required }}
+    steps:
+      # ... as above
+      - id: review
+        run: strata deploy plan "$DEPLOYMENT" --summary
+
+  apply:
+    needs: plan
+    environment: ${{ needs.plan.outputs.required == 'true' && 'production-approval' || 'production' }}
+```
+
+**Azure Pipelines**: an environment's approvals cannot be switched on at run time, so the approval is a stage that
+runs only when `required` is true, with the Manual Validation task in an agentless job:
+
+```yaml
+stages:
+- stage: Plan
+  jobs:
+  - job: plan
+    steps:
+    - script: strata deploy plan $(deployment) --summary
+      name: review              # sets review.required and review.reasons
+
+- stage: Approve
+  dependsOn: Plan
+  condition: eq(dependencies.Plan.outputs['plan.review.required'], 'true')
+  jobs:
+  - job: approve
+    pool: server                # Manual Validation runs only in an agentless job
+    timeoutInMinutes: 1440
+    variables:
+      reasons: $[ stageDependencies.Plan.plan.outputs['review.reasons'] ]
+    steps:
+    - task: ManualValidation@0
+      inputs:
+        notifyUsers: '<approvers group>'
+        instructions: 'The plan review asks for a person: $(reasons). See the Plan stage summary.'
+        onTimeout: reject
+
+- stage: Apply
+  dependsOn: [Plan, Approve]
+  condition: and(succeeded('Plan'), in(dependencies.Approve.result, 'Succeeded', 'Skipped'))
+```
+
+In Azure Pipelines `reasons` is one line, its causes joined by `; `. When the plan runs in a deployment job rather than
+a plain job, the output is addressed through the job's name twice (`plan.plan.review.required`). Under `--output json`
+the `##vso` lines go to stderr, because stdout holds the JSON document.
 
 ### Plan jobs from the step list
 

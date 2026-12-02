@@ -117,6 +117,22 @@ def _no_helm_version_probe(monkeypatch):
     monkeypatch.setattr(HelmIntegration, "READ_VERSION", False)
 
 
+@pytest.fixture(autouse=True)
+def _show_answers_a_plan(monkeypatch):
+    """These tests' fake tools print `ok` for every command; a real `terraform show -json` prints the saved plan as
+    JSON (docs/work/ai-output-review.md, P1). The call still runs and is recorded; only its `ok` becomes a minimal
+    plan document, so no test here sees the "not a JSON plan" warning. test_deploy_plan_document.py covers P1."""
+    real_show = TerraformIntegration.show
+
+    def _show(self, path, **kwargs):
+        result = real_show(self, path, **kwargs)
+        if kwargs.get("json_format", True) and result.is_successful and not result.stdout.lstrip().startswith("{"):
+            return CommandResult(returncode=0, stdout='{"format_version": "1.2"}', stderr=result.stderr)
+        return result
+
+    monkeypatch.setattr(TerraformIntegration, "show", _show)
+
+
 @pytest.fixture
 def _capture(monkeypatch):
     """Stub `run_command`/`shutil.which` so every `terraform` invocation
@@ -143,7 +159,7 @@ def test_deploy_run_executes_full_lifecycle_per_step(tmp_path: Path, _capture):
 
     assert diagnostics.ok
     commands = [call[1] for call in _capture]
-    assert commands == ["init", "validate", "plan", "apply", "output"]
+    assert commands == ["init", "validate", "plan", "show", "apply", "output"]
 
 
 def test_deploy_run_plans_to_a_saved_file_and_applies_it(tmp_path: Path, _capture):
@@ -185,7 +201,7 @@ def test_deploy_run_dry_run_calls_init_validate_plan_but_not_deploy(tmp_path: Pa
 
     assert diagnostics.ok
     commands = [call[1] for call in _capture]
-    assert commands == ["init", "validate", "plan"]
+    assert commands == ["init", "validate", "plan", "show"]
 
 
 def test_deploy_run_stop_after_setup_calls_only_init(tmp_path: Path, _capture):
@@ -1571,7 +1587,7 @@ def test_deploy_run_injects_tf_var_env_for_every_step(tmp_path: Path, monkeypatc
     diagnostics = deploy_run(_context(root), "app", build_path, force=True)
 
     assert diagnostics.ok
-    assert len(envs) == 5  # init, validate, plan, apply, output
+    assert len(envs) == 6  # init, validate, plan, show, apply, output
     assert all(env is not None and env.get("TF_VAR_db_password") == "hunter2" for env in envs)
     # ADR-0035 Phase 7: one TF_VAR_strata_secrets env var, always present
     # for a step with ENV_VAR_PREFIX set, replacing the old per-category/
@@ -4384,7 +4400,7 @@ def test_deploy_run_dispatches_container_capable_step_to_deploy_namespace(tmp_pa
 
     # Terraform step ran its normal lifecycle, unchanged.
     tf_commands = [call[1] for call in _capture if call[0] == "terraform"]
-    assert tf_commands == ["init", "validate", "plan", "apply", "output"]
+    assert tf_commands == ["init", "validate", "plan", "show", "apply", "output"]
 
     # The Helm step never goes through init/validate/plan, but it is linted first (the container
     # counterpart to `validate`), then one `helm upgrade` per namespace module.
@@ -4559,7 +4575,7 @@ def test_deploy_run_dry_run_previews_container_capable_step_via_plan(tmp_path: P
 
     # Terraform step: real init/validate/plan, stops before apply.
     tf_commands = [call[1] for call in _capture if call[0] == "terraform"]
-    assert tf_commands == ["init", "validate", "plan"]
+    assert tf_commands == ["init", "validate", "plan", "show"]
 
     # Helm step: lint, then one real preview call, `--dry-run`, never `deploy()`'s
     # `--install --create-namespace --wait --atomic --timeout 5m` shape.
@@ -4670,7 +4686,7 @@ def test_deploy_run_dispatches_compose_step_to_deploy_namespace(tmp_path: Path, 
 
     # Terraform step ran its normal lifecycle, unchanged.
     tf_commands = [call[1] for call in _capture if call[0] == "terraform"]
-    assert tf_commands == ["init", "validate", "plan", "apply", "output"]
+    assert tf_commands == ["init", "validate", "plan", "show", "apply", "output"]
 
     # The Compose step never goes through init/validate/plan at all -
     # straight to one `docker stack deploy` for the whole namespace.

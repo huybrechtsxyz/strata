@@ -44,6 +44,7 @@ from strata.models.image_tag_policy_model import ImageTagPolicyModel
 from strata.models.provisioner_lock_policy_model import ProvisionerLockPolicyModel
 from strata.models.provisioning_model import ProvisionerModel, ProvisioningStepModel, validate_provisioning_steps
 from strata.models.reference_fields import References
+from strata.models.review_model import ReviewModel
 from strata.models.sbom_model import CveMaxSeverityPolicyModel, WorkspaceSbomModel
 from strata.models.security_gate_model import ImageGatePolicyModel, ReleaseGatePolicyModel
 from strata.utils.dependency_order import topological_order
@@ -805,6 +806,13 @@ class WorkspaceSpecModel(PlatformBaseModel):
         "one that does not lock every provider it declares. Omit it to only get an `info` line in `build run`.\n\n"
         "Design notes: Opt-in guard rail over the build path (docs/design/provisioner-lock-policy.md). Build only: "
         "deploy uses the built sources.",
+    )
+    review: ReviewModel | None = Field(
+        None,
+        description="What `deploy plan --summary` counts as needing a person's approval. Omit it to ask for one on "
+        "every destroy and every replace.\n\n"
+        "Design notes: docs/work/ai-output-review.md (P2). Not a `*_policy`: it never fails a command, it sets the "
+        "pipeline's `required` output.",
     )
     sbom: WorkspaceSbomModel | None = Field(
         None,

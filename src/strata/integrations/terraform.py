@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from strata.integrations.capabilities import InfraIntegration
+from strata.integrations.errors import IntegrationError
 from strata.integrations.resolved_context import ResolvedWorkspaceGraph, ValueResolution
 from strata.integrations.terraform_projection import build_strata_locals, find_secret_paths, planned_strata_file
 from strata.models.integration_model import Capability
@@ -196,6 +197,22 @@ class TerraformIntegration(InfraIntegration):
         for resource in target or []:
             args.extend(["-target", resource])
         return self.run(*args, cwd=path, env=env, timeout=timeout, line_callback=line_callback)
+
+    def plan_document(
+        self, path: Path, plan_file: str, *, env: Mapping[str, str] | None = None, timeout: int = 600
+    ) -> str | None:
+        """`terraform show -json <plan_file>`: the saved plan with its changes, reasons and values.
+
+        Never streamed (no `line_callback`): the document holds every value in clear text.
+
+        Raises:
+            IntegrationError: `show` failed; the message carries its first error line, not its output.
+        """
+        result = self.show(path, plan_file=plan_file, json_format=True, timeout=timeout, env=env)
+        if not result.is_successful:
+            first_line = next((line.strip() for line in result.stderr.splitlines() if line.strip()), "no detail")
+            raise IntegrationError(f"'{self.command} show -json {plan_file}' failed: {first_line}")
+        return result.stdout
 
     def plan_destroy(
         self,
