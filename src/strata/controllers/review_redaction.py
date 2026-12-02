@@ -17,6 +17,8 @@ from typing import Any
 from strata.controllers.plan_review import (
     COUNTED,
     OTHER,
+    AiNote,
+    AiSection,
     PlanReview,
     ResourceChange,
     StepReview,
@@ -50,8 +52,21 @@ def _redact_step(step: StepReview, secrets: SecretValues) -> StepReview:
     )
 
 
+def _redact_ai(ai: AiSection | None, secrets: SecretValues) -> AiSection | None:
+    if ai is None:
+        return None
+    return replace(
+        ai,
+        summary=secrets.redact(ai.summary),
+        notes=tuple(
+            AiNote(secrets.redact(n.step), secrets.redact(n.address), secrets.redact(n.note)) for n in ai.notes
+        ),
+    )
+
+
 def redact_review(review: PlanReview, secrets: SecretValues) -> PlanReview:
-    """`review` with every secret value masked (`***`) in every text it holds. Counts and actions are kept."""
+    """`review` with every secret value masked (`***`) in every text it holds, the AI's included. Counts and actions
+    are kept."""
     if not len(secrets):
         return review
     return replace(
@@ -59,6 +74,8 @@ def redact_review(review: PlanReview, secrets: SecretValues) -> PlanReview:
         deployment=secrets.redact(review.deployment),
         steps=tuple(_redact_step(step, secrets) for step in review.steps),
         reasons=tuple(secrets.redact(reason) for reason in review.reasons),
+        ai=_redact_ai(review.ai, secrets),
+        ai_skipped=secrets.redact(review.ai_skipped) if review.ai_skipped is not None else None,
     )
 
 

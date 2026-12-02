@@ -128,6 +128,48 @@ class StepReview:
 
 
 @dataclass(frozen=True)
+class AiNote:
+    """The AI's sentence about one destroy or replace strata listed."""
+
+    step: str
+    address: str
+    note: str
+
+
+@dataclass(frozen=True)
+class AiSection:
+    """The AI's advisory part of the review (P4). Its addresses are strata's: any other was dropped."""
+
+    integration: str
+    provider: str
+    model: str
+    risk: str
+    summary: str
+    notes: tuple[AiNote, ...] = ()
+    prompt_version: str = ""
+    instructions_sha256: str | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    #: Notes about an address the plan does not hold, left out (the hallucination guard).
+    dropped: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "integration": self.integration,
+            "provider": self.provider,
+            "model": self.model,
+            "risk": self.risk,
+            "summary": self.summary,
+            "notes": [{"step": n.step, "address": n.address, "note": n.note} for n in self.notes],
+            "prompt_version": self.prompt_version,
+            "instructions_sha256": self.instructions_sha256,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "dropped": self.dropped,
+        }
+
+
+@dataclass(frozen=True)
 class PlanReview:
     """The whole review: every planned step, and whether a person should approve the plan."""
 
@@ -137,6 +179,10 @@ class PlanReview:
     reasons: tuple[str, ...] = field(default=())
     #: The review held a secret value and was replaced by this one: no step, `required`, one reason (P3).
     withheld: bool = False
+    #: The AI's section, when `review.integration` is set and it answered (P4).
+    ai: AiSection | None = None
+    #: Why there is no AI section although `review.integration` is set.
+    ai_skipped: str | None = None
 
     @classmethod
     def withheld_for(cls, deployment: str, reason: str) -> "PlanReview":
@@ -151,6 +197,8 @@ class PlanReview:
             "reasons": list(self.reasons),
             "withheld": self.withheld,
             "steps": [step.to_dict() for step in self.steps],
+            "ai": self.ai.to_dict() if self.ai is not None else None,
+            "ai_skipped": self.ai_skipped,
         }
 
 
@@ -409,8 +457,40 @@ def render_markdown(review: PlanReview, *, version: str | None = None) -> str:
             )
         if len(removed) > LISTED:
             lines.append(f"- … and {len(removed) - LISTED} more, in {REVIEW_JSON}")
-    lines += ["", f"<sub>Written by strata {version} from the saved plans. No AI was involved.</sub>", ""]
+    lines += _ai_lines(review)
+    if review.ai is None:
+        lines += ["", f"<sub>Written by strata {version} from the saved plans. No AI was involved.</sub>", ""]
+    else:
+        lines += [
+            "",
+            f"<sub>Written by strata {version} from the saved plans; the AI review is a model's opinion and may be "
+            "wrong. strata's counts and reasons above are not.</sub>",
+            "",
+        ]
     return "\n".join(lines)
+
+
+def _ai_lines(review: PlanReview) -> list[str]:
+    """The AI section, labelled as AI-written, or why there is none."""
+    if review.ai is None:
+        if review.ai_skipped is None:
+            return []
+        return ["", "### AI review", "", f"No AI review: {_cell(review.ai_skipped)}."]
+    ai = review.ai
+    lines = [
+        "",
+        "### AI review (advisory, AI-written)",
+        "",
+        f"Risk: **{ai.risk}**, by {_cell(ai.model)} through {_cell(ai.provider)} (integration {_cell(ai.integration)}).",
+        "",
+        _cell(ai.summary),
+    ]
+    if ai.notes:
+        lines.append("")
+        lines += [f"- {_cell(n.step)}: {_code(n.address)}: {_cell(n.note)}" for n in ai.notes[:LISTED]]
+    if ai.dropped:
+        lines += ["", f"{ai.dropped} note(s) about addresses not in the plan were left out."]
+    return lines
 
 
 def pipeline_outputs(review: PlanReview) -> dict[str, str]:

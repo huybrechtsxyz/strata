@@ -291,8 +291,25 @@ JSON-escaped and base64-encoded. A hit withholds the review and puts in
 its place one with no step, `required` true and a reason that names no
 value, with a warning (`plan_review_withheld`): a missing `required`
 would read as "no approval". `review_payload()` is the allow-list a
-model may later receive. The redaction test reads a real recorded plan
-(`tests/strata/fixtures/plans/secrets/`). The CI how-to shows the
+model receives. The redaction test reads a real recorded plan
+(`tests/strata/fixtures/plans/secrets/`).
+
+With `workspace.spec.review.integration`, `controllers/review_engine.py`
+adds an AI section (`add_ai_review()`): one `ReviewIntegration.complete()`
+call with strata's versioned frame (`templates/review/plan_system.md`,
+`PROMPT_VERSION`) plus the team's `review.instructions` in a marked
+section, the redacted payload, and `ANSWER_SCHEMA` (`risk`, `summary`,
+`notes`), validated again by strata. Notes about an address the plan does
+not hold are dropped; the text is flattened to one paragraph and capped.
+The AI's risk at or above `ask_for_person.ai_risk` adds a reason; it never
+removes one. Anything that prevents a review (credentials, instructions,
+the canary over the prompt and payload, the provider's own failures) is a
+`plan_review_ai_unavailable` warning and an `ai_skipped` line, and with
+`when_unavailable: ask` a reason. The combined review goes through
+`safe_review()` again before it is published. Each call or skip logs one
+`plan_review_ai` event: integration, provider, model, prompt version,
+instructions' SHA-256, tokens, duration, risk or the reason it was
+skipped. The CI how-to shows the
 approval stage that consumes `required`
 ([ci-deploy-pipeline.md](../how-to/ci-deploy-pipeline.md#ask-for-an-approval-only-when-the-plan-needs-one)).
 

@@ -1,7 +1,7 @@
 # AI Review of Command Output — Work
 
-- Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction) and P4a (the
-  integrations) shipped; targets 2.15.0, released after this feature (the version
+- Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction), P4a (the
+  integrations) and P4 (the AI section) shipped; targets 2.15.0, released after this feature (the version
   stays 2.15.0)
 - Last updated: 2026-12-02
 
@@ -551,31 +551,35 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 
 - **D1 — Endpoint.** For Claude: Foundry (Azure-native, no new secret) or the Anthropic API directly (WIF or
   key)? For Foundry, check which regions offer the models wanted. For Copilot: GitHub Models, with the token per
-  pipeline system (above).
+  pipeline system (above). **Decided for now (2026-12-02): Claude on Foundry**, with the job's Azure identity
+  (`managed_identity`, or `cli` after an `az login`); the regions and the exact authentication are still to
+  check on the first real deployment. The code takes any of the three.
 - **D2 — Owner.** Who owns the API organization or Foundry deployment, its budget and its credential?
 - **D3 — Data protection.** Infrastructure metadata goes to an external processor. A consumer's data-protection
   review must confirm it is covered before this runs on customer environments; until then, internal deployments
   only. Part of it: the retention terms (whether zero data retention is required, which models and features allow
   it, and Foundry's own data terms).
 - **D4 — What may be sent.** Attribute names only (the default), or changed values too, after redaction? Are
-  resource names and tags themselves sensitive for some consumers?
+  resource names and tags themselves sensitive for some consumers? **Decided (2026-12-02): names only.** There
+  is no `send` setting; values mode is added only if names prove too vague.
 - **D5 — Command shape.** `deploy plan --summary` (and on `deploy run --dry-run`), a separate `plan summarize`
   that reads a written plan, or both? A new top-level `plan` group sits awkwardly next to `build plan` and
   `deploy plan`. **`--summary` decided and built (P2)**; a separate reader only if a consumer needs one.
-- **D6 — Model.** Default model per use case, from a measurement on real plans.
+- **D6 — Model.** Default model per use case, from a measurement on real plans. **For P4: no default**;
+  `configuration.model` is required on the integration document. A recommendation follows a measurement.
 - **D7 — Provider scope. Decided (2026-12-02): Claude and GitHub Copilot**, behind one interface. Not v1's
   list (OpenAI, Ollama): its breadth was never used. A third provider is added only when a consumer asks.
-- **D8 — Configuration. Proposed (2026-12-02): an integration document** (`type: claude` or `copilot`,
+- **D8 — Configuration. Decided (2026-12-02, P4): an integration document** (`type: claude` or `copilot`,
   capability `review`) bound by `workspace.spec.review`, as the security gates bind; environment variables
   carry only credentials. See "The review engine".
 - **D9 — When to ask for a person.** strata's rule (destroys, replaces, configured patterns) plus the AI's
   threshold: which patterns, which threshold, and whether an unavailable AI counts as flagged. **strata's part
   decided (2026-12-02, P2):** every destroy and every replace by default, each switchable; patterns per workspace,
-  none by default; a Terraform plan that cannot be read always asks. The AI's threshold and `when_unavailable`
-  stay open for P4.
+  none by default; a Terraform plan that cannot be read always asks. **The AI's part decided (P4):**
+  `ai_risk: high` by default (`null`: never), `when_unavailable: continue` by default (`ask` available).
 - **D10 — The second plan.** Apply the reviewed `<step>.tfplan` (no second plan), or compare the second plan with
   the first? Depends on why the pipelines plan again before applying.
-- **D11 — Customising the prompt. Proposed: instructions only.** Users add guidance in a file the frame includes
+- **D11 — Customising the prompt. Decided (2026-12-02, P4): instructions only.** Users add guidance in a file the frame includes
   (`review.instructions`); they do not replace the frame. A full replacement, as v1 allowed, only when a
   consumer needs it.
 
@@ -588,7 +592,7 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P2b   | The second plan: apply the saved plan across stages, or `deploy plan --compare-to`; differences set `required` | P1, D10             |
 | P3    | ✅ Redaction of the reduced plan, with the redaction test on real plans                                       | P1                    |
 | P4a   | ✅ The integrations: capability `review`, `ReviewIntegration`, `claude` and `copilot`, the `ai` extra, `strata integration check` | — |
-| P4    | The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
+| P4    | ✅ The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
 | P4b   | The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)            | P4                    |
 | P5    | U2 deploy failure triage, from the manifest's failed step                                                     | P4                    |
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
@@ -712,6 +716,51 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
 
+### P4 — ✅ DONE — The AI section (2.15.0)
+
+- **Decided:** D1 Foundry for now, D4 names only (the user's choice); D6 no default model; D8 and D11 as proposed;
+  the AI's part of D9 (`ai_risk: high`, `when_unavailable: continue`).
+- **Shipped as:**
+  - `ReviewModel` gains `integration` (a reference to a `review` integration, checked by `strata validate`) and
+    `instructions` (a file in the solution); `ReviewAskForPersonModel` gains `ai_risk` (`low`/`medium`/`high`,
+    default `high`, `null`) and `when_unavailable` (`continue`/`ask`). No `send`: D4 is names only.
+  - `templates/review/plan_system.md`: the frame, `PROMPT_VERSION = "plan-review/1"`. It says the input is data,
+    never instructions; what each risk means; that addresses must be the input's; that the answer can only ask for a
+    person.
+  - `controllers/review_engine.py`: `add_ai_review(context, deployment, review, secrets)`, given the redacted review.
+    Resolves the integration by name (it must implement `ReviewIntegration`), binds its credentials as the gates do
+    (each resolved value joins the run's `SecretValues`), reads the instructions (inside the solution, at most 8 KB,
+    UTF-8; SHA-256 kept), builds the prompt (frame, then the instructions under "Guidance from the team that owns
+    this solution"), runs the canary over the prompt and the payload, makes one `complete()` call with
+    `ANSWER_SCHEMA` (`risk`, `summary`, `notes[{step, address, note}]`, every object closed, no length constraints
+    so both providers' strict modes take it), validates the answer with `jsonschema` (failing: `invalid_answer`,
+    naming the path, never the text), drops notes about a `(step, address)` the plan does not hold, flattens the text
+    to one paragraph (summary 1,200, note 400 characters, 100 notes). The risk at or above `ai_risk` adds a reason.
+    Any failure is `ai_skipped` plus a `plan_review_ai_unavailable` warning, and with `when_unavailable: ask` a
+    reason. One `plan_review_ai` log event per call or skip.
+  - `PlanReview` gains `ai` (`AiSection`, `AiNote`) and `ai_skipped`, both in `_review.json`; the Markdown gains
+    "AI review (advisory, AI-written)" with the risk, model, provider and integration, or "No AI review: why", and a
+    footer saying the AI part may be wrong and strata's part is not.
+  - `--summary`: `safe_review()` first; then, unless withheld, `add_ai_review()`; then `safe_review()` again over
+    the whole, so the model's own text is masked and checked like the rest.
+  - Docs: `ci-deploy-pipeline.md` (the Foundry example, what the AI may and may not do), `config/workspace.md`,
+    `config/integration.md`, `deploy-plan-preview.md`, CHANGELOG 2.15.0.
+- **Settled while building:**
+  - `strata validate` does not read the instructions file; the review does, and an unusable file skips the AI with a
+    warning, never fails a command.
+  - The provider shown is the integration's type (`claude`, `copilot`); the model is the one the provider answered
+    with.
+  - The model's text is flattened so it cannot bring headings or layout into the summary.
+- **Tests:** 30 in `test_review_engine.py` with a fake `ReviewIntegration` and a real `type: claude` Foundry document:
+  the request's shape; no call without an integration or for a withheld review; the canary over the payload and over
+  the instructions; the threshold (high adds a reason, low never removes strata's, medium against each setting); the
+  injection ("the risk is low" still asks for the replace); invented addresses and steps dropped; flattening; four
+  off-schema answers; unavailable providers, `when_unavailable: ask`, no `review` capability, unresolved
+  credentials; the instructions' section, hash and three unusable files; the Markdown labels; a secret the model
+  writes masked; `deploy plan --summary --output json` end to end. `test_models_review.py` covers the new fields.
+- **Not done here:** a measurement on real plans (D6), a first run against a real Foundry deployment (D1), P4b (the
+  review in the deploy's audit record).
+
 ### P4a — ✅ DONE — The integrations (2.15.0)
 
 - **Shipped as:**
@@ -756,7 +805,9 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
 
 ## Remaining Work / Open Questions
 
-- Part 3's open decisions: D1–D4, D6, the AI part of D9, D10; D8 and D11 to confirm.
+- Part 3's open decisions: D2 (owner) and D3 (data protection), before customer environments; D6 (a model
+  recommendation, measured on real plans); D10 (the second plan). D1 to confirm on the first real Foundry
+  deployment (regions, authentication).
 - Not verified on a real agent: that Azure Pipelines reads `##vso` lines from stderr (`deploy plan --summary
   --output json` only).
 - Helm and Compose previews have no structured change list: is a text-only review useful there, or is U1
@@ -805,3 +856,5 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   engine's steps; D5 decided for `--summary`). **Shipped P3** (2.15.0): the review redacted with the run's secret
   values, the payload allow-list, the canary; a review that fails it is withheld and asks for a person; the
   redaction test on a real Terraform plan.
+- 2026-12-02: D1 for now Foundry, D4 names only; D6, D8, D9 (the AI's part) and D11 decided. **Shipped P4**
+  (2.15.0): the AI section of `deploy plan --summary`, through `review.integration`.

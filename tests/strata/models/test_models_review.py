@@ -14,6 +14,15 @@ def test_the_defaults_ask_on_every_destroy_and_replace():
     assert ReviewModel().ask_for_person is None
 
 
+def test_the_ai_settings_and_their_defaults():
+    review = ReviewModel.model_validate({"integration": "claude", "instructions": "reviews/plan.md"})
+    ask = ReviewAskForPersonModel()
+
+    assert (review.integration, review.instructions) == ("claude", "reviews/plan.md")
+    assert (ask.ai_risk, ask.when_unavailable) == ("high", "continue")
+    assert ReviewAskForPersonModel.model_validate({"ai_risk": None}).ai_risk is None
+
+
 def test_patterns_are_kept():
     review = ReviewModel.model_validate({"ask_for_person": {"patterns": ["azurerm_postgresql_*"], "destroy": False}})
 
@@ -26,7 +35,10 @@ def test_patterns_are_kept():
     [
         {"ask_for_person": {"patterns": [""]}},
         {"ask_for_person": {"unknown": True}},
-        {"integration": "claude"},
+        {"ask_for_person": {"ai_risk": "extreme"}},
+        {"ask_for_person": {"when_unavailable": "maybe"}},
+        {"instructions": ""},
+        {"send": "values"},
     ],
 )
 def test_invalid_settings_are_rejected(data):

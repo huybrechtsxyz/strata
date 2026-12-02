@@ -31,8 +31,9 @@ real integration (Infisical, Azure Key Vault, Azure App Configuration).
   `api_key`, or on Foundry with Entra ID (`managed_identity`, `cli`); without an `authentication` block the
   SDK reads its own environment variables. `copilot` takes `organization` (to bill an organization),
   `http_timeout` and `max_retries`, and authenticates with `token`, else `GITHUB_TOKEN` or `GH_TOKEN`.
-  `strata integration check` proves the credentials and the model without writing anything. Nothing calls
-  a review integration yet: the plan review that uses it is in progress
+  `strata integration check` proves the credentials and the model without writing anything. A workspace's
+  `review.integration` names one to add an AI section to `deploy plan --summary` (see
+  [workspace.md](workspace.md))
   `scanner` is declared by `type: trivy`, `type: grype` (the `cve_policy` scanner) and
   `type: checkov` (the `checkov_policy` scanner). Declaring one fixes which tool the policy uses
   (Trivy before Grype when both are declared) and lets you require it and pin its version; without

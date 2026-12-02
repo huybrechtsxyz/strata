@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""The plan review's settings (docs/work/ai-output-review.md, P2).
+"""The plan review's settings (docs/work/ai-output-review.md, P2 and P4).
 
 `WorkspaceSpecModel.review`. Not a `*_policy`: it never passes or fails a command; it says when a person should look
 at a plan before it is applied, and the pipeline turns that into an approval.
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
-from strata.models.common_models import PlatformBaseModel
+from strata.models.common_models import PlatformBaseModel, PlatformKind, PlatformName
+from strata.models.reference_fields import References
+
+#: The AI's risk levels, lowest first.
+RISKS: tuple[str, ...] = ("low", "medium", "high")
 
 
 class ReviewAskForPersonModel(PlatformBaseModel):
@@ -17,7 +21,7 @@ class ReviewAskForPersonModel(PlatformBaseModel):
     applied. A plan document strata cannot read always sets it.
 
     Design notes:
-    strata's own, deterministic part of D9. The AI's threshold joins it in P4.
+    D9 of docs/work/ai-output-review.md: strata's deterministic rule (P2) and the AI's threshold (P4).
     """
 
     destroy: bool = Field(default=True, description="A resource the plan destroys sets `required`")
@@ -29,16 +33,40 @@ class ReviewAskForPersonModel(PlatformBaseModel):
         description="Shell-style patterns (`azurerm_postgresql_*`, `module.network.*`). Any change to a resource "
         "whose type or address matches one sets `required`, an update included.",
     )
+    ai_risk: Literal["low", "medium", "high"] | None = Field(
+        default="high",
+        description="With `integration`: the AI's risk at or above this sets `required`. `null`: the AI never sets "
+        "it. The AI can only add a reason, never remove one of strata's.",
+    )
+    when_unavailable: Literal["continue", "ask"] = Field(
+        default="continue",
+        description="With `integration`: when the AI gives no review (no credential, an outage, a refusal, an "
+        "invalid answer). `continue` leaves `required` to strata's rule; `ask` sets it.",
+    )
 
 
 class ReviewModel(PlatformBaseModel):
     """The summary `deploy plan --summary` writes: what each Terraform plan creates, updates, replaces and destroys,
-    with Terraform's reason for each replace and destroy, and whether a person should approve the plan.
+    with Terraform's reason for each replace and destroy, and whether a person should approve the plan. With
+    `integration`, a model adds an advisory section: a risk, a summary and a note per replace and destroy.
 
     Design notes:
-    docs/work/ai-output-review.md. Omitted, `--summary` uses the defaults below.
+    docs/work/ai-output-review.md. Omitted, `--summary` uses the defaults below, without AI.
     """
 
     ask_for_person: ReviewAskForPersonModel | None = Field(
         default=None, description="When the summary asks for a person. Omitted: every destroy and every replace."
+    )
+    integration: Annotated[PlatformName, References(PlatformKind.INTEGRATION)] | None = Field(
+        default=None,
+        description="An integration document with the `review` capability (`type: claude` or `copilot`) that writes "
+        "the AI section. Omitted: no AI. Only names are sent, never a value, after strata masks every secret value "
+        "the run knows.",
+    )
+    instructions: str | None = Field(
+        default=None,
+        min_length=1,
+        description="A text file in the solution, relative to its root, with your team's guidance for the AI (what "
+        "is risky here, the words you use, the language to write in). Plain text, at most 8 KB; strata adds it to "
+        "its own prompt, never in place of it, and records its SHA-256 with the review.",
     )

@@ -42,6 +42,7 @@ from strata.controllers.deploy_controller import deploy_run, deploy_verify
 from strata.controllers.deploy_stage_log import StageLog
 from strata.controllers.integration_readiness import IntegrationReadiness
 from strata.controllers.plan_review import PlannedStep, review_plans, write_review
+from strata.controllers.review_engine import add_ai_review
 from strata.controllers.review_redaction import safe_review
 from strata.controllers.solution_context import SolutionContext
 from strata.models.audit_manifest_model import ManifestProviderModel
@@ -614,6 +615,12 @@ def _publish_plan_review(
     Writing or publishing it can only add a warning: the plans themselves succeeded.
     """
     safe = safe_review(review_plans(context, deployment, planned, pin=pin), secrets)
+    if safe.withheld_because is None:
+        # The AI reads the redacted review only; its answer is redacted and checked again with everything else.
+        with_ai, ai_diagnostics = add_ai_review(context, deployment, safe.review, secrets, pin=pin)
+        diagnostics.extend(ai_diagnostics)
+        if with_ai is not safe.review:
+            safe = safe_review(with_ai, secrets)
     review, markdown = safe.review, safe.markdown
     if safe.withheld_because is not None:
         diagnostics.warning(

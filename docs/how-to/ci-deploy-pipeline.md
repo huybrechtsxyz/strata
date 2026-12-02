@@ -332,6 +332,50 @@ Most plans only create and update, and a person approving every one of them soon
 It never changes the exit code: the pipeline decides. Helm and Compose steps have no plan document; the summary lists
 them as not reviewed, and they never set `required` by themselves. `deploy run --dry-run --summary` does the same.
 
+**An AI section, optional.** With a `review` integration, a model adds an advisory section to the summary: a risk
+(`low`, `medium`, `high`), a short summary of the plan, and a note per replace or destroy, labelled as AI-written. For
+Claude on Microsoft Foundry, signed in with the job's Azure identity (no new secret; install `xyz-strata[ai]`):
+
+```yaml
+kind: integration
+meta: { name: claude }
+spec:
+  type: claude
+  capabilities: [review]
+  authentication:
+    method: managed_identity        # or: cli, after an az login (AzureCLI@2 task)
+    managed_identity: {}
+  configuration:
+    platform: foundry
+    resource: <your Foundry resource>
+    model: <the deployed Claude model>
+---
+# in the workspace
+spec:
+  review:
+    integration: claude
+    instructions: reviews/plan-review.md   # optional: your team's guidance, plain text, at most 8 KB
+    ask_for_person:
+      ai_risk: high                 # the AI's risk that also sets `required`; null: never
+      when_unavailable: continue    # or: ask
+```
+
+What it may and may not do:
+
+- It reads names only: addresses, types, actions, Terraform's reason codes and the names of changed attributes. Never
+  a value, and every secret value the run resolved is masked first and searched for before the call.
+- It can add a reason to ask for a person (its risk at or above `ai_risk`), never remove one of strata's: a destroy or
+  replace asks for a person whatever the model says.
+- A note about an address the plan does not hold is dropped.
+- When it gives no review (no credential, an outage, a refusal, an invalid answer), the summary says why, the run
+  warns (`plan_review_ai_unavailable`) and carries on; `when_unavailable: ask` sets `required` then.
+- One call per `deploy plan --summary`, so only the plan the approver reads is reviewed: a second plan later in the
+  run, without `--summary`, calls no model.
+
+Run `strata integration check claude` first to prove the credential and the model. Self-hosted agents need outbound
+access to the Foundry endpoint. Have your data-protection review confirm that plan metadata (names, not values) may
+go to the provider before you turn it on for customer environments.
+
 **GitHub Actions**: choose the apply job's environment from `required`, so only a risky plan waits for the
 environment's required reviewers:
 
