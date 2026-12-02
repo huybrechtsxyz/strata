@@ -377,5 +377,5 @@ deploys at 300 deployments. The slow test asserts the parse count (300, each dep
   reader existed; all phases were ready the same day and ship in 2.15.0. What matters is unchanged: deployments read
   `unknown` until deployed once with 2.15, so the release should precede the consumer's first pushes to its sink.
 - **The name** stayed `deploy status` (D4) after finding that v1 used it for a live view.
-- **Not done here:** closing the promotion work doc's "version column is prospective" item, which waited on another
-  change to the same paragraph.
+- **The promotion work doc's "version column is prospective" item** was closed on 2026-12-02, after this design was
+  promoted: the column keeps showing the pin, and `--deployed` shows what runs next to it.
