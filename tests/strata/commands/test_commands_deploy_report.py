@@ -405,6 +405,7 @@ def test_a_successful_deploy_pushes_the_handover_document_with_the_audit_record(
         tmp_path / "build",
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc) - timedelta(seconds=5),
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
     )
 
@@ -440,6 +441,7 @@ def test_a_failed_render_is_a_warning_and_the_audit_record_is_still_pushed(tmp_p
         tmp_path / "build",
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc) - timedelta(seconds=5),
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
     )
 
@@ -461,6 +463,7 @@ def test_a_successful_deploy_records_its_audit_summary_for_the_report(tmp_path, 
         tmp_path / "build",
         execution_id="22222222-2222-2222-2222-222222222222",
         started_at=datetime.now(timezone.utc) - timedelta(seconds=5),
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
     )
 
@@ -506,6 +509,7 @@ def test_a_deploy_without_a_commit_sha_still_renders_the_document(tmp_path, monk
         tmp_path / "build",
         execution_id="33333333-3333-3333-3333-333333333333",
         started_at=datetime.now(timezone.utc) - timedelta(seconds=5),
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
     )
 
@@ -542,6 +546,7 @@ def test_the_handover_document_describes_the_pinned_deploy(tmp_path, monkeypatch
         tmp_path / "build",
         execution_id="44444444-4444-4444-4444-444444444444",
         started_at=datetime.now(timezone.utc) - timedelta(seconds=5),
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
         pin="v1",
     )

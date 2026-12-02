@@ -35,7 +35,7 @@ misconfigured audit sink never takes down a deploy that already succeeded.
 
 import hashlib
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
@@ -131,6 +131,7 @@ def finalize_and_distribute_deploy_audit(
     *,
     execution_id: str,
     started_at: datetime,
+    duration_seconds: float,
     run_diagnostics: Diagnostics,
     dry_run: bool = False,
     action: Literal["deploy", "destroy"] = "deploy",
@@ -167,6 +168,9 @@ def finalize_and_distribute_deploy_audit(
             was called.
         started_at: The run's start time, fixed once at the top of the run —
             never `datetime.now()` called from inside this function.
+        duration_seconds: How long `deploy_run()` took, on a monotonic clock read next to `started_at` and again
+            as it returned, so a wall-clock jump cannot skew it and this function's own work is not counted.
+            `completed_at` is `started_at` plus this, so the record's three timing fields always agree.
         run_diagnostics: What `deploy_run()` itself returned.
         dry_run: Same flag passed to `deploy_run()`.
         action: `"destroy"` for a `deploy destroy` run; see the module docstring for what changes.
@@ -224,8 +228,7 @@ def finalize_and_distribute_deploy_audit(
         return diagnostics  # can't build a manifest without its one required artifact reference
 
     configuration = _single_configuration(context)
-    completed_at = datetime.now(timezone.utc)
-    duration_seconds = (completed_at - started_at).total_seconds()
+    completed_at = started_at + timedelta(seconds=duration_seconds)
     status = _status(run_diagnostics, stages)
     actor = resolve_actor()
     environment = _single_environment(deployment)

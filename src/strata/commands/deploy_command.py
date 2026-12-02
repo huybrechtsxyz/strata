@@ -18,6 +18,7 @@ split).
 
 import copy
 import json
+import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -475,6 +476,7 @@ def deploy_run_command(
 
         execution_id = str(uuid.uuid4())
         started_at = datetime.now(timezone.utc)
+        started = time.monotonic()
 
         # Live subprocess-line streaming — reroutes to stderr whenever stdout
         # must stay a single parseable JSON document, matching --verbose's own
@@ -511,6 +513,7 @@ def deploy_run_command(
             stage_log=stage_log,
             verify=not no_verify,
         )
+        duration_seconds = round(time.monotonic() - started, 3)
 
         # Audit trail — finalize + write locally + distribute (docs/design/
         # audit-trail.md). Never affects which deploy stages ran or
@@ -524,6 +527,7 @@ def deploy_run_command(
             target,
             execution_id=execution_id,
             started_at=started_at,
+            duration_seconds=duration_seconds,
             run_diagnostics=diagnostics,
             dry_run=dry_run or smoke_test,
             pin=pin,
@@ -812,6 +816,7 @@ def deploy_apply_command(
 
         execution_id = str(uuid.uuid4())
         started_at = datetime.now(timezone.utc)
+        started = time.monotonic()
 
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
@@ -833,6 +838,7 @@ def deploy_apply_command(
             stage_log=stage_log,
             verify=not no_verify,
         )
+        duration_seconds = round(time.monotonic() - started, 3)
 
         # Audit trail — same as `deploy run` (docs/design/audit-trail.md):
         # `apply` makes a real infrastructure change, exactly
@@ -846,6 +852,7 @@ def deploy_apply_command(
             target,
             execution_id=execution_id,
             started_at=started_at,
+            duration_seconds=duration_seconds,
             run_diagnostics=diagnostics,
             dry_run=False,
             pin=pin,
@@ -983,6 +990,7 @@ def deploy_destroy_command(
 
         execution_id = str(uuid.uuid4())
         started_at = datetime.now(timezone.utc)
+        started = time.monotonic()
 
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
@@ -1006,6 +1014,7 @@ def deploy_destroy_command(
             on_tool=on_tool,
             stage_log=stage_log,
         )
+        duration_seconds = round(time.monotonic() - started, 3)
 
         # A preview or a smoke test changes nothing, so only a real destroy gets an audit record.
         if force:
@@ -1015,6 +1024,7 @@ def deploy_destroy_command(
                 target,
                 execution_id=execution_id,
                 started_at=started_at,
+                duration_seconds=duration_seconds,
                 run_diagnostics=diagnostics,
                 dry_run=False,
                 action="destroy",

@@ -276,6 +276,7 @@ def test_a_deploy_run_the_policy_denies_writes_a_failed_manifest_with_the_policy
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc),
+        duration_seconds=5.0,
         run_diagnostics=diagnostics,
     )
 
