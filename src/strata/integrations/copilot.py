@@ -20,9 +20,8 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
 
-from strata.integrations.capabilities import ConnectionCheckIntegration, CredentialedIntegration, ReviewIntegration
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
-from strata.integrations.review_settings import ReviewSettings
+from strata.integrations.model_review import COMMON_CONFIGURATION_KEYS, ModelReviewIntegration, parse_answer_object
 from strata.integrations.review_types import ReviewAnswer, ReviewRequest
 from strata.models.integration_model import Capability, IntegrationModel
 from strata.utils.transport import NO_RESPONSE, HttpResult, http_request
@@ -30,7 +29,6 @@ from strata.utils.transport import NO_RESPONSE, HttpResult, http_request
 _ROOT = "https://models.github.ai"
 _INFERENCE_PATH = "inference/chat/completions"
 _CATALOG_URL = f"{_ROOT}/catalog/models"
-_CONFIGURATION_KEYS = frozenset({"model", "organization", "http_timeout", "max_retries"})
 _TOKEN_ENV_VARS = ("GITHUB_TOKEN", "GH_TOKEN")
 #: The name the answer's schema is given in `response_format`; the API requires one.
 _SCHEMA_NAME = "strata_review"
@@ -39,13 +37,14 @@ _BODY_PREVIEW = 200
 _ORGANIZATION_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
 
 
-class CopilotIntegration(ReviewIntegration, CredentialedIntegration, ConnectionCheckIntegration):
+class CopilotIntegration(ModelReviewIntegration):
     """GitHub Copilot's models, through GitHub Models, behind strata's provider-neutral `review` capability."""
 
     TYPE: ClassVar[str] = "copilot"
     CAPABILITIES: ClassVar[frozenset[str]] = frozenset({Capability.REVIEW})
     TRANSPORTS: ClassVar[frozenset[str]] = frozenset({"http"})
     COMMAND: ClassVar[str | None] = None
+    CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {"organization"}
 
     def __init__(
         self,
@@ -64,38 +63,16 @@ class CopilotIntegration(ReviewIntegration, CredentialedIntegration, ConnectionC
         """
         super().__init__(config)
         self._sleep = sleep
-        self._credentials: dict[str, str] = {}
-        configuration: Mapping[str, Any] = (config.spec.configuration or {}) if config is not None else {}
-        settings = ReviewSettings(self.name, configuration, _CONFIGURATION_KEYS)
-        # Required on a document. Without one (the registry's environment-only form) a review says so when it runs.
-        self._model = settings.required_text("model") if config is not None else None
+        settings = self._settings
         self._organization = settings.optional_text("organization")
         if self._organization is not None and not set(self._organization) <= _ORGANIZATION_CHARACTERS:
             settings.invalid("configuration.organization must be a GitHub organization name")
-        self._http_timeout = settings.integer("http_timeout", default=120, minimum=1, maximum=3600)
-        self._max_retries = settings.integer("max_retries", default=2, minimum=0, maximum=10)
         auth = config.spec.authentication if config is not None else None
         if auth is not None:
             if auth.method != "token":
                 settings.invalid(f"authentication method '{auth.method}' is not supported (use token)")
             if auth.token is not None and auth.token.username is not None:
                 settings.invalid("authentication.token.username is not used by GitHub Models")
-
-    @property
-    def model(self) -> str | None:
-        """The model every review asks, as GitHub Models names it; None without an Integration document."""
-        return self._model
-
-    def _required_model(self) -> str:
-        if self._model is None:
-            raise ReviewUnavailableError(
-                "not_configured", f"{self.name}: no Integration document names the model (configuration.model)"
-            )
-        return self._model
-
-    def bind_credentials(self, values: Mapping[str, str]) -> None:
-        """Keep the resolved key-reference values; read when a request is made."""
-        self._credentials = dict(values)
 
     # ------------------------------------------------------------------
     # Transport
@@ -169,7 +146,7 @@ class CopilotIntegration(ReviewIntegration, CredentialedIntegration, ConnectionC
             raise ReviewUnavailableError("truncated", f"{self.name}: the answer was cut off; raise the output limit")
         message = choice.get("message") if choice is not None else None
         content = message.get("content") if isinstance(message, Mapping) else None
-        data = _parse_object(content if isinstance(content, str) else None)
+        data = parse_answer_object(content if isinstance(content, str) else None)
         if data is None:
             raise ReviewUnavailableError("invalid_answer", f"{self.name}: the answer is not a JSON object")
         usage = payload.get("usage") if isinstance(payload, Mapping) else None
@@ -256,13 +233,3 @@ def _first_choice(payload: Any) -> Mapping[str, Any] | None:
 def _count(usage: Any, key: str) -> int:
     value = usage.get(key) if isinstance(usage, Mapping) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
-def _parse_object(text: str | None) -> dict[str, Any] | None:
-    if not text:
-        return None
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None

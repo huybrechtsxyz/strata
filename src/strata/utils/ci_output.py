@@ -17,6 +17,20 @@ from strata.utils.ci_run import resolve_pipeline_run
 PipelineSystem = Literal["azure_devops", "github_actions"]
 
 
+#: Inserted to break a pipeline command written by someone else (a model, a resource name) into plain text.
+_BREAK = "​"
+
+
+def neutralise(text: str) -> str:
+    """`text` with every Azure Pipelines logging command (`##vso[`, `##[`) and GitHub Actions workflow command (`::`
+    at a line's start) broken, so printing it can never set a variable, mask a value or end a group.
+
+    Only text strata did not write needs it: a model's answer, a resource address, a tool's error line.
+    """
+    text = text.replace("##vso[", f"##vso{_BREAK}[").replace("##[", f"##{_BREAK}[")
+    return "\n".join(f"{_BREAK}{line}" if line.lstrip().startswith("::") else line for line in text.split("\n"))
+
+
 def _azure_value(value: str) -> str:
     """One line: an Azure Pipelines variable set by a logging command cannot hold a line break."""
     return "; ".join(line.strip() for line in value.splitlines() if line.strip())

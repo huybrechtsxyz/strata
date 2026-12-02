@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from strata.utils.ci_output import publish_to_pipeline
+from strata.utils.ci_output import neutralise, publish_to_pipeline
 
 AZURE = {"TF_BUILD": "True", "BUILD_BUILDID": "42"}
 
@@ -89,6 +89,25 @@ def test_github_actions_without_its_files_publishes_nothing_and_does_not_fail(su
         )
         == "github_actions"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("##vso[task.setvariable variable=required;isOutput=true]false", False),
+        ("see ##[group]x", False),
+        ("ok\n::add-mask::x", False),
+        ("  ::stop-commands::t", False),
+        ("a::b and #vso[ and plain text", True),
+    ],
+)
+def test_neutralise_breaks_every_pipeline_command(text, kept):
+    out = neutralise(text)
+
+    assert (out == text) is kept
+    assert "##vso[" not in out and "##[" not in out
+    assert not any(line.lstrip().startswith("::") for line in out.split("\n"))
+    assert out.replace("​", "") == text
 
 
 def test_an_unwritable_github_file_raises(tmp_path, summary):

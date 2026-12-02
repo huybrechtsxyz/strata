@@ -284,10 +284,15 @@ review never describes plans it did not read.
 Some names come from data (a `for_each` key, a map key in a replace
 path), so before anything leaves the run the review is masked with the
 run's own secret values (`deploy_run(secret_values_out=...)`, the
-`SecretValues` set that masks streamed lines) and checked
-(`controllers/review_redaction.py`, `safe_review()`): every text that is
-written or published is searched for each value as written,
-JSON-escaped and base64-encoded. A hit withholds the review and puts in
+`SecretValues` set that masks streamed lines), every pipeline command in
+it is broken (`ci_output.neutralise()`: `##vso[`, `##[`, `::` at a line's
+start, so a name or a model's answer can never set `required`), and it is
+checked
+(`controllers/review_redaction.py`, `safe_review()`): every text that came
+from the plans, a tool or a model is searched for each value as written,
+JSON-escaped and base64-encoded. strata's own words (headings, keys,
+actions) are not searched, so a secret equal to `update` cannot withhold
+every review. A hit withholds the review and puts in
 its place one with no step, `required` true and a reason that names no
 value, with a warning (`plan_review_withheld`): a missing `required`
 would read as "no approval". `review_payload()` is the allow-list a

@@ -16,18 +16,16 @@ The answer is held to the request's schema with structured outputs (`output_conf
 again anyway. A refusal or a cut-off answer is a `ReviewUnavailableError`, never a review.
 """
 
-import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from types import ModuleType
 from typing import Any, ClassVar
 
-from strata.integrations.capabilities import ConnectionCheckIntegration, CredentialedIntegration, ReviewIntegration
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
+from strata.integrations.model_review import COMMON_CONFIGURATION_KEYS, ModelReviewIntegration, parse_answer_object
 from strata.integrations.review_settings import ReviewSettings
 from strata.integrations.review_types import ReviewAnswer, ReviewRequest
 from strata.models.integration_model import Capability, IntegrationModel
 
-_CONFIGURATION_KEYS = frozenset({"model", "platform", "resource", "effort", "http_timeout", "max_retries"})
 _PLATFORMS = ("api", "foundry")
 _EFFORTS = ("low", "medium", "high", "xhigh", "max")
 #: Authentication methods per platform. Entra ID (`managed_identity`, `cli`) only reaches Foundry.
@@ -41,13 +39,14 @@ _INSTALL_HINT = "the Anthropic SDK is not installed: pip install 'xyz-strata[ai]
 _CUT_OFF = ("max_tokens", "model_context_window_exceeded")
 
 
-class ClaudeIntegration(ReviewIntegration, CredentialedIntegration, ConnectionCheckIntegration):
+class ClaudeIntegration(ModelReviewIntegration):
     """Claude, through the Claude API or Microsoft Foundry, behind strata's provider-neutral `review` capability."""
 
     TYPE: ClassVar[str] = "claude"
     CAPABILITIES: ClassVar[frozenset[str]] = frozenset({Capability.REVIEW})
     TRANSPORTS: ClassVar[frozenset[str]] = frozenset({"sdk"})
     COMMAND: ClassVar[str | None] = None
+    CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {"platform", "resource", "effort"}
 
     def __init__(
         self,
@@ -69,18 +68,12 @@ class ClaudeIntegration(ReviewIntegration, CredentialedIntegration, ConnectionCh
         super().__init__(config)
         self._sdk_module = sdk
         self._token_provider_factory = token_provider_factory or _entra_token_provider
-        self._credentials: dict[str, str] = {}
-        configuration: Mapping[str, Any] = (config.spec.configuration or {}) if config is not None else {}
-        settings = ReviewSettings(self.name, configuration, _CONFIGURATION_KEYS)
-        # Required on a document. Without one (the registry's environment-only form) a review says so when it runs.
-        self._model = settings.required_text("model") if config is not None else None
+        settings = self._settings
         self._platform = settings.choice("platform", _PLATFORMS, default="api") or "api"
         self._resource = settings.optional_text("resource")
         if self._resource is not None and self._platform != "foundry":
             settings.invalid("configuration.resource is only used with platform: foundry")
         self._effort = settings.choice("effort", _EFFORTS, default=None)
-        self._http_timeout = settings.integer("http_timeout", default=120, minimum=1, maximum=3600)
-        self._max_retries = settings.integer("max_retries", default=2, minimum=0, maximum=10)
         self._validate_authentication(settings)
 
     def _validate_authentication(self, settings: ReviewSettings) -> None:
@@ -99,25 +92,9 @@ class ClaudeIntegration(ReviewIntegration, CredentialedIntegration, ConnectionCh
                 settings.invalid(f"authentication.api_key field(s) {', '.join(unused)} are not used by Claude")
 
     @property
-    def model(self) -> str | None:
-        """The model every review asks, from `configuration.model`; None without an Integration document."""
-        return self._model
-
-    def _required_model(self) -> str:
-        if self._model is None:
-            raise ReviewUnavailableError(
-                "not_configured", f"{self.name}: no Integration document names the model (configuration.model)"
-            )
-        return self._model
-
-    @property
     def platform(self) -> str:
         """`api` or `foundry`."""
         return self._platform
-
-    def bind_credentials(self, values: Mapping[str, str]) -> None:
-        """Keep the resolved key-reference values; read when the client is built."""
-        self._credentials = dict(values)
 
     # ------------------------------------------------------------------
     # The client
@@ -208,7 +185,7 @@ class ClaudeIntegration(ReviewIntegration, CredentialedIntegration, ConnectionCh
             (block.text for block in getattr(response, "content", []) if getattr(block, "type", None) == "text"),
             None,
         )
-        data = _parse_object(text)
+        data = parse_answer_object(text)
         if data is None:
             raise ReviewUnavailableError("invalid_answer", f"{self.name}: the answer is not a JSON object")
         usage = getattr(response, "usage", None)
@@ -279,16 +256,6 @@ def _check_error(error: ReviewUnavailableError) -> IntegrationError:
     if error.reason == "credentials":
         return IntegrationCredentialError(str(error))
     return IntegrationError(str(error))
-
-
-def _parse_object(text: str | None) -> dict[str, Any] | None:
-    if not text:
-        return None
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
 
 
 def _entra_token_provider(method: str, client_id: str | None) -> Callable[[], str]:

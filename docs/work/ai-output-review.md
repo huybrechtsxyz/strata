@@ -858,3 +858,14 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   redaction test on a real Terraform plan.
 - 2026-12-02: D1 for now Foundry, D4 names only; D6, D8, D9 (the AI's part) and D11 decided. **Shipped P4**
   (2.15.0): the AI section of `deploy plan --summary`, through `review.integration`.
+- 2026-12-02: **Code review of the branch (P1–P4), fixed:** a `##vso[` / `::` command in a name or the AI's answer
+  could have set `required` on the console: every published text is now neutralised (`ci_output.neutralise()`); a
+  user-assigned managed identity's `client_id` was never resolved (`managed_identity` now has a key reference); an
+  error the provider did not classify crashed `--summary` (the engine now reports it as `error`); a failed write of
+  `<step>.plan.json` aborted the deploy (now a warning); the canary searched strata's own words, so a secret equal
+  to `update` withheld every review (it now searches only data, tool and model text); `SecretValues.redact()`
+  sorted on every streamed line; `deploy_verify` kept its own masking; the workspace was resolved twice per
+  summary. Decided: `<step>.plan.json` stays written for every saved plan, `--summary` or not (P1 as built). The
+  helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
+  bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
+  `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.

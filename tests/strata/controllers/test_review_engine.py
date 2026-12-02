@@ -283,6 +283,25 @@ def test_an_unavailable_provider_is_a_warning_and_strata_s_rule_stands(solution,
     assert "No AI plan review (unreachable)" in warning.message
 
 
+def test_an_error_strata_did_not_foresee_is_unavailable_not_a_crash(solution, fake):
+    fake.result = TypeError("unexpected keyword argument 'output_config'")
+
+    reviewed, diagnostics = _run(solution)
+
+    assert reviewed.ai is None
+    assert reviewed.ai_skipped == "an unexpected TypeError; the log has the details (error)"
+    assert [item.code for item in diagnostics.items] == ["plan_review_ai_unavailable"]
+
+
+def test_settings_passed_by_the_caller_are_used_as_they_are(solution, fake):
+    from strata.models.review_model import ReviewModel
+
+    reviewed, _ = add_ai_review(_context(solution), "app", REVIEW, SecretValues(), settings=ReviewModel())
+
+    assert reviewed is REVIEW
+    assert fake.requests == []
+
+
 def test_when_unavailable_ask_sets_required(tmp_path, fake):
     root = _solution(tmp_path, "  review:\n    integration: claude\n    ask_for_person:\n      when_unavailable: ask\n")
     quiet = PlanReview("app", (StepReview("apply_infra", "terraform", "reviewed", (CREATE,)),), required=False)

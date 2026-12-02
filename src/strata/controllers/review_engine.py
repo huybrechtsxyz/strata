@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
+from types import EllipsisType
 from typing import Any, cast
 
 from jsonschema import Draft202012Validator
@@ -200,17 +201,22 @@ def add_ai_review(
     review: PlanReview,
     secrets: SecretValues,
     *,
+    settings: ReviewModel | None | EllipsisType = ...,
     pin: VersionPins = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[PlanReview, Diagnostics]:
     """`review` with the AI section, when the workspace's `review.integration` is set; pass the redacted review.
 
-    Never raises for the AI: a review it cannot add is one warning (`plan_review_ai_unavailable`) and `ai_skipped`.
-    Every call or skip writes one `plan_review_ai` log event.
+    `settings` is the workspace's `spec.review` when the caller already read it; left out, it is read here.
+
+    Never raises for the AI: a review it cannot add is one warning (`plan_review_ai_unavailable`) and `ai_skipped`,
+    whatever went wrong, an error strata did not foresee included: the plans succeeded, and the summary must still be
+    published. Every call or skip writes one `plan_review_ai` log event.
     """
     diagnostics = Diagnostics()
-    _, workspace = resolve_deployment_workspace(context, deployment, version_pin=pin)
-    settings: ReviewModel | None = workspace.spec.review
+    if isinstance(settings, EllipsisType):
+        _, workspace = resolve_deployment_workspace(context, deployment, version_pin=pin)
+        settings = workspace.spec.review
     if settings is None or settings.integration is None or review.withheld:
         return review, diagnostics
     ask = settings.ask_for_person or ReviewAskForPersonModel()
@@ -226,8 +232,9 @@ def add_ai_review(
         if not bound.ok:
             raise ReviewSkippedError("credentials", "; ".join(item.message for item in bound.errors))
         instructions, digest = read_instructions(context.root, settings.instructions)
+        # The team's text only: strata's frame is its own words, and a secret equal to one must not stop every review.
+        check_text(instructions or "", secrets, what="prompt")
         system = system_prompt(instructions)
-        check_text(system, secrets, what="prompt")
         content = check_payload(review_payload(review), secrets)
         answer = integration.complete(ReviewRequest(system=system, content=content, schema=ANSWER_SCHEMA))
         section = read_answer(answer, review, integration=name, provider=provider, digest=digest)
@@ -235,6 +242,10 @@ def add_ai_review(
         return _unavailable(review, ask, diagnostics, name, provider, exc.reason, str(exc), clock() - started)
     except RedactionError as exc:
         return _unavailable(review, ask, diagnostics, name, provider, "redaction", str(exc), clock() - started)
+    except Exception as exc:  # the AI is advisory: nothing it does may fail a plan that succeeded
+        log.exception("plan_review_ai_error", integration=name, provider=provider)
+        message = f"an unexpected {type(exc).__name__}; the log has the details"
+        return _unavailable(review, ask, diagnostics, name, provider, "error", message, clock() - started)
     log.info(
         "plan_review_ai",
         integration=name,

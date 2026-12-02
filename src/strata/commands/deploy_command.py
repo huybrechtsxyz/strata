@@ -41,7 +41,7 @@ from strata.controllers.audit_run import finalize_and_distribute_deploy_audit
 from strata.controllers.deploy_controller import deploy_run, deploy_verify
 from strata.controllers.deploy_stage_log import StageLog
 from strata.controllers.integration_readiness import IntegrationReadiness
-from strata.controllers.plan_review import PlannedStep, review_plans, write_review
+from strata.controllers.plan_review import PlannedStep, review_plans, review_settings, write_review
 from strata.controllers.review_engine import add_ai_review
 from strata.controllers.review_redaction import safe_review
 from strata.controllers.solution_context import SolutionContext
@@ -614,10 +614,11 @@ def _publish_plan_review(
     anything leaves the run (`safe_review()`); one that still holds a secret is withheld and asks for a person.
     Writing or publishing it can only add a warning: the plans themselves succeeded.
     """
-    safe = safe_review(review_plans(context, deployment, planned, pin=pin), secrets)
+    settings = review_settings(context, deployment, pin=pin)
+    safe = safe_review(review_plans(context, deployment, planned, settings=settings), secrets)
     if safe.withheld_because is None:
         # The AI reads the redacted review only; its answer is redacted and checked again with everything else.
-        with_ai, ai_diagnostics = add_ai_review(context, deployment, safe.review, secrets, pin=pin)
+        with_ai, ai_diagnostics = add_ai_review(context, deployment, safe.review, secrets, settings=settings, pin=pin)
         diagnostics.extend(ai_diagnostics)
         if with_ai is not safe.review:
             safe = safe_review(with_ai, secrets)

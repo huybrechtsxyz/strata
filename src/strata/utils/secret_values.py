@@ -37,11 +37,14 @@ class SecretValues:
 
     def __init__(self, values: Iterable[str] = ()) -> None:
         self._values: set[str] = set()
+        #: Longest first, rebuilt on `add()`: `redact()` runs on every streamed line of a deploy.
+        self._ordered: list[str] = []
         self.update(values)
 
     def add(self, value: str) -> None:
-        if len(value) >= MIN_SECRET_LENGTH:
+        if len(value) >= MIN_SECRET_LENGTH and value not in self._values:
             self._values.add(value)
+            self._ordered = sorted(self._values, key=len, reverse=True)
 
     def update(self, values: Iterable[str]) -> None:
         for value in values:
@@ -55,7 +58,7 @@ class SecretValues:
 
     def redact(self, text: str) -> str:
         """`text` with every value replaced by `***`, the longest first so one value inside another is masked whole."""
-        for value in sorted(self._values, key=len, reverse=True):
+        for value in self._ordered:
             text = text.replace(value, MASK)
         return text
 

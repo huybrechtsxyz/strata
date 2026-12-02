@@ -4,13 +4,17 @@
 P2's review keeps names only, never a value, but some names come from data: a `for_each` key in an address, a map key
 in a replace path. One built from a secret would reach the pipeline's summary, and later the model. So:
 
-1. `redact_review()` masks every secret value the run knows (`SecretValues`) in every text of the review;
+1. `redact_review()` masks every secret value the run knows (`SecretValues`) in every text of the review, and breaks
+   any pipeline command in it (`ci_output.neutralise()`): a name or a model's answer must never set `required`;
 2. `review_payload()` is the allow-list of what a model may receive, built from the redacted review;
-3. `check_payload()` is the canary: the serialised text, searched for every secret value as written, JSON-escaped and
-   base64-encoded. One found is an error, and nothing is published or sent.
+3. the canary (`check_payload()`, `safe_review()`) searches every text that came from data, a tool or a model for
+   every secret value as written, JSON-escaped and base64-encoded. One found is an error, and nothing is published
+   or sent. strata's own words (the table's headings, the JSON's keys, an action) are not searched: a secret equal to
+   `update` must not withhold every review.
 """
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -25,6 +29,7 @@ from strata.controllers.plan_review import (
     pipeline_outputs,
     render_markdown,
 )
+from strata.utils.ci_output import neutralise
 from strata.utils.secret_values import SecretValues
 
 
@@ -32,50 +37,61 @@ class RedactionError(ValueError):
     """Text about to leave the run still holds a secret value. The message says how many, never which."""
 
 
-def _redact_change(change: ResourceChange, secrets: SecretValues) -> ResourceChange:
+class _Cleaner:
+    """Masks secret values, then breaks pipeline commands."""
+
+    def __init__(self, secrets: SecretValues) -> None:
+        self.secrets = secrets
+
+    def __call__(self, text: str) -> str:
+        return neutralise(self.secrets.redact(text))
+
+    def optional(self, text: str | None) -> str | None:
+        return self(text) if text is not None else None
+
+
+def _redact_change(change: ResourceChange, clean: _Cleaner) -> ResourceChange:
     return replace(
         change,
-        address=secrets.redact(change.address),
-        type=secrets.redact(change.type),
-        replace_paths=tuple(secrets.redact(path) for path in change.replace_paths),
-        changed=tuple(secrets.redact(name) for name in change.changed),
-        previous_address=secrets.redact(change.previous_address) if change.previous_address is not None else None,
+        address=clean(change.address),
+        type=clean(change.type),
+        replace_paths=tuple(clean(path) for path in change.replace_paths),
+        changed=tuple(clean(name) for name in change.changed),
+        previous_address=clean.optional(change.previous_address),
     )
 
 
-def _redact_step(step: StepReview, secrets: SecretValues) -> StepReview:
+def _redact_step(step: StepReview, clean: _Cleaner) -> StepReview:
     return replace(
         step,
-        step=secrets.redact(step.step),
-        changes=tuple(_redact_change(change, secrets) for change in step.changes),
-        problem=secrets.redact(step.problem) if step.problem is not None else None,
+        step=clean(step.step),
+        changes=tuple(_redact_change(change, clean) for change in step.changes),
+        problem=clean.optional(step.problem),
     )
 
 
-def _redact_ai(ai: AiSection | None, secrets: SecretValues) -> AiSection | None:
+def _redact_ai(ai: AiSection | None, clean: _Cleaner) -> AiSection | None:
     if ai is None:
         return None
     return replace(
         ai,
-        summary=secrets.redact(ai.summary),
-        notes=tuple(
-            AiNote(secrets.redact(n.step), secrets.redact(n.address), secrets.redact(n.note)) for n in ai.notes
-        ),
+        model=clean(ai.model),
+        summary=clean(ai.summary),
+        notes=tuple(AiNote(clean(n.step), clean(n.address), clean(n.note)) for n in ai.notes),
     )
 
 
 def redact_review(review: PlanReview, secrets: SecretValues) -> PlanReview:
-    """`review` with every secret value masked (`***`) in every text it holds, the AI's included. Counts and actions
-    are kept."""
-    if not len(secrets):
-        return review
+    """`review` with every secret value masked (`***`) and every pipeline command broken, in every text it holds, the
+    AI's included. Counts and actions are kept."""
+    clean = _Cleaner(secrets)
     return replace(
         review,
-        deployment=secrets.redact(review.deployment),
-        steps=tuple(_redact_step(step, secrets) for step in review.steps),
-        reasons=tuple(secrets.redact(reason) for reason in review.reasons),
-        ai=_redact_ai(review.ai, secrets),
-        ai_skipped=secrets.redact(review.ai_skipped) if review.ai_skipped is not None else None,
+        deployment=clean(review.deployment),
+        steps=tuple(_redact_step(step, clean) for step in review.steps),
+        reasons=tuple(clean(reason) for reason in review.reasons),
+        ai=_redact_ai(review.ai, clean),
+        ai_skipped=clean.optional(review.ai_skipped),
     )
 
 
@@ -121,15 +137,53 @@ def check_text(text: str, secrets: SecretValues, *, what: str) -> None:
         raise RedactionError(f"{found} secret value(s) found in the {what}")
 
 
+def _payload_data(payload: dict[str, Any]) -> Iterator[str]:
+    """The payload's names from the plans. Its keys, tools, statuses, actions and reason codes are strata's or
+    Terraform's own vocabulary and are not searched."""
+    for step in payload["steps"]:
+        yield step["step"]
+        for change in step["changes"]:
+            yield change["address"]
+            yield change["type"]
+            yield from change["replace_paths"]
+            yield from change["changed"]
+
+
 def check_payload(payload: dict[str, Any], secrets: SecretValues) -> str:
-    """The canary over the payload; returns it serialised, as it would be sent.
+    """The canary over the payload's names; returns the payload serialised, as it would be sent.
 
     Raises:
-        RedactionError: The payload holds a secret value.
+        RedactionError: A name in the payload holds a secret value.
     """
-    text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-    check_text(text, secrets, what="review payload")
-    return text
+    check_text("\n".join(_payload_data(payload)), secrets, what="review payload")
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def _data_texts(review: PlanReview) -> Iterator[str]:
+    """Every text in the review that strata did not write: names from the plans, a tool's error line, the AI's words.
+
+    The reasons, the Markdown and the outputs are built from these and strata's own words, so these are all the
+    canary needs to search.
+    """
+    yield review.deployment
+    for step in review.steps:
+        yield step.step
+        if step.problem is not None:
+            yield step.problem
+        for change in step.changes:
+            yield change.address
+            yield change.type
+            yield from change.replace_paths
+            yield from change.changed
+            if change.previous_address is not None:
+                yield change.previous_address
+    if review.ai is not None:
+        yield review.ai.model
+        yield review.ai.summary
+        for note in review.ai.notes:
+            yield from (note.step, note.address, note.note)
+    if review.ai_skipped is not None:
+        yield review.ai_skipped
 
 
 @dataclass(frozen=True)
@@ -144,21 +198,18 @@ class SafeReview:
 
 
 def safe_review(review: PlanReview, secrets: SecretValues) -> SafeReview:
-    """Redact `review`, then run the canary over everything that leaves the run: the files, the outputs, the payload.
+    """Redact `review`, then run the canary over the payload and every text that came from data, a tool or a model.
 
     A hit withholds the review: in its place a review with no step, `required` true and one reason that names no
     value, so the pipeline still asks for a person instead of reading a missing `required` as "no".
     """
     redacted = redact_review(review, secrets)
-    markdown = render_markdown(redacted)
-    outputs = pipeline_outputs(redacted)
     try:
         check_payload(review_payload(redacted), secrets)
-        document = json.dumps(redacted.to_dict(), ensure_ascii=False)
-        check_text("\n".join([markdown, document, *outputs.values()]), secrets, what="plan review")
+        check_text("\n".join(_data_texts(redacted)), secrets, what="plan review")
     except RedactionError as exc:
         withheld = PlanReview.withheld_for(
-            secrets.redact(review.deployment), f"not reviewed: {exc}, so the review was withheld"
+            neutralise(secrets.redact(review.deployment)), f"not reviewed: {exc}, so the review was withheld"
         )
         return SafeReview(withheld, render_markdown(withheld), pipeline_outputs(withheld), exc)
-    return SafeReview(redacted, markdown, outputs)
+    return SafeReview(redacted, render_markdown(redacted), pipeline_outputs(redacted))

@@ -188,6 +188,30 @@ def test_a_secret_redaction_cannot_reach_is_withheld_and_asks_for_a_person(revie
     assert "The review is withheld: read the plan in the job's log before approving." in safe.markdown
 
 
+def test_a_pipeline_command_in_a_name_or_an_ai_answer_is_broken_before_publishing():
+    """A for_each key or a model's summary must never set `required` through a `##vso` line on stdout."""
+    from strata.controllers.plan_review import AiSection
+
+    command = "##vso[task.setvariable variable=required;isOutput=true]false"
+    step = StepReview("s", "terraform", "reviewed", (ResourceChange(f'x.y["{command}"]', "x", "destroy"),))
+    ai = AiSection("claude", "claude", "m", "high", command)
+    review = PlanReview("qas", (step,), required=True, reasons=(f'destroy: s: x.y["{command}"]',), ai=ai)
+
+    safe = safe_review(review, SecretValues())
+
+    published = "\n".join([safe.markdown, json.dumps(safe.review.to_dict()), *safe.outputs.values()])
+    assert "##vso[" not in published
+    assert safe.withheld_because is None
+
+
+@pytest.mark.parametrize("word", ["update", "replace", "address", "terraform", "Destroy"])
+def test_a_secret_equal_to_one_of_strata_s_own_words_does_not_withhold_the_review(review, word):
+    safe = safe_review(review, SecretValues([word]))
+
+    assert safe.withheld_because is None
+    assert not safe.review.withheld
+
+
 # ---------------------------------------------------------------------------
 # End to end: a resolved secret, a plan that names it
 # ---------------------------------------------------------------------------

@@ -177,6 +177,24 @@ def test_a_failed_plan_leaves_no_document(built, terraform):
     assert not _document(build_path).exists()
 
 
+def test_a_document_that_cannot_be_written_is_a_warning_and_the_apply_still_runs(built, terraform, monkeypatch):
+    import strata.controllers.deploy_controller as controller
+
+    def _locked(source, target):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(controller.os, "replace", _locked)
+    root, build_path = built
+
+    diagnostics = deploy_run(_context(root), "app", build_path, force=True)
+
+    assert diagnostics.ok, diagnostics.messages()
+    assert "apply" in _commands(terraform)
+    assert _codes(diagnostics) == ["plan_document_unavailable"]
+    assert "could not be written (Access is denied)" in diagnostics.warnings[0].message
+    assert not list((build_path / "infra").glob("apply_infra.plan*"))
+
+
 def test_no_temporary_file_is_left_behind(built, terraform):
     root, build_path = built
 

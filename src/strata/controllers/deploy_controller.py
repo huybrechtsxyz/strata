@@ -19,6 +19,7 @@ so) — called via `getattr(..., None)` so the loop stays tool-agnostic
 Compose/Helm to implement methods they have no use for.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -266,8 +267,15 @@ def _write_plan_document(
         return PlannedStep(step_name, integration.TYPE, problem=problem)
     target = path / f"{step_name}{PLAN_DOCUMENT_SUFFIX}"
     temporary = target.with_name(f"{target.name}.tmp")
-    temporary.write_text(document, encoding="utf-8")
-    os.replace(temporary, target)
+    try:
+        temporary.write_text(document, encoding="utf-8")
+        os.replace(temporary, target)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        problem = f"no plan document — it could not be written ({exc.strerror or type(exc).__name__})"
+        diagnostics.warning(f"Step '{step_name}': {problem}", location=step_name, code="plan_document_unavailable")
+        return PlannedStep(step_name, integration.TYPE, problem=problem)
     on_step(f"wrote plan document for step '{step_name}' ({target.name})")
     return PlannedStep(step_name, integration.TYPE, document=target)
 
@@ -2520,12 +2528,7 @@ def deploy_verify(
     diagnostics.extend(resolved.diagnostics)
     if not resolved.diagnostics.ok:
         return diagnostics, report
-    secret_values = {v for k, v in resolved.values.items() if k in secrets and len(v) >= _MIN_REDACT_LENGTH}
-
-    def _redact(text: str) -> str:
-        for value in secret_values:
-            text = text.replace(value, "***")
-        return text
+    _redact = SecretValues(v for k, v in resolved.values.items() if k in secrets).redact
 
     every_block = [block for _, _, block in blocks] + ([deployment_block] if deployment_block is not None else [])
     backend = resolve_output_store_integration(context.controller.index, workspace)

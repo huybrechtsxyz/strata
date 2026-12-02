@@ -18,7 +18,7 @@ from typing import Any, Literal
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.value_controller import resolve_deployment_workspace
 from strata.models.deployment_model import VersionPins
-from strata.models.review_model import ReviewAskForPersonModel
+from strata.models.review_model import ReviewAskForPersonModel, ReviewModel
 from strata.utils.version import get_version
 
 #: In the build path, beside the steps' folders; replaced by every plan, removed by every run that plans again.
@@ -383,12 +383,23 @@ def build_review(deployment: str, planned: Iterable[PlannedStep], ask: ReviewAsk
     return PlanReview(deployment=deployment, steps=steps, required=bool(reasons), reasons=reasons)
 
 
-def review_plans(
-    context: SolutionContext, deployment: str, planned: Iterable[PlannedStep], *, pin: VersionPins = None
-) -> PlanReview:
-    """`build_review()` with the deployment's workspace's `spec.review`, or its defaults."""
+def review_settings(context: SolutionContext, deployment: str, *, pin: VersionPins = None) -> ReviewModel | None:
+    """The deployment's workspace's `spec.review`, read once for the whole review."""
     _, workspace = resolve_deployment_workspace(context, deployment, version_pin=pin)
-    settings = workspace.spec.review
+    return workspace.spec.review
+
+
+def review_plans(
+    context: SolutionContext,
+    deployment: str,
+    planned: Iterable[PlannedStep],
+    *,
+    pin: VersionPins = None,
+    settings: ReviewModel | None = None,
+) -> PlanReview:
+    """`build_review()` with the workspace's `spec.review` (`settings`, or read here), or its defaults."""
+    if settings is None:
+        settings = review_settings(context, deployment, pin=pin)
     ask = settings.ask_for_person if settings is not None and settings.ask_for_person is not None else None
     return build_review(deployment, planned, ask or ReviewAskForPersonModel())
 

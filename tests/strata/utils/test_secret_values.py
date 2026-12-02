@@ -44,6 +44,15 @@ def test_found_in_sees_a_base64_value_with_or_without_padding():
     assert secrets.found_in(f"data: {encoded.rstrip('=')}") == 1
 
 
+def test_a_value_added_later_is_masked_longest_first_too():
+    secrets = SecretValues(["secret"])
+    secrets.add("secret-and-more")
+    secrets.add("secret")
+
+    assert len(secrets) == 2
+    assert secrets.redact("secret-and-more secret") == "*** ***"
+
+
 def test_an_empty_set_changes_nothing():
     assert SecretValues().redact("text") == "text"
     assert SecretValues().found_in("text") == 0

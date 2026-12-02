@@ -158,8 +158,15 @@ def test_key_references_for_oauth2():
     "data",
     [
         {"method": "cli", "cli": {"use_cli": True}},
-        {"method": "managed_identity", "managed_identity": {"client_id": "MI_CLIENT_ID"}},
+        {"method": "managed_identity", "managed_identity": {}},
     ],
 )
 def test_key_references_are_empty_for_methods_without_a_consumer(data):
     assert AuthenticationModel.model_validate(data).key_references() == ()
+
+
+def test_a_user_assigned_identity_s_client_id_is_a_key_reference():
+    """Claude on Foundry resolves it before signing in as that identity."""
+    model = AuthenticationModel.model_validate({"method": "managed_identity", "managed_identity": {"client_id": "MI"}})
+
+    assert model.key_references() == ("MI",)

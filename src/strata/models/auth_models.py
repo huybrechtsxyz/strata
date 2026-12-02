@@ -306,4 +306,6 @@ _KEY_REFERENCE_FIELDS: dict[str, tuple[str, ...]] = {
     "ssh_key": ("private_key", "passphrase", "known_hosts"),
     "api_key": ("api_key", "api_secret", "endpoint", "header_name"),
     "oauth2": ("client_id", "client_secret", "tenant_id", "token_url", "authorization_url", "scope"),
+    # A user-assigned identity's client ID, for Claude on Foundry (docs/work/ai-output-review.md).
+    "managed_identity": ("client_id",),
 }
