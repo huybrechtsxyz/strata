@@ -145,7 +145,7 @@ def resolve_deployment(
     Args:
         context: The loaded solution.
         deployment_name: `meta.name` of the deployment to resolve.
-        version_pin: `--pin` (docs/work/version-lifecycle.md Phase 5) — when
+        version_pin: `--pin` (docs/archive/version-lifecycle.md Phase 5) — when
             given, overrides the resolved deployment's `spec.version` to this
             name, or to this list of names when the flag was repeated
             (docs/design/version-composition.md V7: the list replaces the
@@ -464,7 +464,7 @@ def resolve_values(
         context: An already-`require_valid()`-ed solution.
         deployment_name: `meta.name` of the deployment to resolve values for.
         keys: The variable/secret/feature keys to look up.
-        version_pin: `--pin` (docs/work/version-lifecycle.md Phase 5) —
+        version_pin: `--pin` (docs/archive/version-lifecycle.md Phase 5) —
             forwarded to `resolve_deployment()`, so a `store: artifact`
             key's `resolve_artifact_field()` lookup sees the pinned
             version too, not just `build_run()`'s own images/charts/

@@ -11,7 +11,7 @@ customers across 4 rings each (plus however many instances per ring). This
 is a real, named adopter coming at real scale — not the "zero real usage"
 situation ADR-0019's original census found for `promotion`/`gates`. It's
 also why "release train" was the natural framing for the CI/CD discussion
-in [version-lifecycle.md](version-lifecycle.md): that's literally how that
+in [version-lifecycle.md](../archive/version-lifecycle.md): that's literally how that
 repo already operates. The evidentiary gap that remains is narrower: no
 second real *rollout* has been built against the specific shape chosen
 here yet, so treat the schema below as informed-but-unproven, not as
@@ -139,7 +139,7 @@ it matches reality" pattern this codebase already uses for
 `DeploymentLayersModel.segments` (`semantic_checks.py`'s
 `_check_deployment_layers()`).
 
-`version new`/`version update` ([version-lifecycle.md](version-lifecycle.md))
+`version new`/`version update` ([version-lifecycle.md](../archive/version-lifecycle.md))
 take `--workspace`/`--ring`/`--order`/`--wave` to populate `spec.workspace`
 and the nested `spec.promotion` fields at creation.
 
@@ -194,7 +194,7 @@ nobody has run `deploy run` against it yet.
 
 The fix floated earlier — source this column from the per-deployment audit
 manifest once wired (`ManifestArtifactsModel.images`/`.repositories`,
-[version-lifecycle.md](version-lifecycle.md)'s audit gap), falling back to
+[version-lifecycle.md](../archive/version-lifecycle.md)'s audit gap), falling back to
 the live pin only when nothing's been deployed yet — is still the right
 direction. Not designed in detail; genuinely open.
 
@@ -604,7 +604,7 @@ enforcement, matches this whole design's own "ship the smallest thing
 first" stance. Phases 4-6 are real, valuable, but not required for the
 MVP to be useful.
 
-Depends on [version-lifecycle.md](version-lifecycle.md)'s own Phase 1
+Depends on [version-lifecycle.md](../archive/version-lifecycle.md)'s own Phase 1
 (`Version.spec.workspace` + its exclusivity check) landing first —
 everything here assumes that field and check already exist, since the
 blast-radius guarantee matters regardless of whether a document carries
@@ -935,7 +935,7 @@ Moved to [selective-promotion.md](../design/selective-promotion.md), which rebui
 - [v2-schema-overview.md](../design/v2-schema-overview.md) — `deployment`
   row's "Remaining Work" note (`gates`/`promotion` remain undesigned) is
   the gap this doc closes; update that table once this ships.
-- [version-lifecycle.md](version-lifecycle.md) — `version new`/`update`/
+- [version-lifecycle.md](../archive/version-lifecycle.md) — `version new`/`update`/
   `set`, `--pin`, the file-location lookup command, CI/CD automation, and
   the audit-provenance gap this doc's "version column" problem depends on.
   All of that content used to live in this doc; split out because none of
@@ -951,10 +951,13 @@ Moved to [selective-promotion.md](../design/selective-promotion.md), which rebui
 - `strata promote apply`'s mechanics are settled and ✅ shipped 2026-10-06
   (Phase 5) — including a resolved design ambiguity (preceding-order vs.
   sibling-wave source; see Phase 5's own "Shipped as" entry).
-- **The "version" column is prospective, not actual** — depends on
-  [version-lifecycle.md](version-lifecycle.md)'s audit-manifest wiring to
-  fix properly; currently just a known, accepted limitation. Don't let
-  this get silently dropped again in a future consolidation pass.
+- **The "version" column is prospective, not actual.** The prerequisite,
+  [version-lifecycle.md](../archive/version-lifecycle.md)'s audit-manifest
+  wiring (Phase 6), shipped 2026-10-06: each deploy's `_manifest.json` records
+  the effective repositories, images and charts. What is left is `promote
+  status` reading a deployment's last manifest instead of the live pin; a
+  known, accepted limitation until then. Don't let this get silently dropped
+  again in a future consolidation pass.
 - Ring-to-ring and wave-to-wave sequencing enforcement is not designed at
   all — not even as an inert/opt-in field. Deliberately deferred; revisit
   only if a real rollout needs the gate, and only then decide what "a wave
@@ -989,7 +992,7 @@ Moved to [selective-promotion.md](../design/selective-promotion.md), which rebui
   Split everything that wasn't actually promotion-specific (`version new`/
   `update`/`set`, `--pin`, the file-lookup command, CI/CD/Dependabot
   automation, the audit-provenance gap) into
-  [version-lifecycle.md](version-lifecycle.md). Updated the Overview with
+  [version-lifecycle.md](../archive/version-lifecycle.md). Updated the Overview with
   real evidence: `config-repo` is already live and growing toward
   ~250 customers × 4 rings — the motivating need is no longer purely
   hypothetical, even though this specific schema remains unproven against
@@ -1043,9 +1046,9 @@ Moved to [selective-promotion.md](../design/selective-promotion.md), which rebui
   the MVP (schema, `build_promotion_view()` + validation, `promote
   status`), 4-6 as valuable-but-not-blocking (`resolved.yaml` section,
   `promote apply`, `promote view`). Explicit dependency on
-  [version-lifecycle.md](version-lifecycle.md)'s own Phase 1
+  [version-lifecycle.md](../archive/version-lifecycle.md)'s own Phase 1
   (`Version.spec.workspace` + exclusivity) landing first.
-- 2026-10-06: [version-lifecycle.md](version-lifecycle.md)'s Phase 1
+- 2026-10-06: [version-lifecycle.md](../archive/version-lifecycle.md)'s Phase 1
   shipped (`VersionSpecModel.workspace` + `_check_version_workspace()`) —
   this doc's own Phase 1 (`VersionPromotionModel` schema) is now
   unblocked and can start.
@@ -1174,3 +1177,5 @@ Moved to [selective-promotion.md](../design/selective-promotion.md), which rebui
   shipped in 2.14.0; the section and the phases here are now pointers.
 - 2026-12-01: selective-promotion.md promoted to docs/design/; Q7 was decided before the open items became
   GitHub issues, so there is no issue to close.
+- 2026-12-01: version-lifecycle.md archived (all phases shipped); links point to docs/archive/. The "version
+  column" item now says the audit-manifest wiring it waited on is done; only `promote status` reading it is left.

@@ -2136,7 +2136,7 @@ def test_build_run_applies_remotes_charts_and_images_pins_simultaneously(tmp_pat
 
 
 # ---------------------------------------------------------------------------
-# build_run()'s --pin (docs/work/version-lifecycle.md Phase 5) — ephemeral,
+# build_run()'s --pin (docs/archive/version-lifecycle.md Phase 5) — ephemeral,
 # per-invocation override of Deployment.spec.version, zero persisted mutation.
 # ---------------------------------------------------------------------------
 

@@ -175,7 +175,7 @@ def test_list_workspace_filter_matches_versions_the_workspaces_deployments_list(
 
 def test_list_workspace_filter_on_a_kind_with_no_workspace_field_is_empty(runner, solution):
     """`provider` has no `spec.workspace` — filtering by it returns nothing
-    rather than erroring (docs/work/version-lifecycle.md's own documented
+    rather than erroring (docs/archive/version-lifecycle.md's own documented
     limitation for this flag)."""
     result = _list(runner, "provider", "--path", solution, "--workspace", "main")
     assert result.exit_code == EXIT_SUCCESS

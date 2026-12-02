@@ -6,7 +6,7 @@
 `require_valid()`: finding where a document lives, or enumerating every
 document of one kind, is meaningful even when some unrelated document
 elsewhere in the solution has a Phase 2 problem. This is also the exact
-resolution `version set` (docs/work/version-lifecycle.md Phase 4) will
+resolution `version set` (docs/archive/version-lifecycle.md Phase 4) will
 reuse internally rather than inventing a second path-finding mechanism
 inside that command — one mechanism, not two, even inside strata.
 """

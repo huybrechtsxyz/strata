@@ -167,7 +167,7 @@ def test_version_rejects_unknown_pin_category():
 
 def test_version_rejects_hash_field():
     """spec.hash was a v2-only field with zero real consumers, removed
-    2026-10-06 (docs/work/version-lifecycle.md Phase 0) — its
+    2026-10-06 (docs/archive/version-lifecycle.md Phase 0) — its
     tamper-detection premise didn't hold up (the audit manifest's own git
     history is already the tamper-evidence)."""
     data = _version({"images": {"a": "1"}})

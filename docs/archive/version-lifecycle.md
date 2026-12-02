@@ -1,11 +1,16 @@
 # Version Lifecycle — Work
 
-- Status: draft
-- Last updated: 2026-10-06
+- Status: **Archived (2026-12-01) — all seven phases (0-6) shipped 2026-10-06; nothing pending.** The two gaps left
+  open below were closed later (the SBOM applies pins; image and artifact pins take digests). Current state:
+  [docs/config/version.md](../config/version.md) and
+  [version-composition.md](../design/version-composition.md), which in 2.7 removed `Version.spec.workspace`
+  (Phase 1) and made `--pin` a list of documents (Phase 5). Kept as the record of why `version set`, `path`,
+  `--pin` and the audit-manifest BOM are shaped as they are.
+- Last updated: 2026-12-01
 
 ## Overview
 
-Split out of [promotion.md](promotion.md) after a critical review found
+Split out of `promotion.md` (work doc) after a critical review found
 most of its content wasn't actually promotion-specific — `version new`/
 `update`/`set`, the `--pin` flag, the file-location lookup command, CI/CD
 automation (release trains and third-party dependency bumps), and the
@@ -36,7 +41,7 @@ spec:
 ```
 
 `spec.workspace` (Phase 2 validated against every real referrer) bounds the
-blast radius of editing this file — see [promotion.md](promotion.md)'s own
+blast radius of editing this file — see `promotion.md` (work doc)'s own
 section on it, unchanged here. `spec.pins`'s shape (`status`/`reason`/
 `available`/`reviewed` per pin) is ADR-0019's, unchanged.
 
@@ -336,13 +341,13 @@ class ManifestImageModel(PlatformBaseModel):
 This also settles `spec.hash` properly rather than deferring it:
 `_manifest.json` is already pushed to a git audit sink (`audit_run.py`'s
 sink dispatch) — its own commit history is the tamper-evidence, same
-reasoning as dropping promotion records in [promotion.md](promotion.md). A
+reasoning as dropping promotion records in `promotion.md` (work doc). A
 hash field on the *source* `kind: version` document would protect the one
 file in the system designed to be hand-edited; the manifest's own history
 already protects the output. **Drop `spec.hash`'s tamper-detection framing
 entirely — not deferred, not needed.**
 
-This is also the fix for [promotion.md](promotion.md)'s own open "the
+This is also the fix for `promotion.md` (work doc)'s own open "the
 version column is prospective, not actual" problem — once wired, `promote
 status` can source a deployment's shown version from its own last audit
 manifest instead of the live pin.
@@ -352,7 +357,7 @@ manifest instead of the live pin.
 Phased, one focused change at a time, full check suite
 (`mypy src/strata`, `ruff check src/ tests/`, `pytest -q`, `lint-imports`)
 clean before moving to the next phase. **Phase 1 blocks
-[promotion.md](promotion.md) entirely** — its whole design assumes
+`promotion.md` (work doc) entirely** — its whole design assumes
 `Version.spec.workspace` and the exclusivity check already exist. Phases
 2-4 (`path`, `version new`/`update`/`set`) are needed for the CI/CD
 scenarios but not for promotion's own MVP. Phases 5-6 are independently
@@ -597,7 +602,7 @@ valuable, lower urgency.
 - **Done when**: a real `deploy run` against a multi-category pinned
   deployment produces a manifest recording the *effective* value for
   every actually-deployed target, not only pinned ones; this is also the
-  prerequisite for fixing [promotion.md](promotion.md)'s "prospective, not
+  prerequisite for fixing `promotion.md` (work doc)'s "prospective, not
   actual" column and for verifying `--pin`'s effect post-build.
 - **Shipped as**: `ManifestChartModel` added to
   [audit_manifest_model.py](../../src/strata/models/audit_manifest_model.py),
@@ -652,7 +657,7 @@ valuable, lower urgency.
 - `VersionPinModel.available`'s own docstring (*"Refresh tooling may
   rewrite this field freely; it must never rewrite `reason`"*) — ADR-0019
   anticipated the third-party-dependency bot this doc designs.
-- [promotion.md](promotion.md) — the ring/order/wave tagging and
+- `promotion.md` (work doc) — the ring/order/wave tagging and
   `promote status`/`apply` commands built on top of everything here.
 
 ## Remaining Work / Open Questions
@@ -660,30 +665,21 @@ valuable, lower urgency.
 - All six phases are now built (see the Implementation Plan above for
   what shipped, when, and with which tests). Nothing in this doc's own
   scope remains designed-but-unbuilt.
-- **New, separate gap found during Phase 6's implementation, deliberately
-  left unfixed here**: `write_sbom()` resolves every module straight off
-  the `DocumentIndex` (`sbom_controller._resolve_all_modules()`), with no
-  `kind: version` pin overlay applied at all — `sbom.json` is accurate for
-  *which* images/charts exist, silently wrong for their *effective*
-  version whenever a pin is active. Phase 6 worked around this by
-  re-deriving the effective BOM independently for the audit manifest
-  (reusing `apply_version_pins()`/`apply_remote_version_pins()`, not the
-  SBOM) rather than fixing the SBOM's own resolution — a real, scoped fix
-  for a future pass: thread the same `apply_version_pins()` overlay into
-  `sbom_controller._resolve_all_modules()` itself (it already receives
-  `graph`, which carries `deployment`; needs `resolve_version()`'s result
-  threaded in alongside).
-- Digests remain deferred — pending a real digest field on
-  `VersionPinModel` and actual demand. (`spec.hash`, by contrast, is a
-  settled "don't build this," not merely deferred.)
-- Agent-assisted "should we adopt this" judgment (as opposed to mechanical
-  `available`-discovery, which turned out to be ordinary Dependabot-style
-  polling, not AI at all) is still an explicitly deferred idea, not
-  designed — depends on an AI-assist capability out of scope now.
+- **The SBOM ignored pins — fixed.** Found during Phase 6: `write_sbom()` resolved every module straight off the
+  `DocumentIndex`, so `sbom.json` listed declared image and chart versions, not the pinned ones.
+  `sbom_controller._resolve_all_modules()` now applies `apply_version_pins()` with the deployment's composed version
+  (`graph.version`, `--pin` included); covered by `test_sbom_lists_the_pinned_module_image_and_the_artifact_image`
+  and `test_sbom_applies_the_chart_pin_too` (`test_audit_run.py`).
+- **Digests — shipped.** An `images` pin is a whole image reference with a tag, a digest or both, and an `artifacts`
+  pin a tag, a digest or `tag@digest` ([version.md](../config/version.md)). (`spec.hash` stays a settled "don't
+  build this".)
+- **Agent-assisted "should we adopt this" judgment** (as opposed to mechanical `available`-discovery, which is
+  ordinary Dependabot-style polling): not planned. Dropped with this archive; raise it as a GitHub issue if a real
+  need appears.
 
 ## Changelog
 
-- 2026-10-06: Split out of [promotion.md](promotion.md) following a
+- 2026-10-06: Split out of `promotion.md` (work doc) following a
   critical review that found most of its content applied equally with or
   without ring/order/wave tagging — not actually promotion-specific.
   Reframed `version set` to drop the "for machines, not humans" framing:
@@ -717,7 +713,7 @@ valuable, lower urgency.
 - 2026-10-06: Added a full Implementation Plan — seven phases (0-6),
   starting with removing the now-settled-dead `VersionSpecModel.hash`
   field and adding `Version.spec.workspace` (both small, both block
-  [promotion.md](promotion.md) entirely), then `path`, then `version new`/
+  `promotion.md` (work doc) entirely), then `path`, then `version new`/
   `update`/`set`, then `--pin`, then the audit-gap wiring. Each phase has
   a concrete "done when" check, not just a description of what it adds.
 - 2026-10-06: **Shipped Phase 1** — `VersionSpecModel.workspace` field plus
@@ -725,7 +721,7 @@ valuable, lower urgency.
   (declared value authoritative, first referencing deployment establishes
   it when unset, mismatch is an error). 6 new tests across the model and
   semantic-check suites; full check suite clean. This unblocks
-  [promotion.md](promotion.md), whose entire ring/order/wave design
+  `promotion.md` (work doc), whose entire ring/order/wave design
   assumed this field and check already existed. Phase 0 (removing the
   dead `spec.hash` field) was deliberately left out of this pass — kept
   as its own, separately-scoped cleanup rather than bundled in.
@@ -855,3 +851,7 @@ valuable, lower urgency.
   target with no pin yet is informational) and the exit code stays 0; `--check` makes every candidate an error and
   exits 3 for a CI gate. Before, any candidate exited 3, and the footer read "FAILED ... no problems found".
 - 2026-11-01: `strata version update` reports an artifact with no `image_tag` and no pin as `needs_value` (finding `pin_needed`, a warning, an error under `--check`), still without a seed. This reverses the 2026-10-06 rule for artifacts only: such an artifact has no tag at all in the ring until it is pinned, and `image_tag_policy` rejects it ([image-tag-policy.md](../design/image-tag-policy.md)). A module service with no `image`, a chart with no version and the other categories are still not offered.
+- 2026-12-01: **Archived.** Checked the two open gaps against the code: the SBOM applies the deployment's pins
+  (`sbom_controller._resolve_all_modules()`, with tests in `test_audit_run.py`), and digests shipped for `images` and
+  `artifacts` pins. The AI-assisted adoption idea is dropped, not deferred. Moved from `docs/work/` to
+  `docs/archive/`; the code and test comments that cite it point here.

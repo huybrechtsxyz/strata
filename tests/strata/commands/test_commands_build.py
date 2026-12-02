@@ -242,7 +242,7 @@ def test_dry_run_still_exits_two_for_an_unknown_deployment(runner, solution):
 
 
 # ---------------------------------------------------------------------------
-# --pin (docs/work/version-lifecycle.md Phase 5)
+# --pin (docs/archive/version-lifecycle.md Phase 5)
 # ---------------------------------------------------------------------------
 
 

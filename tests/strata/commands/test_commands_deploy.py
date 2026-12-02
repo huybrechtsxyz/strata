@@ -360,7 +360,7 @@ def test_force_flag_is_accepted_and_currently_inert(runner, solution, _stub_terr
 
 
 # ---------------------------------------------------------------------------
-# --pin (docs/work/version-lifecycle.md Phase 5)
+# --pin (docs/archive/version-lifecycle.md Phase 5)
 # ---------------------------------------------------------------------------
 
 
