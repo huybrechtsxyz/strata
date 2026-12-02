@@ -34,10 +34,11 @@ misconfigured audit sink never takes down a deploy that already succeeded.
 """
 
 import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import yaml
 
@@ -58,6 +59,7 @@ from strata.controllers.deployment_report_view import deployment_report
 from strata.controllers.deployment_resolution import deployment_workspace
 from strata.controllers.effective_images import effective_images
 from strata.controllers.integration_resolution import resolve_output_store_integration
+from strata.controllers.plan_review import REVIEW_JSON, REVIEW_MARKDOWN, file_sha256
 from strata.controllers.policy_results import read_policy_results
 from strata.controllers.sbom_controller import SBOM_FORMAT
 from strata.controllers.security_gate_controller import built_commit_sha
@@ -87,6 +89,8 @@ from strata.models.audit_manifest_model import (
     ManifestProviderModel,
     ManifestRepositoryModel,
     ManifestRestrictedModel,
+    ManifestReviewAiModel,
+    ManifestReviewModel,
     ManifestSbomReferenceModel,
     ManifestStageModel,
     ManifestValidationModel,
@@ -261,6 +265,9 @@ def finalize_and_distribute_deploy_audit(
 
     policy_results = None if action == "destroy" else read_policy_results(build_path)
     sbom_reference, sbom_bytes = _sbom_reference(build_path, diagnostics)
+    review_reference, review_files = (
+        _review_reference(build_path, stages, diagnostics) if action == "deploy" else (None, {})
+    )
     pins, versions, pinned_by = _built_pins(build_path, resolved_bytes, diagnostics)
     restricted = (
         ManifestRestrictedModel(stages=list(selected_stages) or None, scopes=list(selected_scopes) or None)
@@ -302,6 +309,7 @@ def finalize_and_distribute_deploy_audit(
         pinned_by=pinned_by,
         restricted=restricted,
         sbom=sbom_reference,
+        review=review_reference,
         change_reference=change_reference,
         stages=list(stages) or None,
         checks=list(checks) or None,
@@ -358,6 +366,11 @@ def finalize_and_distribute_deploy_audit(
     if _keepable_resolved(resolved_bytes, diagnostics):
         resolved_path = local_dir / RESOLVED_FILENAME
         resolved_path.write_bytes(resolved_bytes)
+    # The review as the approver saw it: the bytes `manifest.review.sha256` hashed (docs/work/ai-output-review.md, P4b).
+    review_paths: dict[str, Path] = {}
+    for name, data in review_files.items():
+        review_paths[name] = local_dir / name
+        review_paths[name].write_bytes(data)
     if action == "deploy" and status == "success":
         _record_last_deploy(context, deployment, manifest, diagnostics)
     handover_path = (
@@ -406,6 +419,7 @@ def finalize_and_distribute_deploy_audit(
             handover_path=handover_path,
             sbom_path=sbom_path,
             resolved_path=resolved_path,
+            review_paths=review_paths,
         )
 
     return diagnostics
@@ -498,10 +512,11 @@ def _dispatch_sink(
     handover_path: Path | None = None,
     sbom_path: Path | None = None,
     resolved_path: Path | None = None,
+    review_paths: Mapping[str, Path] | None = None,
 ) -> None:
     """Admission + dispatch for one sink — appends findings to `diagnostics` in place. A git sink also pushes
     the handover document, when `spec.documentation` wrote one, and the files the manifest references by hash
-    (`resolved.yaml`, the SBOM), when the run kept a copy."""
+    (`resolved.yaml`, the SBOM, the plan review), when the run kept a copy."""
     if not sink.enabled:
         return
     sink_events = [t for t in admitted_types if sink.events is None or t in sink.events]
@@ -533,6 +548,7 @@ def _dispatch_sink(
         files[SBOM_FILENAME] = sbom_path
     if resolved_path is not None:
         files[RESOLVED_FILENAME] = resolved_path
+    files.update(review_paths or {})
 
     auth = _resolve_git_sink_auth(context, sink.git)
     result = push_audit_files(
@@ -951,6 +967,84 @@ def _keepable_resolved(resolved_bytes: bytes, diagnostics: Diagnostics) -> bool:
         code="audit_resolved_not_kept",
     )
     return False
+
+
+def _review_reference(
+    build_path: Path, stages: Sequence[ManifestStageModel], diagnostics: Diagnostics
+) -> tuple[ManifestReviewModel | None, dict[str, bytes]]:
+    """The plan review in the build path, for the record of the deploy that applies the reviewed plan (P4b).
+
+    Only `deploy apply` finds one: every run that plans removes it first (`plan_review.discard_review()`). Each
+    applied step's saved plan is hashed again and compared with the one the review read; a difference keeps the
+    review, says so (`plan_matches: false`) and warns, since what was approved is still what the record must show.
+    A review that cannot be read is left out with a warning; it never fails the deploy.
+
+    Returns:
+        The manifest's `review`, and the files to keep beside it by name (`_review.md`, `_review.json`).
+    """
+    json_path, markdown_path = build_path / REVIEW_JSON, build_path / REVIEW_MARKDOWN
+    if not json_path.exists():
+        return None, {}
+    try:
+        json_bytes, markdown_bytes = json_path.read_bytes(), markdown_path.read_bytes()
+        review = json.loads(json_bytes)
+        if not isinstance(review, dict) or not isinstance(review.get("required"), bool):
+            raise ValueError("it is not a plan review")
+        ai = review.get("ai")
+        reference = ManifestReviewModel(
+            path=REVIEW_MARKDOWN,
+            sha256=f"sha256:{hashlib.sha256(markdown_bytes).hexdigest()}",
+            required=review["required"],
+            reasons=list(review.get("reasons") or []) or None,
+            withheld=bool(review.get("withheld")),
+            plan_matches=_review_plan_matches(build_path, review, stages, diagnostics),
+            ai=None
+            if not isinstance(ai, dict)
+            else ManifestReviewAiModel(
+                integration=ai["integration"],
+                provider=ai["provider"],
+                model=ai["model"],
+                risk=ai["risk"],
+                prompt_version=ai["prompt_version"],
+                instructions_sha256=ai.get("instructions_sha256"),
+            ),
+            ai_skipped=review.get("ai_skipped"),
+        )
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        diagnostics.warning(
+            f"The plan review in '{build_path}' cannot be read ({exc}), so the audit record keeps no review.",
+            code="audit_review_unreadable",
+        )
+        return None, {}
+    return reference, {REVIEW_MARKDOWN: markdown_bytes, REVIEW_JSON: json_bytes}
+
+
+def _review_plan_matches(
+    build_path: Path, review: Mapping[str, Any], stages: Sequence[ManifestStageModel], diagnostics: Diagnostics
+) -> bool | None:
+    """Whether every applied step's saved plan is the one the review read; None when there is nothing to compare."""
+    applied = {stage.name for stage in stages if stage.status != "skipped"}
+    base = build_path.resolve()
+    compared = 0
+    differing: list[str] = []
+    for step in review.get("steps") or []:
+        name, plan_file, expected = step.get("step"), step.get("plan_file"), step.get("plan_sha256")
+        if not plan_file or not expected or (applied and name not in applied):
+            continue
+        compared += 1
+        target = (base / plan_file).resolve()
+        if not target.is_relative_to(base) or file_sha256(target) != expected:
+            differing.append(str(name))
+    if not compared:
+        return None
+    if differing:
+        diagnostics.warning(
+            f"The plan review was written for another plan than the one applied for step(s) {', '.join(differing)}; "
+            "the audit record keeps it with plan_matches: false.",
+            code="audit_review_stale",
+        )
+        return False
+    return True
 
 
 def _sbom_reference(build_path: Path, diagnostics: Diagnostics) -> tuple[ManifestSbomReferenceModel | None, bytes]:

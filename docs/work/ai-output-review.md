@@ -1,7 +1,7 @@
 # AI Review of Command Output — Work
 
 - Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction), P4a (the
-  integrations) and P4 (the AI section) shipped; targets 2.15.0, released after this feature (the version
+  integrations), P4 (the AI section) and P4b (the review in the audit record) shipped; targets 2.15.0, released after this feature (the version
   stays 2.15.0)
 - Last updated: 2026-12-02
 
@@ -296,20 +296,22 @@ strata writes the facts, the model writes only a labelled narrative (with provid
 value: the facts come from the manifest, the narrative from the redacted input. Anyone who can read the audit
 repository already sees the resource names in today's manifests and SBOMs.
 
-**1. The review in the deploy's record (U1).** The plan review (`_review.json` and `_review.md`, one per run, in
-the build path since P2) travels with
-the plan to the apply stage, as `<step>.plan.json` does. `finalize_and_distribute_deploy_audit()` keeps it in the
-record next to the manifest, as it already keeps `_handover.md` and the SBOM:
+**1. The review in the deploy's record (U1). Built (P4b).** The plan review (`_review.json` and `_review.md`, one
+per run, in the build path since P2) travels with the plan to the apply stage, as `<step>.plan.json` does.
+`finalize_and_distribute_deploy_audit()` keeps it in the record of `deploy apply` next to the manifest, as it
+already keeps `_handover.md` and the SBOM:
 
 ```text
 <prefix>/qas-contoso/20261202-091240/
-  _manifest.json      + review: {provider, model, risk, required, reasons}
+  _manifest.json      + review: {path, sha256, required, reasons, withheld, plan_matches, ai, ai_skipped}
   _review.md          the review of the plan this deploy applied
+  _review.json        the same, machine-readable
   _handover.md        when spec.documentation is set
 ```
 
-The record then answers what it cannot today: what the approver saw before approving. A deploy without a review
-records no `review` field and no file.
+The record then answers what it could not before: what the approver saw before approving. A deploy without a
+review records no `review` field and no file. Each step of the review names its saved plan by hash, so the record
+also says whether the applied plan is the reviewed one (`plan_matches`).
 
 **2. A README per deployment (U5).** `<prefix>/<deployment>/README.md`, rewritten by each complete, successful
 deploy of that deployment:
@@ -593,7 +595,7 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P3    | ✅ Redaction of the reduced plan, with the redaction test on real plans                                       | P1                    |
 | P4a   | ✅ The integrations: capability `review`, `ReviewIntegration`, `claude` and `copilot`, the `ai` extra, `strata integration check` | — |
 | P4    | ✅ The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
-| P4b   | The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)            | P4                    |
+| P4b   | ✅ The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)          | P4                    |
 | P5    | U2 deploy failure triage, from the manifest's failed step                                                     | P4                    |
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
 | P7    | U5: the per-deployment README in the sink, its facts first (no AI), then the AI section                      | facts: none; AI: P4   |
@@ -715,6 +717,31 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   base64-encoded name; `deploy_run` hands out the values; `deploy plan --summary` with a resolved secret in GitHub
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
+
+### P4b — ✅ DONE — The review in the deploy's audit record (2.15.0)
+
+- **Decided (the recommendations):** both files are kept (`_review.json` is what P7 and any report reads); the
+  review is linked to the saved plan by hash; a different plan warns and never blocks (strata is no gate); no
+  warning when `required` was true and no approval was recorded (the approval is the pipeline's).
+- **Shipped as:**
+  - `PlannedStep` and `StepReview` gain `plan_file` (relative to the build path) and `plan_sha256`; `deploy_run`
+    fills them from the saved `<step>.tfplan` when it reports a planned step, and `_review.json` keeps them per step.
+    `plan_review.file_sha256()`.
+  - `ManifestReviewModel` (`path`, `sha256`, `required`, `reasons`, `withheld`, `plan_matches`, `ai`, `ai_skipped`)
+    and `ManifestReviewAiModel` (`integration`, `provider`, `model`, `risk`, `prompt_version`,
+    `instructions_sha256`) in `audit_manifest_model.py`; `DeploymentManifestModel.review`.
+  - `audit_run._review_reference()`: for `action="deploy"`, reads `_review.json` and `_review.md` from the build
+    path (only `deploy apply` finds them: a run that plans removes them first), builds the reference, copies both
+    files beside the manifest and hands them to the git sink. `_review_plan_matches()` hashes each applied step's
+    saved plan again (steps the run skipped are not compared; a path outside the build path never matches): all
+    equal `true`, any difference `false` and `audit_review_stale`, nothing to compare `null`. An unreadable review
+    is `audit_review_unreadable` and is left out.
+  - Docs: `audit-trail.md` ("The audit files", the git sink's table), `ci-deploy-pipeline.md`, CHANGELOG 2.15.0.
+- **Tests:** 12 in `test_audit_review.py`, through the CLI with a fake terraform that writes the saved plan: kept
+  on apply with its hash and `plan_matches: true`; kept on a failed apply; another saved plan recorded and warned
+  about; no review, no field and no files; `deploy run` records none; an unreadable review; the AI's verdict; a git
+  sink receives both files; which steps are compared, a difference named, nothing to compare, a path outside the
+  build path.
 
 ### P4 — ✅ DONE — The AI section (2.15.0)
 
@@ -869,3 +896,5 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
+- 2026-12-02: **Shipped P4b** (2.15.0): `deploy apply` keeps the plan review in the deploy's audit record, the
+  manifest's `review`, linked to the applied plans by hash (`plan_matches`).

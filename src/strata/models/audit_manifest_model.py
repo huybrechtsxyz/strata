@@ -237,6 +237,41 @@ class ManifestSbomReferenceModel(PlatformBaseModel):
     component_count: int | None = Field(default=None, description="Number of components in the SBOM")
 
 
+class ManifestReviewAiModel(PlatformBaseModel):
+    """The AI section of the plan review: who wrote it and what risk it gave. Its text is in the review file."""
+
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    risk: Literal["low", "medium", "high"] = Field(description="The AI's risk for the plan as a whole")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'plan-review/1'")
+    instructions_sha256: str | None = Field(
+        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
+    )
+
+
+class ManifestReviewModel(PlatformBaseModel):
+    """The plan review the applied plan was approved on (`deploy plan --summary`): its verdict, and a reference to
+    the review files kept beside the manifest. Written only by `deploy apply`, which applies the reviewed plan."""
+
+    path: str = Field(description="Relative path to the review's Markdown, `_review.md`; `_review.json` is beside it")
+    sha256: str = Field(description="SHA-256 of `_review.md` as kept")
+    required: bool = Field(description="Whether the review asked for a person's approval")
+    reasons: list[str] | None = Field(default=None, description="Why it asked, one line per cause")
+    withheld: bool = Field(
+        default=False, description="The review held a secret value and was replaced by one that only asks for a person"
+    )
+    plan_matches: bool | None = Field(
+        default=None,
+        description="Whether every applied step's saved plan is the one the review read (by SHA-256); left out when "
+        "no applied step has a saved plan to compare",
+    )
+    ai: ManifestReviewAiModel | None = Field(default=None, description="The AI section, when one was written")
+    ai_skipped: str | None = Field(
+        default=None, description="Why there is no AI section although the workspace names a `review` integration"
+    )
+
+
 class ManifestPolicyResultModel(PlatformBaseModel):
     """Result of a single policy evaluation recorded in the manifest."""
 
@@ -385,6 +420,11 @@ class DeploymentManifestModel(PlatformBaseModel):
     # Satellite references — reference-only pattern, applied consistently
     # No `outputs` (step outputs go to the workspace's output store, not a file) and no `signatures` (nothing signs).
     sbom: ManifestSbomReferenceModel | None = Field(default=None, description="Reference to the generated SBOM")
+    review: ManifestReviewModel | None = Field(
+        default=None,
+        description="The plan review the applied plan was approved on, with `_review.md` and `_review.json` kept "
+        "beside the manifest; left out when the build path holds no review",
+    )
     policy_results: list[ManifestPolicyResultModel] | None = Field(
         default=None, description="Policy evaluation results from all phases run during this deployment"
     )

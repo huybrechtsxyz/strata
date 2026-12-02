@@ -332,6 +332,11 @@ Most plans only create and update, and a person approving every one of them soon
 It never changes the exit code: the pipeline decides. Helm and Compose steps have no plan document; the summary lists
 them as not reviewed, and they never set `required` by themselves. `deploy run --dry-run --summary` does the same.
 
+The review travels to the apply job inside the `planned` artifact. `deploy apply` keeps it in the deploy's audit
+record (`_review.md`, `_review.json`, and a `review` field in `_manifest.json`), so the record shows what the approver
+saw. Each step's review names the saved plan it read by hash; if the apply job applies another plan, the record says
+so (`plan_matches: false`) and the run warns `audit_review_stale`.
+
 **An AI section, optional.** With a `review` integration, a model adds an advisory section to the summary: a risk
 (`low`, `medium`, `high`), a short summary of the plan, and a note per replace or destroy, labelled as AI-written. For
 Claude on Microsoft Foundry, signed in with the job's Azure identity (no new secret; install `xyz-strata[ai]`):

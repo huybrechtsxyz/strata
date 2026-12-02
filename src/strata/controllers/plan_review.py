@@ -7,10 +7,11 @@ allow-list over `resource_changes` and keeps names only, never a value, so the r
 pipeline summary; the plan document itself never is. P4's AI section is added to this, never in place of it.
 """
 
+import hashlib
 import json
 import os
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal
@@ -61,12 +62,16 @@ class PlannedStep:
 
     `document` is the plan document written for it. `problem` says why a tool that writes one did not; with neither,
     the tool writes no plan document at all (Helm, Compose, a script), and the step is listed as not reviewed.
+    `plan_file` (relative to the build path) and `plan_sha256` name the saved plan the review is about, so the
+    `deploy apply` that applies it can tell (P4b).
     """
 
     step: str
     tool: str
     document: Path | None = None
     problem: str | None = None
+    plan_file: str | None = None
+    plan_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +117,9 @@ class StepReview:
     status: Literal["reviewed", "no_plan_document", "unreadable"]
     changes: tuple[ResourceChange, ...] = ()
     problem: str | None = None
+    #: The saved plan this review is about, relative to the build path, and its hash (P4b).
+    plan_file: str | None = None
+    plan_sha256: str | None = None
 
     def count(self, action: Action) -> int:
         return sum(1 for change in self.changes if change.action == action)
@@ -122,6 +130,8 @@ class StepReview:
             "tool": self.tool,
             "status": self.status,
             "problem": self.problem,
+            "plan_file": self.plan_file,
+            "plan_sha256": self.plan_sha256,
             "counts": {action: self.count(action) for action in (*COUNTED, *OTHER)},
             "changes": [change.to_dict() for change in self.changes],
         }
@@ -322,15 +332,27 @@ def read_plan_document(path: Path) -> tuple[ResourceChange, ...]:
 
 def review_step(planned: PlannedStep) -> StepReview:
     """One planned step's review: its changes, or why it has none."""
+    review = StepReview(
+        planned.step, planned.tool, "no_plan_document", plan_file=planned.plan_file, plan_sha256=planned.plan_sha256
+    )
     if planned.document is None:
         if planned.problem is not None:
-            return StepReview(planned.step, planned.tool, "unreadable", problem=planned.problem)
-        return StepReview(planned.step, planned.tool, "no_plan_document")
+            return replace(review, status="unreadable", problem=planned.problem)
+        return review
     try:
         changes = read_plan_document(planned.document)
     except PlanDocumentError as exc:
-        return StepReview(planned.step, planned.tool, "unreadable", problem=str(exc))
-    return StepReview(planned.step, planned.tool, "reviewed", changes)
+        return replace(review, status="unreadable", problem=str(exc))
+    return replace(review, status="reviewed", changes=changes)
+
+
+def file_sha256(path: Path) -> str | None:
+    """`sha256:<hex>` of the file at `path`, or None when it cannot be read."""
+    try:
+        with path.open("rb") as handle:
+            return "sha256:" + hashlib.file_digest(handle, "sha256").hexdigest()
+    except OSError:
+        return None
 
 
 # -- the rule ---------------------------------------------------------------------------------------------------------

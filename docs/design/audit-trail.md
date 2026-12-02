@@ -88,7 +88,8 @@ record:
 - `restricted` (`stages`, `scopes`), set when `--stage` or `--scope` narrowed the run to some of its steps. The steps
   left out are not in `stages` at all, so without it a narrowed run would look like a complete one;
 - `stages`, one per provisioning step (see "Stages");
-- `sbom` (path, format, sha256, component count), `change_reference` and `policy_results`.
+- `sbom` (path, format, sha256, component count), `change_reference` and `policy_results`;
+- `review`, the plan review's verdict, written by `deploy apply` when the plan was reviewed (see below).
 
 Satellite files are referenced by path and hash, never embedded: the manifest stays small and vouches for each file
 without copying it into itself.
@@ -106,6 +107,17 @@ deployment ran.
   mistake would otherwise reach the audit repository. A build from before that change may still carry such values,
   so the run reads the file before copying it. When one is there, or the file does not read as YAML, no copy is kept
   and the run warns `audit_resolved_not_kept`; the manifest still references the file by hash.
+
+**`_review.md` and `_review.json`**, the plan review the applied plan was approved on, are kept beside the manifest
+by `deploy apply` when the build path holds one (`deploy plan --summary` wrote it; every run that plans again removes
+it, so `deploy run` never finds one). The manifest's `review` holds the verdict, not the review: `required`,
+`reasons`, `withheld`, the AI's integration, provider, model, risk and prompt version (or `ai_skipped`), and
+`path`/`sha256` of `_review.md`. Each step of the review names the saved plan it read by hash; the apply hashes the
+plans it applied again, and `plan_matches` says whether every applied step's plan is the one reviewed. A different
+one keeps the review with `plan_matches: false` and warns `audit_review_stale`: the record shows what was approved,
+and that it is not what ran. A review that cannot be read is left out with `audit_review_unreadable`. Both files hold
+names and counts only, never a value; the review masked every secret value the run knew before writing them
+([deploy-plan-preview.md](deploy-plan-preview.md), "The plan review").
 
 **`_metrics.json`** ([audit_metrics_model.py](../../src/strata/models/audit_metrics_model.py)) is the lean sibling,
 meant to be shipped to dashboards and SIEMs more freely:
@@ -272,6 +284,7 @@ The files are copied to `<path>/<relative path>/` in the repository, committed a
 | `resolved.yaml`  | the run kept a copy (see "The audit files"), whatever the sink's events                        |
 | `sbom.json`      | the manifest references an SBOM, whatever the sink's events                                    |
 | `_handover.md`   | a successful deploy wrote it ([deployment-documentation.md](deployment-documentation.md))      |
+| `_review.md`, `_review.json` | `deploy apply` found the plan review in the build path (see "The audit files")     |
 
 Git stores identical content once, so redeploying the same build adds almost nothing for these two files. An
 integration sink receives events, never files.

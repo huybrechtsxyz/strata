@@ -53,7 +53,7 @@ from strata.controllers.integration_resolution import (
     resolve_output_store_integration,
 )
 from strata.controllers.pinnable_targets import pinnable_targets
-from strata.controllers.plan_review import PlannedStep, discard_review
+from strata.controllers.plan_review import PlannedStep, discard_review, file_sha256
 from strata.controllers.policy_results import append_policy_result, image_tag_policy_result
 from strata.controllers.security_gate_controller import evaluate_security_gates
 from strata.controllers.solution_context import SolutionContext
@@ -2294,6 +2294,14 @@ def deploy_run(
                     diagnostics=diagnostics,
                 )
             if on_plan is not None:
+                saved_plan = path / f"{step.name}.tfplan"
+                if integration.SUPPORTS_SAVED_PLAN and saved_plan.is_file():
+                    # Which saved plan the review is about, so `deploy apply` can tell it applies that one (P4b).
+                    planned = replace(
+                        planned,
+                        plan_file=os.path.relpath(saved_plan, build_path).replace(os.sep, "/"),
+                        plan_sha256=file_sha256(saved_plan),
+                    )
                 on_plan(planned)
 
             if dry_run:

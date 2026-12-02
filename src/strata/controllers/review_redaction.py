@@ -67,6 +67,7 @@ def _redact_step(step: StepReview, clean: _Cleaner) -> StepReview:
         step=clean(step.step),
         changes=tuple(_redact_change(change, clean) for change in step.changes),
         problem=clean.optional(step.problem),
+        plan_file=clean.optional(step.plan_file),
     )
 
 
@@ -170,6 +171,8 @@ def _data_texts(review: PlanReview) -> Iterator[str]:
         yield step.step
         if step.problem is not None:
             yield step.problem
+        if step.plan_file is not None:
+            yield step.plan_file
         for change in step.changes:
             yield change.address
             yield change.type
