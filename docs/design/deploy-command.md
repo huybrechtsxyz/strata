@@ -397,7 +397,7 @@ subcommand.
 
 | Command                                            | What it does (v1's real source)                                                                                                        | v2 status                                                                                                                                                                                                                                                                                     |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy status`                                    | Per-stage live infra status: resource count, output count/keys, last apply serial, backend reachability. `--offline` reads cache only. | None. Genuinely new.                                                                                                                                                                                                                                                                          |
+| `deploy status`                                    | Per-stage live infra status: resource count, output count/keys, last apply serial, backend reachability. `--offline` reads cache only. | **The name is taken, for something else** (2.15.0): v2's `strata deploy status` compares each deployment's last deploy, as the git audit sink records it, with its pins now ([deployed-state.md](deployed-state.md)). Nothing asks the tools. v1's live view stays unbuilt; it returns with `deploy drift` (below), not under this name. |
 | `deploy history`                                   | Reads `.strata/logs/` for `deploy_run`/`deploy_destroy` events, renders a table.                                                       | None — v2 has no queryable execution-history reader (only `audit_run.py`'s forward-looking write).                                                                                                                                                                                            |
 | `deploy health`                                    | Runs `health_checks` (HTTP GET/TCP connect) against live Terraform outputs.                                                            | **Closest gap** — `DeploymentHealthCheckModel`/`DeploymentStageModel.health_checks` already exist in the schema; only the command that runs them is missing.                                                                                                                                  |
 | `deploy lock status`/acquire/release               | Deployment-level state lock via a pluggable backend.                                                                                   | None — same deliberately-deferred locking gap noted under `deploy run` above.                                                                                                                                                                                                                 |
@@ -408,9 +408,11 @@ subcommand.
 | `deploy drift`/`drift_history`/`acknowledge_drift` | `terraform plan -detailed-exitcode` without saving, severity classification, persisted history, suppression.                           | None. A whole new subsystem (`DriftController`, a history store) — zero v2 equivalent today. Largest unscoped gap in this survey.                                                                                                                                                             |
 
 Built since this survey, outside v1's set: `deploy list` (every deployment, the CI
-matrix) and `deploy steps` (one deployment's execution steps as `deploy run`
+matrix), `deploy steps` (one deployment's execution steps as `deploy run`
 selects and orders them, for a pipeline to plan its jobs; see
-[deploy-steps-command.md](deploy-steps-command.md)).
+[deploy-steps-command.md](deploy-steps-command.md)), and `deploy status`
+(deployed versus pinned, read from the git audit sink; see
+[version.md](../config/version.md), "What runs where").
 
 ### Remaining Work — other subcommands (no evidence yet, build only if asked)
 
@@ -418,9 +420,11 @@ selects and orders them, for a pipeline to plan its jobs; see
    Terraform outputs per stage (reuse `collect_step_outputs()`),
    resolve each check's target, run an HTTP GET/TCP connect, report
    pass/fail.
-2. **`deploy status`/`history`/`show`** — read-only (`deploy report`, the handover document, is built: see
+2. **`deploy history`/`show`** — read-only (`deploy report`, the handover document, is built: see
    [deployment-documentation.md](deployment-documentation.md))
-   observability surfaces over data v2 already produces; no CLI today.
+   observability surfaces over data v2 already produces; no CLI today. `audit changes` covers much of `history`.
+   `deploy status` is built, as deployed versus pinned, and keeps that meaning; v1's live view under that name
+   becomes part of `deploy drift` (5).
 3. **`deploy lock`** — same deferred locking gap as `deploy run`.
 4. **`deploy plan` (v1's viewer)** — only the narrow "re-view a stale
    saved plan without recomputing" behavior remains unaddressed.

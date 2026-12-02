@@ -1,7 +1,7 @@
 # Promotion — Work
 
 - Status: in-progress — selective promotion shipped (docs/design/selective-promotion.md); see Remaining Work
-- Last updated: 2026-12-01
+- Last updated: 2026-12-02
 
 ## Overview
 
@@ -179,7 +179,7 @@ a dedicated `Promotion` document used to provide declaratively — now it's
 computed from whichever `Version` documents actually exist, same shape
 either way.
 
-### The "version" column is prospective, not necessarily actual — reopened, not resolved
+### The "version" column is prospective, not necessarily actual — ✅ resolved in 2.15.0
 
 Flagged earlier in this doc's history, then dropped during a later
 consolidation pass — re-added deliberately so it doesn't silently vanish
@@ -192,11 +192,15 @@ reason rings/waves exist) is exactly when they diverge — if `general`'s
 pin gets bumped, this table shows the new value immediately even if
 nobody has run `deploy run` against it yet.
 
-The fix floated earlier — source this column from the per-deployment audit
-manifest once wired (`ManifestArtifactsModel.images`/`.repositories`,
-[version-lifecycle.md](../archive/version-lifecycle.md)'s audit gap), falling back to
-the live pin only when nothing's been deployed yet — is still the right
-direction. Not designed in detail; genuinely open.
+**Resolved in 2.15.0** by [deployed-state.md](../design/deployed-state.md).
+The column still shows the pin, as it should: it is what the ring is
+pinned to. What runs is shown next to it. Each deploy's `_manifest.json`
+now records the pins it ran, keyed as pins are, rather than only as images
+and repositories that do not map back to pin keys.
+`promote status --deployed` adds a `deployed` column counting the
+deployments that run each pin (`2/3 (qas-contoso: v1.3.0)`), and
+`strata deploy status` lists the deployments not running their pins, with
+`--check` as a gate before promoting to the next ring.
 
 ### `strata promote apply <workspace> <ring> [--wave W]` — mechanics settled, implementation not built
 
@@ -951,13 +955,10 @@ Moved to [selective-promotion.md](../design/selective-promotion.md), which rebui
 - `strata promote apply`'s mechanics are settled and ✅ shipped 2026-10-06
   (Phase 5) — including a resolved design ambiguity (preceding-order vs.
   sibling-wave source; see Phase 5's own "Shipped as" entry).
-- **The "version" column is prospective, not actual.** The prerequisite,
-  [version-lifecycle.md](../archive/version-lifecycle.md)'s audit-manifest
-  wiring (Phase 6), shipped 2026-10-06: each deploy's `_manifest.json` records
-  the effective repositories, images and charts. What is left is `promote
-  status` reading a deployment's last manifest instead of the live pin; a
-  known, accepted limitation until then. Don't let this get silently dropped
-  again in a future consolidation pass.
+- **The "version" column is prospective, not actual** — ✅ resolved in
+  2.15.0: `promote status --deployed` shows what runs next to what is
+  pinned, and `deploy status` lists what is behind
+  ([deployed-state.md](../design/deployed-state.md)).
 - Ring-to-ring and wave-to-wave sequencing enforcement is not designed at
   all — not even as an inert/opt-in field. Deliberately deferred; revisit
   only if a real rollout needs the gate, and only then decide what "a wave
@@ -1179,3 +1180,5 @@ Moved to [selective-promotion.md](../design/selective-promotion.md), which rebui
   GitHub issues, so there is no issue to close.
 - 2026-12-01: version-lifecycle.md archived (all phases shipped); links point to docs/archive/. The "version
   column" item now says the audit-manifest wiring it waited on is done; only `promote status` reading it is left.
+- 2026-12-02: The "version column" item closed: 2.15.0 records each deploy's pins in its audit manifest, and
+  `promote status --deployed` and `deploy status` read them (docs/design/deployed-state.md).

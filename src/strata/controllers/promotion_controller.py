@@ -320,7 +320,9 @@ class PromotionStatusRow:
     own `location` convention. `category`/`target`/`value`/`status`/`owner` are all `None` together exactly once
     per empty wave — a tagged document with no pins declared yet still gets one row, so an operator sees the ring
     exists rather than it silently vanishing from the table. `owner` is the document the pin comes from, `shared`
-    whether deployments of another workspace list it too.
+    whether deployments of another workspace list it too. `deployments` are the slot's deployments the view lists
+    for the pin (every one of the slot for a pin of its own document, used or not); `promote status --deployed`
+    counts those that use it (docs/design/deployed-state.md, D7).
     """
 
     ring: str
@@ -333,6 +335,7 @@ class PromotionStatusRow:
     behind: bool
     owner: str | None = None
     shared: bool = False
+    deployments: tuple[str, ...] = ()
 
 
 def build_status_rows(view: PromotionView) -> list[PromotionStatusRow]:
@@ -399,6 +402,7 @@ def build_status_rows(view: PromotionView) -> list[PromotionStatusRow]:
                         behind=behind,
                         owner=pin.owner,
                         shared=pin.shared,
+                        deployments=tuple(pin.deployments),
                     )
                 )
     return rows

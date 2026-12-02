@@ -46,7 +46,11 @@ from strata.controllers.audit_error_category import error_category
 from strata.controllers.audit_event_rendering import render_manifest_event, render_metrics_event
 from strata.controllers.audit_path_resolution import resolve_audit_relative_path
 from strata.controllers.audit_push import push_audit_files
-from strata.controllers.build_controller import ENVIRONMENT_STORES, apply_remote_version_pins
+from strata.controllers.build_controller import (
+    EFFECTIVE_VERSION_FILE,
+    ENVIRONMENT_STORES,
+    apply_remote_version_pins,
+)
 from strata.controllers.checkout_state import checkout_state
 from strata.controllers.deployment_document import render_document
 from strata.controllers.deployment_report_store import DeploymentReportStore
@@ -77,10 +81,12 @@ from strata.models.audit_manifest_model import (
     ManifestChartModel,
     ManifestCheckModel,
     ManifestImageModel,
+    ManifestPinModel,
     ManifestPipelineModel,
     ManifestPlatformReferenceModel,
     ManifestProviderModel,
     ManifestRepositoryModel,
+    ManifestRestrictedModel,
     ManifestSbomReferenceModel,
     ManifestStageModel,
     ManifestValidationModel,
@@ -95,10 +101,11 @@ from strata.models.audit_model import EVENT_DEFAULTS, AuditGitSinkTargetModel, A
 from strata.models.auth_models import AuthenticationModel
 from strata.models.common_models import PlatformKind, PlatformVersion
 from strata.models.configuration_model import ConfigurationModel
-from strata.models.deployment_model import DeploymentModel, VersionPins
+from strata.models.deployment_model import DeploymentModel, VersionPins, version_name_list
 from strata.models.integration_model import Capability, IntegrationModel
 from strata.models.module_model import ModuleModel
 from strata.models.namespace_model import NamespaceModel
+from strata.models.version_model import VersionModel, pin_key
 from strata.services.environment_service import merge_environment_models
 from strata.utils import layout
 from strata.utils.actor import resolve_actor
@@ -140,6 +147,8 @@ def finalize_and_distribute_deploy_audit(
     stages: Sequence[ManifestStageModel] = (),
     checks: Sequence[ManifestCheckModel] = (),
     verified: bool | None = None,
+    selected_stages: Sequence[str] = (),
+    selected_scopes: Sequence[str] = (),
 ) -> Diagnostics:
     """Finalize the manifest + metrics for a `deploy run` invocation, write
     them locally, then distribute to every configured sink.
@@ -192,6 +201,9 @@ def finalize_and_distribute_deploy_audit(
         checks: The answers of the deployment's `spec.verify` checks (`StageLog.deployment_checks()`); omitted
             when empty (docs/design/post-deploy-verification.md, D9).
         verified: `StageLog.verified()`: whether every check that ran answered pass or warn, `None` when none ran.
+        selected_stages: The run's `--stage` names. With `selected_scopes`, recorded as `restricted`: a run narrowed
+            to some steps never counts as deploying its pins (docs/design/deployed-state.md, D1).
+        selected_scopes: The run's `--scope` labels.
 
     Returns:
         Findings from finalizing/writing/distributing only — never
@@ -246,6 +258,12 @@ def finalize_and_distribute_deploy_audit(
 
     policy_results = None if action == "destroy" else read_policy_results(build_path)
     sbom_reference, sbom_bytes = _sbom_reference(build_path, diagnostics)
+    pins, versions, pinned_by = _built_pins(build_path, resolved_bytes, diagnostics)
+    restricted = (
+        ManifestRestrictedModel(stages=list(selected_stages) or None, scopes=list(selected_scopes) or None)
+        if selected_stages or selected_scopes
+        else None
+    )
 
     manifest = DeploymentManifestModel(
         execution_id=execution_id,
@@ -276,6 +294,10 @@ def finalize_and_distribute_deploy_audit(
             charts=charts,
             providers=list(providers) or None,
         ),
+        pins=pins,
+        versions=versions,
+        pinned_by=pinned_by,
+        restricted=restricted,
         sbom=sbom_reference,
         change_reference=change_reference,
         stages=list(stages) or None,
@@ -840,6 +862,59 @@ def _platform_reference(build_path: Path) -> tuple[ManifestPlatformReferenceMode
         resolved_bytes,
         diagnostics,
     )
+
+
+def _built_pins(
+    build_path: Path, resolved_bytes: bytes, diagnostics: Diagnostics
+) -> tuple[dict[str, ManifestPinModel] | None, list[str] | None, Literal["spec.version", "--pin"] | None]:
+    """The pins the build applied, the documents it composed and where they came from
+    (docs/design/deployed-state.md, D2): `(pins, versions, pinned_by)`.
+
+    Read from the build, not the solution: the deploy may run from a later commit than the build, and the record says
+    what the build applied. The pins come from `version.yaml` (`build_controller.write_effective_version()`), each with
+    its owning document from `resolved.yaml`'s `pin_sources`; the documents and `pinned_by` from `resolved.yaml`.
+
+    `pins` is `None` when the build wrote no `version.yaml` (no version, or a build from before 2.8), and `{}` when it
+    did but the deployment uses none of its pins. An unreadable `version.yaml` is a warning and `None`: the deploy has
+    already happened, so the record is kept without its pins rather than refused.
+    """
+    try:
+        resolved = yaml.safe_load(resolved_bytes)
+    except yaml.YAMLError:
+        resolved = None  # `_keepable_resolved()` warns about this file already
+    record = resolved if isinstance(resolved, dict) else {}
+    versions = version_name_list(record.get("version")) or None
+    source = record.get("pinned_by")
+    pinned_by: Literal["spec.version", "--pin"] | None = (
+        source if versions is not None and source in ("spec.version", "--pin") else None
+    )
+    sources = record.get("pin_sources")
+    owners = sources if isinstance(sources, dict) else {}
+
+    path = build_path / EFFECTIVE_VERSION_FILE
+    if not path.is_file():
+        return None, versions, pinned_by
+    try:
+        built = VersionModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except (OSError, yaml.YAMLError, ValueError) as exc:
+        diagnostics.warning(
+            f"The build's {EFFECTIVE_VERSION_FILE} could not be read ({exc}), so the audit manifest records no pins "
+            "for this run.",
+            code="audit_pins_unreadable",
+        )
+        return None, versions, pinned_by
+    pins = {
+        pin_key(category, target): ManifestPinModel(
+            value=pin.version, document=_owner(owners.get(pin_key(category, target)))
+        )
+        for category, target, pin in built.spec.pins.iter_pins()
+    }
+    return dict(sorted(pins.items())), versions, pinned_by
+
+
+def _owner(value: object) -> str | None:
+    """A `pin_sources` entry as a document name, `None` when absent or not a string."""
+    return value if isinstance(value, str) and value else None
 
 
 def _keepable_resolved(resolved_bytes: bytes, diagnostics: Diagnostics) -> bool:

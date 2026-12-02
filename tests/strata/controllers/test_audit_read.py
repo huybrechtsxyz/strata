@@ -158,12 +158,30 @@ def test_sync_read_checkout_raises_for_a_non_git_remote_type(tmp_path: Path):
         sync_read_checkout(tmp_path, solution, sink)
 
 
-def _recording_sync(calls: list[tuple], result: SyncResult | None = None):
-    def fake_sync(url, branch, checkout_path, *, fetch=RemoteFetch.STRATA, env=None, fallback_to_default=True):
+def _recording_sync(calls: list[tuple], result: SyncResult | None = None, shallow_calls: list[bool] | None = None):
+    def fake_sync(
+        url, branch, checkout_path, *, fetch=RemoteFetch.STRATA, env=None, fallback_to_default=True, shallow=False
+    ):
         calls.append((url, branch, checkout_path, fetch, fallback_to_default))
+        if shallow_calls is not None:
+            shallow_calls.append(shallow)
         return result or SyncResult(True)
 
     return fake_sync
+
+
+def test_sync_read_checkout_is_shallow(tmp_path: Path, monkeypatch):
+    """Every reader reads the tip only, and in CI the read checkout is new each run: never the whole history."""
+    shallow: list[bool] = []
+    monkeypatch.setattr(audit_read, "ensure_synced_checkout", _recording_sync([], shallow_calls=shallow))
+    remote = SolutionRemoteModel(name="audit-repo", type=RemoteType.GIT, url="https://h/x.git", reference="main")
+    solution = SolutionModel.model_validate({"meta": {"name": "s"}, "spec": {"remotes": [remote.model_dump()]}})
+    sink = _git_sink().git
+    assert sink is not None
+
+    sync_read_checkout(tmp_path, solution, sink)
+
+    assert shallow == [True]
 
 
 def test_sync_read_checkout_clones_the_sink_branch_of_a_path_remote(tmp_path: Path, monkeypatch):

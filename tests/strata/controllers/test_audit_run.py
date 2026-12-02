@@ -27,6 +27,7 @@ from strata.controllers.solution_context import open_solution
 from strata.integrations.capabilities import AuditSinkIntegration
 from strata.integrations.errors import IntegrationError
 from strata.models.audit_manifest_model import (
+    DeploymentManifestModel,
     ManifestCheckModel,
     ManifestPolicyResultModel,
     ManifestProviderModel,
@@ -508,6 +509,143 @@ def test_manifest_pin_records_the_pinned_effective_values_not_the_on_disk_ones(t
     assert artifacts["repositories"]["infra-remote"]["ref"] == "v2.0.0"
     assert {"name": "redis", "image": "redis:7.2"} in artifacts["images"]
     assert {"name": "authentik", "chart": "authentik", "version": "2024.2.0"} in artifacts["charts"]
+
+
+# ---------------------------------------------------------------------------
+# The pins the build applied (docs/design/deployed-state.md, D2)
+# ---------------------------------------------------------------------------
+
+_WORKLOAD_PINS = {
+    "charts/authentik": {"value": "2024.2.0", "document": "prd"},
+    "images/redis": {"value": "redis:7.2", "document": "prd"},
+    "remotes/infra-remote": {"value": "v2.0.0", "document": "prd"},
+}
+
+
+def _latest_manifest(root: Path) -> dict:
+    return json.loads(next(layout.audit_dir(root).rglob("_manifest.json")).read_text(encoding="utf-8"))
+
+
+def test_the_manifest_records_the_pins_the_build_applied_keyed_as_pins(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    _finalize(root, build_path)
+
+    manifest = _latest_manifest(root)
+    assert manifest["pins"] == _WORKLOAD_PINS
+    assert manifest["versions"] == ["prd"]
+    assert manifest["pinned_by"] == "spec.version"
+    assert "restricted" not in manifest
+
+
+def test_a_pin_run_records_that_its_documents_came_from_the_pin(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC, reference_version_from_deployment=False)
+    build_path = tmp_path / "build"
+    build_run(_context(root), "app", build_path, pin="prd")
+
+    _finalize(root, build_path, pin="prd")
+
+    manifest = _latest_manifest(root)
+    assert manifest["pins"] == _WORKLOAD_PINS
+    assert manifest["versions"] == ["prd"]
+    assert manifest["pinned_by"] == "--pin"
+
+
+def test_a_build_without_a_version_records_no_pins(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    _finalize(root, build_path)
+
+    manifest = _latest_manifest(root)
+    assert {"pins", "versions", "pinned_by"}.isdisjoint(manifest)
+
+
+def test_the_pins_are_the_builds_not_the_version_document_as_it_is_at_deploy(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+    _write(root, "version.yaml", _WORKLOAD_VERSION_DOC.replace("redis:7.2", "redis:7.4"))
+
+    _finalize(root, build_path)
+
+    assert _latest_manifest(root)["pins"]["images/redis"] == {"value": "redis:7.2", "document": "prd"}
+
+
+def test_a_version_the_deployment_uses_no_pin_of_records_an_empty_pin_set(tmp_path: Path, _terraform_stub):
+    """`{}` is "the build had a version, and none of its pins applied", not "unknown" like a missing key."""
+    unused = (
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: version\nmeta:\n  name: prd\nspec:\n"
+        "  pins:\n    images:\n      nothing-uses-this: example/unused:1.0.0\n"
+    )
+    root = _solution_with_workload(tmp_path, version_doc=unused)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    _finalize(root, build_path)
+
+    manifest = _latest_manifest(root)
+    assert manifest["pins"] == {}
+    assert manifest["versions"] == ["prd"]
+
+
+def test_an_unreadable_version_file_keeps_the_record_without_its_pins(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+    (build_path / "version.yaml").write_text("spec: [not a version\n", encoding="utf-8")
+
+    diagnostics = _finalize(root, build_path)
+
+    assert "audit_pins_unreadable" in {item.code for item in diagnostics.items}
+    manifest = _latest_manifest(root)
+    assert "pins" not in manifest
+    assert manifest["versions"] == ["prd"]
+
+
+@pytest.mark.parametrize(
+    ("stages", "scopes", "expected"),
+    [
+        (("apply_infra",), (), {"stages": ["apply_infra"]}),
+        ((), ("infra",), {"scopes": ["infra"]}),
+        (("apply_infra",), ("infra",), {"stages": ["apply_infra"], "scopes": ["infra"]}),
+    ],
+)
+def test_a_run_narrowed_by_stage_or_scope_is_recorded_as_restricted(
+    tmp_path: Path, _terraform_stub, stages, scopes, expected
+):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    _finalize(root, build_path, selected_stages=stages, selected_scopes=scopes)
+
+    manifest = _latest_manifest(root)
+    assert manifest["restricted"] == expected
+    assert manifest["pins"] == _WORKLOAD_PINS  # recorded all the same; a reader decides it does not count
+
+
+def test_a_destroy_records_the_pins_of_the_build_it_read(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    _finalize(root, build_path, action="destroy")
+
+    manifest = _latest_manifest(root)
+    assert manifest["action"] == "destroy"
+    assert manifest["pins"] == _WORKLOAD_PINS
+
+
+def test_a_manifest_written_before_the_pins_still_reads(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+    _finalize(root, build_path)
+    older = {
+        key: value
+        for key, value in _latest_manifest(root).items()
+        if key not in {"pins", "versions", "pinned_by", "restricted"}
+    }
+
+    parsed = DeploymentManifestModel.model_validate(older)
+
+    assert (parsed.pins, parsed.versions, parsed.pinned_by, parsed.restricted) == (None, None, None, None)
 
 
 def _add_artifact_image(root: Path, *, pin: str | None) -> None:

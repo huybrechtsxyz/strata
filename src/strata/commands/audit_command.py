@@ -64,6 +64,9 @@ def status_command(deployment: str | None, path: Path | None, output: str, quiet
     environments, as a deploy does for the push. Without DEPLOYMENT the
     sink is read with your own git credentials.
 
+    The latest record is shown whatever its outcome. To see whether each
+    deployment runs the pins it is pinned to, use 'strata deploy status'.
+
     \b
     Exit codes:
       0  the sink was read successfully, even if DEPLOYMENT has no records yet

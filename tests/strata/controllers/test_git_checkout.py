@@ -168,6 +168,91 @@ def test_reset_failure_is_reported(tmp_path: Path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# Shallow mode — the read checkout (docs/design/deployed-state.md, D3)
+# ---------------------------------------------------------------------------
+
+
+def _capture_with(monkeypatch, stdout_for: dict[str, str]):
+    """Like `_capture()`, with a stdout per git subcommand (`ls-remote`, `remote`)."""
+    captured: list[list[str]] = []
+
+    def _fake_run_command(args, *, cwd=None, env=None, timeout=60, input=None, line_callback=None):
+        captured.append(list(args))
+        return CommandResult(returncode=0, stdout=stdout_for.get(args[1], ""), stderr="")
+
+    monkeypatch.setattr(git_checkout_module, "run_command", _fake_run_command)
+    return captured
+
+
+def test_shallow_fresh_checkout_fetches_only_the_branch_tip(tmp_path: Path, monkeypatch):
+    captured = _capture_with(monkeypatch, {"ls-remote": "abc123\trefs/heads/audit\n"})
+    checkout_path = tmp_path / "checkout"
+
+    result = ensure_synced_checkout("https://example.com/org/repo.git", "audit", checkout_path, shallow=True)
+
+    assert result.success and result.branch_found
+    assert captured == [
+        ["git", "init", "-q"],
+        ["git", "remote"],
+        ["git", "remote", "add", "origin", "https://example.com/org/repo.git"],
+        ["git", "ls-remote", "--heads", "origin", "refs/heads/audit"],
+        ["git", "fetch", "--depth", "1", "origin", "+refs/heads/audit:refs/remotes/origin/audit"],
+        ["git", "reset", "--hard", "refs/remotes/origin/audit"],
+    ]
+    assert not any("clone" in call for call in captured)
+
+
+def test_shallow_existing_checkout_repoints_origin_instead_of_adding_it(tmp_path: Path, monkeypatch):
+    captured = _capture_with(monkeypatch, {"remote": "origin\n", "ls-remote": "abc123\trefs/heads/main\n"})
+    checkout_path = tmp_path / "checkout"
+    (checkout_path / ".git").mkdir(parents=True)
+
+    ensure_synced_checkout("https://example.com/org/repo.git", "main", checkout_path, shallow=True)
+
+    assert captured[0] == ["git", "remote"]
+    assert captured[1] == ["git", "remote", "set-url", "origin", "https://example.com/org/repo.git"]
+
+
+def test_shallow_missing_branch_reports_it_without_fetching(tmp_path: Path, monkeypatch):
+    captured = _capture_with(monkeypatch, {})
+
+    result = ensure_synced_checkout("https://example.com/org/repo.git", "audit", tmp_path / "c", shallow=True)
+
+    assert result.success and not result.branch_found
+    assert not any(call[1] in ("fetch", "reset") for call in captured)
+
+
+def test_shallow_ls_remote_failure_is_reported(tmp_path: Path, monkeypatch):
+    def _fake_run_command(args, *, cwd=None, env=None, timeout=60, input=None, line_callback=None):
+        failed = args[1] == "ls-remote"
+        return CommandResult(returncode=1 if failed else 0, stdout="", stderr="auth failed" if failed else "")
+
+    monkeypatch.setattr(git_checkout_module, "run_command", _fake_run_command)
+
+    result = ensure_synced_checkout("https://example.com/org/repo.git", "audit", tmp_path / "c", shallow=True)
+
+    assert not result.success
+    assert "ls-remote" in result.detail and "auth failed" in result.detail
+
+
+def test_shallow_git_remote_failure_is_reported_not_hidden_behind_remote_add(tmp_path: Path, monkeypatch):
+    captured: list[list[str]] = []
+
+    def _fake_run_command(args, *, cwd=None, env=None, timeout=60, input=None, line_callback=None):
+        captured.append(list(args))
+        failed = list(args) == ["git", "remote"]
+        return CommandResult(returncode=1 if failed else 0, stdout="", stderr="not a git repository" if failed else "")
+
+    monkeypatch.setattr(git_checkout_module, "run_command", _fake_run_command)
+
+    result = ensure_synced_checkout("https://example.com/org/repo.git", "audit", tmp_path / "c", shallow=True)
+
+    assert not result.success
+    assert result.detail == "'git remote' failed: not a git repository"
+    assert captured[-1] == ["git", "remote"]
+
+
 def _git_available() -> bool:
     try:
         subprocess.run(["git", "--version"], capture_output=True, timeout=10, check=False)
@@ -209,3 +294,50 @@ def test_real_sync_round_trip(tmp_path: Path):
     assert second.success, second.detail
     assert (checkout_path / "file.txt").exists()
     assert (checkout_path / "file.txt").read_text() == "hello"
+
+
+def _commit(clone: Path, name: str, content: str) -> None:
+    (clone / name).write_text(content)
+    subprocess.run(["git", "-C", str(clone), "add", "-A"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@t.com", "commit", "-m", name],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["git", "-C", str(clone), "push", "origin", "HEAD:audit"], check=True, capture_output=True)
+
+
+@pytest.mark.skipif(not _git_available(), reason="git not on PATH")
+@pytest.mark.slow
+def test_real_shallow_sync_reads_the_tip_with_one_commit_of_history(tmp_path: Path):
+    """Against a real bare repository: a missing branch is reported, then the tip is fetched with depth 1, and a
+    later sync of the same checkout picks up a newer tip."""
+    bare_repo = tmp_path / "bare.git"
+    subprocess.run(["git", "init", "--bare", "-b", "main", str(bare_repo)], check=True, capture_output=True)
+    checkout_path = tmp_path / "checkout"
+    url = bare_repo.as_uri()  # file://, so git honours --depth (it ignores it for a plain local path)
+
+    missing = ensure_synced_checkout(url, "audit", checkout_path, shallow=True)
+    assert missing.success and not missing.branch_found, missing.detail
+
+    writer = tmp_path / "writer"
+    subprocess.run(["git", "clone", str(bare_repo), str(writer)], check=True, capture_output=True)
+    for index in range(3):
+        _commit(writer, f"record-{index}.json", "{}")
+
+    first = ensure_synced_checkout(url, "audit", checkout_path, shallow=True)
+    assert first.success and first.branch_found, first.detail
+    assert sorted(path.name for path in checkout_path.glob("record-*.json")) == [
+        "record-0.json",
+        "record-1.json",
+        "record-2.json",
+    ]
+    history = subprocess.run(
+        ["git", "-C", str(checkout_path), "rev-list", "--count", "HEAD"], check=True, capture_output=True, text=True
+    )
+    assert history.stdout.strip() == "1"
+
+    _commit(writer, "record-3.json", "{}")
+    second = ensure_synced_checkout(url, "audit", checkout_path, shallow=True)
+    assert second.success, second.detail
+    assert (checkout_path / "record-3.json").exists()

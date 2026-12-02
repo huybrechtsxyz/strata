@@ -175,6 +175,10 @@ def sync_read_checkout(
     pushed to, or absent on a developer's machine (docs/design/
     audit-commands.md, "A sink on a path remote").
 
+    The checkout is shallow, the tip of `sink.branch` only: every reader reads the tip's files, and in CI the read
+    checkout is gone after each run, so a full clone would fetch the sink's whole history every time
+    (docs/design/deployed-state.md, D3).
+
     Args:
         auth: `remote.integration`'s authentication, or `None` for ambient
             git credentials.
@@ -196,7 +200,9 @@ def sync_read_checkout(
     checkout_path = layout.audit_read_checkout_path(root, remote.name, sink.branch)
     try:
         with credential_env(auth, resolved_values, None) as env:
-            synced = ensure_synced_checkout(remote.url, sink.branch, checkout_path, env=env, fallback_to_default=False)
+            synced = ensure_synced_checkout(
+                remote.url, sink.branch, checkout_path, env=env, fallback_to_default=False, shallow=True
+            )
     except IntegrationError as exc:
         raise AuditReadError(f"remote '{remote.name}': {exc}") from exc
     if not synced.success:
@@ -251,11 +257,22 @@ def _read_credentials(
     return auth, {key: result.values[key] for key in keys}, ""
 
 
-def _read_checkout(
+def readable_sink(context: SolutionContext) -> AuditGitSinkTargetModel:
+    """The solution's one readable sink: `resolve_readable_sink()` on its single Configuration. Zero I/O.
+
+    Raises:
+        UsageError: No readable sink configured, or more than one.
+    """
+    configuration = _single_configuration(context)
+    return resolve_readable_sink(configuration.spec.audit if configuration is not None else None)
+
+
+def read_sink_checkout(
     context: SolutionContext, sink: AuditGitSinkTargetModel, deployment: str | None, diagnostics: Diagnostics
 ) -> Path | None:
     """`sync_read_checkout()` with the remote's credentials; `None`, with an
-    info diagnostic, when the sink's branch does not exist yet.
+    info diagnostic, when the sink's branch does not exist yet. Shared by
+    `audit status`, `audit changes` and `deploy status`.
 
     Raises:
         AuditReadError: The sink's remote can't be synced.
@@ -292,14 +309,22 @@ def _iter_manifests(search_root: Path, diagnostics: Diagnostics) -> Iterator[Dep
     the whole command — one bad record must not hide every good one.
     """
     for manifest_path in sorted(search_root.rglob(MANIFEST_FILENAME)):
-        try:
-            yield DeploymentManifestModel.model_validate_json(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, PydanticValidationError, ValueError) as exc:
-            diagnostics.warning(
-                f"could not read audit record: {exc}",
-                source=str(manifest_path),
-                code="audit_read_manifest_unparseable",
-            )
+        manifest = read_manifest(manifest_path, diagnostics)
+        if manifest is not None:
+            yield manifest
+
+
+def read_manifest(manifest_path: Path, diagnostics: Diagnostics) -> DeploymentManifestModel | None:
+    """Parse one `_manifest.json`, or warn and return None: the parse policy every reader of the sink shares."""
+    try:
+        return DeploymentManifestModel.model_validate_json(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, PydanticValidationError, ValueError) as exc:
+        diagnostics.warning(
+            f"could not read audit record: {exc}",
+            source=str(manifest_path),
+            code="audit_read_manifest_unparseable",
+        )
+        return None
 
 
 def _parse_range_bound(value: str | None, flag_name: str, *, end_of_day: bool = False) -> datetime | None:
@@ -475,12 +500,9 @@ def audit_status(context: SolutionContext, deployment: str | None) -> tuple[list
         UsageError: No readable sink configured, or more than one.
         AuditReadError: The sink's remote can't be synced.
     """
-    configuration = _single_configuration(context)
-    audit_config = configuration.spec.audit if configuration is not None else None
-
-    sink = resolve_readable_sink(audit_config)
+    sink = readable_sink(context)
     diagnostics = Diagnostics()
-    checkout_path = _read_checkout(context, sink, deployment, diagnostics)
+    checkout_path = read_sink_checkout(context, sink, deployment, diagnostics)
     if checkout_path is None:
         return [], diagnostics
 
@@ -513,12 +535,9 @@ def audit_changes(
     since_bound = _parse_range_bound(since, "--since")
     until_bound = _parse_range_bound(until, "--until", end_of_day=True)
 
-    configuration = _single_configuration(context)
-    audit_config = configuration.spec.audit if configuration is not None else None
-
-    sink = resolve_readable_sink(audit_config)
+    sink = readable_sink(context)
     diagnostics = Diagnostics()
-    checkout_path = _read_checkout(context, sink, deployment, diagnostics)
+    checkout_path = read_sink_checkout(context, sink, deployment, diagnostics)
     if checkout_path is None:
         return [], diagnostics
 

@@ -168,6 +168,24 @@ class ManifestArtifactsModel(PlatformBaseModel):
     providers: list[ManifestProviderModel] | None = Field(default=None, description="Provisioners invoked")
 
 
+class ManifestPinModel(PlatformBaseModel):
+    """One pin the deploy's build applied (docs/design/deployed-state.md, D2): its value and the version document it
+    came from."""
+
+    value: str = Field(description="The pinned value, as the build applied it")
+    document: str | None = Field(
+        default=None, description="The version document that owns the pin; left out for a build that did not record it"
+    )
+
+
+class ManifestRestrictedModel(PlatformBaseModel):
+    """What narrowed a run to some of its steps (`--stage`, `--scope`). Such a run never counts as deploying the
+    pins it records (docs/design/deployed-state.md, D1)."""
+
+    stages: list[str] | None = Field(default=None, description="The `--stage` names given")
+    scopes: list[str] | None = Field(default=None, description="The `--scope` labels given")
+
+
 class ManifestStepModel(PlatformBaseModel):
     """One phase of a stage: `setup`, `check`, `plan`, `apply`, `destroy` or `verify`, the names a deployment
     stage's `timeouts` use."""
@@ -330,6 +348,26 @@ class DeploymentManifestModel(PlatformBaseModel):
 
     # Artifacts (BOM)
     artifacts: ManifestArtifactsModel = Field(description="Complete artifact bill of materials")
+
+    # The pins the build applied, keyed as pins are (docs/design/deployed-state.md, D2), so a reader compares them with
+    # the pins now without mapping the BOM back.
+    pins: dict[str, ManifestPinModel] | None = Field(
+        default=None,
+        description="The pins the build applied, keyed 'category/target' (from the build's version.yaml); left out "
+        "when the build had no version",
+    )
+    versions: list[str] | None = Field(
+        default=None, description="The version documents the build composed, in order; left out without a version"
+    )
+    pinned_by: Literal["spec.version", "--pin"] | None = Field(
+        default=None,
+        description="Where those documents came from: the deployment's spec.version or the run's --pin",
+    )
+    restricted: ManifestRestrictedModel | None = Field(
+        default=None,
+        description="Set when --stage or --scope narrowed the run to some of its steps; left out for a run of every "
+        "step",
+    )
 
     # Stages
     stages: list[ManifestStageModel] | None = Field(default=None, description="Results of each deployment stage")
