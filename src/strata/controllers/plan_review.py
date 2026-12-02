@@ -135,6 +135,13 @@ class PlanReview:
     steps: tuple[StepReview, ...]
     required: bool
     reasons: tuple[str, ...] = field(default=())
+    #: The review held a secret value and was replaced by this one: no step, `required`, one reason (P3).
+    withheld: bool = False
+
+    @classmethod
+    def withheld_for(cls, deployment: str, reason: str) -> "PlanReview":
+        """The review published in place of one that failed the redaction check: it asks for a person."""
+        return cls(deployment=deployment, steps=(), required=True, reasons=(reason,), withheld=True)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -142,6 +149,7 @@ class PlanReview:
             "deployment": self.deployment,
             "required": self.required,
             "reasons": list(self.reasons),
+            "withheld": self.withheld,
             "steps": [step.to_dict() for step in self.steps],
         }
 
@@ -372,7 +380,9 @@ def render_markdown(review: PlanReview, *, version: str | None = None) -> str:
     else:
         lines.append("No destroy, replace or watched resource: strata's rule asks for no approval.")
     lines.append("")
-    if review.steps:
+    if review.withheld:
+        lines.append("The review is withheld: read the plan in the job's log before approving.")
+    elif review.steps:
         lines.append("| Step | Tool | Create | Update | Replace | Destroy | Other |")
         lines.append("| --- | --- | ---: | ---: | ---: | ---: | --- |")
         for step in review.steps:

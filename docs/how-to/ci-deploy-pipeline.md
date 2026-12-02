@@ -325,6 +325,9 @@ Most plans only create and update, and a person approving every one of them soon
 - It shows the summary on the run: the job summary in GitHub Actions, the run's summary tab in Azure Pipelines (and
   on the console, or as `data.review` under `--output json`).
 - It writes `_review.json` and `_review.md` to the build directory. They hold names and counts only, never a value.
+  A name built from a secret (a `for_each` key, say) is masked as `***`. Before publishing, strata checks everything
+  it publishes for each secret value it resolved; if one is still there, it withholds the review, sets `required` to
+  true with the reason "not reviewed", and warns (`plan_review_withheld`). Read the plan in the job log then.
 
 It never changes the exit code: the pipeline decides. Helm and Compose steps have no plan document; the summary lists
 them as not reviewed, and they never set `required` by themselves. `deploy run --dry-run --summary` does the same.

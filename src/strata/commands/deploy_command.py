@@ -41,13 +41,8 @@ from strata.controllers.audit_run import finalize_and_distribute_deploy_audit
 from strata.controllers.deploy_controller import deploy_run, deploy_verify
 from strata.controllers.deploy_stage_log import StageLog
 from strata.controllers.integration_readiness import IntegrationReadiness
-from strata.controllers.plan_review import (
-    PlannedStep,
-    pipeline_outputs,
-    render_markdown,
-    review_plans,
-    write_review,
-)
+from strata.controllers.plan_review import PlannedStep, review_plans, write_review
+from strata.controllers.review_redaction import safe_review
 from strata.controllers.solution_context import SolutionContext
 from strata.models.audit_manifest_model import ManifestProviderModel
 from strata.models.deployment_model import VersionPins
@@ -55,6 +50,7 @@ from strata.utils.ci_output import publish_to_pipeline
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.layout import build_dir
+from strata.utils.secret_values import SecretValues
 
 _F = TypeVar("_F", bound=Callable[..., object])
 
@@ -527,6 +523,7 @@ def deploy_run_command(
         providers, on_tool = _provider_recorder()
         stage_log = StageLog()
         planned: list[PlannedStep] = []
+        secrets = SecretValues()
 
         diagnostics = deploy_run(
             context,
@@ -545,11 +542,20 @@ def deploy_run_command(
             stage_log=stage_log,
             verify=not no_verify,
             on_plan=planned.append if summary else None,
+            secret_values_out=secrets,
         )
         duration_seconds = round(time.monotonic() - started, 3)
         if summary and diagnostics.ok:
             _publish_plan_review(
-                run, context, deployment, target, planned, pin=pin, output=output, diagnostics=diagnostics
+                run,
+                context,
+                deployment,
+                target,
+                planned,
+                secrets=secrets,
+                pin=pin,
+                output=output,
+                diagnostics=diagnostics,
             )
 
         # Audit trail — finalize + write locally + distribute (docs/design/
@@ -596,17 +602,24 @@ def _publish_plan_review(
     target: Path,
     planned: list[PlannedStep],
     *,
+    secrets: SecretValues,
     pin: VersionPins,
     output: str,
     diagnostics: Diagnostics,
 ) -> None:
     """`--summary`: review the planned steps, write the review, and hand it to the pipeline and the reader.
 
-    Runs only after every step planned. Writing or publishing it can only add a warning: the plans themselves
-    succeeded, and the pipeline decides what a missing `required` means.
+    Runs only after every step planned. The review is redacted with the run's secret values and checked before
+    anything leaves the run (`safe_review()`); one that still holds a secret is withheld and asks for a person.
+    Writing or publishing it can only add a warning: the plans themselves succeeded.
     """
-    review = review_plans(context, deployment, planned, pin=pin)
-    markdown = render_markdown(review)
+    safe = safe_review(review_plans(context, deployment, planned, pin=pin), secrets)
+    review, markdown = safe.review, safe.markdown
+    if safe.withheld_because is not None:
+        diagnostics.warning(
+            f"The plan review was withheld: {safe.withheld_because}. 'required' is set to true.",
+            code="plan_review_withheld",
+        )
     try:
         _, markdown_path = write_review(review, target, markdown)
     except OSError as exc:
@@ -620,7 +633,7 @@ def _publish_plan_review(
         click.echo(line, err=output == "json")
 
     try:
-        system = publish_to_pipeline(pipeline_outputs(review), markdown_path, emit=emit)
+        system = publish_to_pipeline(safe.outputs, markdown_path, emit=emit)
     except OSError as exc:
         diagnostics.warning(
             f"The plan review could not be handed to the pipeline: {exc}", code="plan_review_not_published"
@@ -679,6 +692,7 @@ def _run_partial_deploy(
 
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         planned: list[PlannedStep] = []
+        secrets = SecretValues()
 
         diagnostics = deploy_run(
             context,
@@ -693,10 +707,19 @@ def _run_partial_deploy(
             pin=pin,
             output_max_age=output_max_age,
             on_plan=planned.append if summary else None,
+            secret_values_out=secrets,
         )
         if summary and diagnostics.ok:
             _publish_plan_review(
-                run, context, deployment, target, planned, pin=pin, output=output, diagnostics=diagnostics
+                run,
+                context,
+                deployment,
+                target,
+                planned,
+                secrets=secrets,
+                pin=pin,
+                output=output,
+                diagnostics=diagnostics,
             )
 
         run.report(diagnostics, root=context.root)

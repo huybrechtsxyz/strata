@@ -279,7 +279,20 @@ to the pipeline (`utils/ci_output.py`: `##vso` logging commands, or
 `$GITHUB_OUTPUT` and `$GITHUB_STEP_SUMMARY`), and to the console or
 `data.review`. It never changes the exit code. A failed plan writes no
 review, and every run that plans removes the previous one first, so a
-review never describes plans it did not read. The CI how-to shows the
+review never describes plans it did not read.
+
+Some names come from data (a `for_each` key, a map key in a replace
+path), so before anything leaves the run the review is masked with the
+run's own secret values (`deploy_run(secret_values_out=...)`, the
+`SecretValues` set that masks streamed lines) and checked
+(`controllers/review_redaction.py`, `safe_review()`): every text that is
+written or published is searched for each value as written,
+JSON-escaped and base64-encoded. A hit withholds the review and puts in
+its place one with no step, `required` true and a reason that names no
+value, with a warning (`plan_review_withheld`): a missing `required`
+would read as "no approval". `review_payload()` is the allow-list a
+model may later receive. The redaction test reads a real recorded plan
+(`tests/strata/fixtures/plans/secrets/`). The CI how-to shows the
 approval stage that consumes `required`
 ([ci-deploy-pipeline.md](../how-to/ci-deploy-pipeline.md#ask-for-an-approval-only-when-the-plan-needs-one)).
 

@@ -1,6 +1,7 @@
 # AI Review of Command Output — Work
 
-- Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI) and P4a (the integrations) shipped; targets 2.15.0, released after this feature (the version
+- Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction) and P4a (the
+  integrations) shipped; targets 2.15.0, released after this feature (the version
   stays 2.15.0)
 - Last updated: 2026-12-02
 
@@ -169,25 +170,33 @@ manifest from the git audit sink as `deploy status` does.
 ### Shape
 
 ```text
-strata deploy plan DEPLOYMENT --summary            # U1: plan, then summarize (one option, see D5)
-strata plan summarize <step.plan.json>             # U1: summarize a plan written earlier (the other option)
+strata deploy plan DEPLOYMENT --summary            # U1: plan, then summarize (built, P2)
+strata plan summarize <step.plan.json>             # U1: summarize a plan written earlier (open, D5)
 strata deploy explain DEPLOYMENT [--execution-id]  # U2, later
 ```
 
-The shape is open (D5). Either way, one core module, `strata/ai/`:
+`--summary` is built (P2, P3); whether a separate reader is wanted too is still D5. The steps, with what is
+built (in `controllers/plan_review.py`, `controllers/review_redaction.py` and `utils/ci_output.py`; there is no
+`strata/ai/` package, the layers below hold it):
 
 1. **Write the plan as JSON.** `deploy plan` (and `deploy run --dry-run`) write `<step>.plan.json` next to
    `<step>.tfplan`, straight after planning: `terraform show -json` needs the initialised directory and its
-   providers, which exist then and are gone in a later job.
+   providers, which exist then and are gone in a later job. **Built (P1).**
 2. **Reduce, by allow-list.** From `resource_changes` only, keep each change whose actions are not `no-op` /
    `read`: `address`, `type`, `actions`, `action_reason`, `change.replace_paths`, and the names of the changed
    attributes. Nothing else of the document is read: not `variables`, `prior_state`, `planned_values`,
    `output_changes` or `configuration`. Whether changed **values** are sent too is D4; by default they are not.
+   Data sources and `no-op` changes are left out, except a move or an import, listed as such. **Built (P2,
+   `reduce_plan()`).**
 3. **Count.** Create / update / delete / replace from the reduced changes, plus the list of addresses deleted or
    replaced, each replace with its `action_reason` and `replace_paths`. This part runs without the SDK and is
-   published on its own (P2).
-4. **Redact.** Always, even when only names are sent: every resolved secret value (the set `_redact()` uses), every
-   value flagged in `before_sensitive` / `after_sensitive`, and every key that `is_sensitive()` matches. The masked
+   published on its own. **Built (P2):** create, update, replace, destroy, plus forget, move and import.
+4. **Redact.** Always, even when only names are sent, because some names come from data (a `for_each` key, a map
+   key in a replace path). **Built (P3):** every secret value the run knows (`SecretValues`, the set
+   `deploy_run()` masks its streamed lines with) is masked in every text of the review; the payload a model may
+   receive is a second allow-list over the redacted review; and the canary searches everything that leaves the run
+   for each value as written, JSON-escaped and base64-encoded. With **values** (D4, not built) the values flagged
+   in `before_sensitive` / `after_sensitive` and every key `is_sensitive()` matches are masked too. The masked
    human-readable plan is **not** a safe fallback: it masks only attributes marked `sensitive`, so it goes through
    the same secret-value redaction.
 5. **Call.** One call to the configured provider (see Providers), with a fixed system prompt and the answer held to
@@ -196,7 +205,8 @@ The shape is open (D5). Either way, one core module, `strata/ai/`:
    addresses and reasons in the answer are strata's, not the model's.
 6. **Publish.** Markdown with the counts table first, then the AI section, labelled as AI-written. Targets: the
    pipeline's job summary (`##vso[task.uploadsummary]` in Azure Pipelines, `$GITHUB_STEP_SUMMARY` in GitHub
-   Actions; `ci_run.py` already tells them apart), a PR comment, or stdout / `--output json`.
+   Actions), a PR comment, or stdout / `--output json`. **Built (P2), without the AI section and the PR comment:**
+   `utils/ci_output.py` publishes, `_review.json` and `_review.md` stay in the build path.
 
 The counts table is always produced; the AI section is added when the call succeeds.
 
@@ -209,7 +219,8 @@ pipeline turns it into an approval. Strata never pauses or approves anything its
 `required` is `true` when any of these holds (D9):
 
 - **strata's rule, deterministic:** a destroy or a replace in the plan, or a change to a resource whose address or
-  type matches a configured pattern (`azurerm_postgresql_*`). It needs no AI and ships with the counts (P2);
+  type matches a configured pattern (`azurerm_postgresql_*`), and a Terraform plan strata cannot read. It needs
+  no AI. **Built (P2):** `workspace.spec.review.ask_for_person` (`destroy`, `replace`, `patterns`);
 - **the AI's risk** is at or above a configured threshold (`high` by default) (P4);
 - **the plan differs from the one already reviewed** (see "Two plans in one run").
 
@@ -218,8 +229,9 @@ make it count as flagged instead. strata's rule runs either way.
 
 The variable is written the pipeline's way: `##vso[task.setvariable variable=required;isOutput=true]` in Azure
 Pipelines, a line in `$GITHUB_OUTPUT` in GitHub Actions. Together with it, strata writes `reasons`, one line per
-cause ("replace: azurerm_postgresql_flexible_server.main, cannot update in place"), for the approval's
-instructions.
+cause ("replace: infra: azurerm_postgresql_flexible_server.main (cannot update in place: sku_name)"), for the
+approval's instructions; in Azure Pipelines one line, the causes joined by `; `. A review withheld by the
+redaction check still sets `required` to true, so a missing review never reads as "no" (P3).
 
 **In Azure Pipelines**, an environment's approvals are static: they apply whenever a stage targets the environment,
 and a runtime value cannot switch them on. A conditional approval is a stage that runs only when `required` is true,
@@ -254,9 +266,11 @@ stages:
 ```
 
 The reference changes when the plan runs in a deployment job rather than a plain job (the output is then addressed
-through the deployment job's name twice). The how-to (`ci-deploy-pipeline.md`) gets this example once P2 ships.
-GitHub Actions has no Manual Validation task; its equivalent (an environment with required reviewers, picked by the
-job from `required`) is to be checked.
+through the deployment job's name twice). The how-to (`ci-deploy-pipeline.md`, "Ask for an approval only when the
+plan needs one") has this example, with the reasons in the task's instructions. GitHub Actions has no Manual
+Validation task: the apply job picks its environment from `required`
+(`${{ needs.plan.outputs.required == 'true' && 'production-approval' || 'production' }}`), so only a risky plan
+waits for the environment's required reviewers.
 
 ### Two plans in one run
 
@@ -282,7 +296,8 @@ strata writes the facts, the model writes only a labelled narrative (with provid
 value: the facts come from the manifest, the narrative from the redacted input. Anyone who can read the audit
 repository already sees the resource names in today's manifests and SBOMs.
 
-**1. The review in the deploy's record (U1).** The plan review (`<step>.review.json` and its Markdown) travels with
+**1. The review in the deploy's record (U1).** The plan review (`_review.json` and `_review.md`, one per run, in
+the build path since P2) travels with
 the plan to the apply stage, as `<step>.plan.json` does. `finalize_and_distribute_deploy_audit()` keeps it in the
 record next to the manifest, as it already keeps `_handover.md` and the SBOM:
 
@@ -400,17 +415,18 @@ class ReviewIntegration(Integration):
 
 **The engine**, `review_engine.review_plan()`:
 
-1. Reduce the plan JSON (`ReducedPlan`, the allow-list).
+1. Reduce the plan JSON (`reduce_plan()`, the allow-list; P2).
 2. Facts: the counts, the destroys and replaces with `action_reason` and `replace_paths`.
-3. Rule: `Escalation(required, reasons)`, deterministic.
-4. With an integration only: redact, then the **canary check**: scan the payload for every resolved secret value;
-   one found means no call and an error finding. A second net under the redaction.
+3. Rule: `apply_rule()`, deterministic: `PlanReview.required` and `reasons` (P2).
+4. Redact, then the **canary check** (`safe_review()`, P3; it runs for P2's summary too): scan everything that
+   leaves the run for every secret value; one found means no call, the review withheld and `required` set, and a
+   warning. A second net under the redaction.
 5. Call `complete()`.
 6. Validate the answer against the schema (`jsonschema`, already a dependency); invalid counts as unavailable. Then
    the **hallucination guard**: an address in the answer that is not in the facts is dropped. A risk at or above
    `ai_risk` sets `required`.
-7. Render the Markdown and JSON, write `<step>.review.{json,md}` next to the plan (P4b), and set the job summary,
-   `required` and `reasons` through `ci_run.py`.
+7. Render the Markdown and JSON, write `_review.json` and `_review.md` in the build path, and set the job summary,
+   `required` and `reasons` through `utils/ci_output.py` (built in P2; the AI section is P4's addition).
 8. The audit event `review`: provider, model, prompt version, tokens, duration, and the reason when skipped.
 
 The engine never raises to the command: it returns `ReviewResult(facts, escalation, ai | None, skipped_reason)`,
@@ -545,7 +561,7 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
   resource names and tags themselves sensitive for some consumers?
 - **D5 — Command shape.** `deploy plan --summary` (and on `deploy run --dry-run`), a separate `plan summarize`
   that reads a written plan, or both? A new top-level `plan` group sits awkwardly next to `build plan` and
-  `deploy plan`.
+  `deploy plan`. **`--summary` decided and built (P2)**; a separate reader only if a consumer needs one.
 - **D6 — Model.** Default model per use case, from a measurement on real plans.
 - **D7 — Provider scope. Decided (2026-12-02): Claude and GitHub Copilot**, behind one interface. Not v1's
   list (OpenAI, Ollama): its breadth was never used. A third provider is added only when a consumer asks.
@@ -570,7 +586,7 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P1    | ✅ `deploy plan`, `deploy run` and `deploy run --dry-run` write `<step>.plan.json` next to `<step>.tfplan`  | —                     |
 | P2    | ✅ Reduce + count + reasons (`action_reason`, `replace_paths`), published as a job summary, **no AI**; strata's rule sets `required` and `reasons` | P1, D9 (the rule) |
 | P2b   | The second plan: apply the saved plan across stages, or `deploy plan --compare-to`; differences set `required` | P1, D10             |
-| P3    | Redaction of the reduced plan, with the redaction test on real plans                                         | P1                    |
+| P3    | ✅ Redaction of the reduced plan, with the redaction test on real plans                                       | P1                    |
 | P4a   | ✅ The integrations: capability `review`, `ReviewIntegration`, `claude` and `copilot`, the `ai` extra, `strata integration check` | — |
 | P4    | The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
 | P4b   | The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)            | P4                    |
@@ -579,7 +595,8 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P7    | U5: the per-deployment README in the sink, its facts first (no AI), then the AI section                      | facts: none; AI: P4   |
 | P8    | The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph                    | P4 for the paragraph  |
 
-P1–P3 are useful without any AI and need none of the decisions; they can start now.
+P1–P3 are built and work without any AI. What is left needs decisions: P2b needs D10, P4 needs D1–D4 and the AI
+part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed).
 
 ### P1 — ✅ DONE — The plan as JSON, at plan time (2.15.0)
 
@@ -660,6 +677,41 @@ P1–P3 are useful without any AI and need none of the decisions; they can start
   exit code, no review without the flag or after a failed plan, an unreadable plan, Azure on stdout and on stderr,
   GitHub's files, an unwritable file, `deploy run --dry-run --summary`, the usage error).
 
+### P3 — ✅ DONE — Redaction of the review (2.15.0)
+
+- **Decided (the recommendations):** values mode (D4) waits for D4, so P3 redacts names; P2's summary is redacted
+  too, since it is what pipelines publish today; the canary searches each value as written, JSON-escaped and
+  base64-encoded, not URL-encoded; values under 6 characters are neither masked nor searched, as for streaming.
+- **Changed from the proposal:** a canary hit does not stop the summary with an error. A missing `required` reads
+  as "no approval" in a pipeline condition, so the review is **withheld** instead: in its place one with no step,
+  `required` true and one reason naming no value ("not reviewed: 1 secret value(s) found in the review payload, so
+  the review was withheld"), and a warning (`plan_review_withheld`). The plans and the exit code are unchanged.
+- **Shipped as:**
+  - `utils/secret_values.py`: `SecretValues` (`add` ignores values under `MIN_SECRET_LENGTH`, `redact` replaces the
+    longest first, `found_in` counts the values a text holds in any of the three forms, never naming one).
+  - `deploy_run(secret_values_out=...)`: the set the run masks with is the caller's, filled with the resolved
+    secrets, the gates' credentials and each sensitive step output as they become known; `_redact` is its `redact`.
+    `_MIN_REDACT_LENGTH` is `MIN_SECRET_LENGTH`.
+  - `controllers/review_redaction.py`: `redact_review()` (every address, previous address, replace path, changed
+    name, reason and problem text), `review_payload()` (the allow-list a model may receive: per step its name, tool,
+    status and counts; per change address, type, action, reason code, replace paths, changed names; never the
+    deployment, a path, or a tool's output), `check_text()` / `check_payload()` (the canary, `RedactionError` with a
+    count), and `safe_review()`: redact, render, then the canary over the Markdown, the JSON, the outputs and the
+    payload, or the withheld review. `PlanReview` gains `withheld` (in `_review.json`) and `withheld_for()`.
+  - `deploy plan --summary` and `deploy run --dry-run --summary` publish `safe_review()`'s result.
+  - `tests/strata/fixtures/plans/secrets/`: `main.tf` (built-in `terraform_data` only, no provider, no network)
+    with a planted secret in a sensitive variable, a sensitive attribute, an unmarked attribute and a `for_each`
+    key; `regenerate.ps1` applies generation 1 and plans generation 2 in a temporary folder; `plan.json`, recorded
+    with Terraform 1.12.2: a replace (`triggers_replace`), a destroy (`delete_because_count_index`), an update and
+    two creates, the secret 19 times.
+- **Tests:** 14 in `test_review_redaction.py` (the recording holds the secret; the real plan counted from names;
+  without redaction the secret reaches the review through the `for_each` key, with it nowhere; the payload's keys;
+  the canary passes a clean payload and stops a dirty one without naming the value, through JSON escaping too;
+  a step's problem text never in the payload; `safe_review()` clean, without secrets, and withheld for a
+  base64-encoded name; `deploy_run` hands out the values; `deploy plan --summary` with a resolved secret in GitHub
+  Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
+  `test_secret_values.py`.
+
 ### P4a — ✅ DONE — The integrations (2.15.0)
 
 - **Shipped as:**
@@ -704,7 +756,9 @@ P1–P3 are useful without any AI and need none of the decisions; they can start
 
 ## Remaining Work / Open Questions
 
-- All of part 3.
+- Part 3's open decisions: D1–D4, D6, the AI part of D9, D10; D8 and D11 to confirm.
+- Not verified on a real agent: that Azure Pipelines reads `##vso` lines from stderr (`deploy plan --summary
+  --output json` only).
 - Helm and Compose previews have no structured change list: is a text-only review useful there, or is U1
   Terraform-only at first?
 - How to measure whether reviews help (feedback on PR comments, or none).
@@ -747,3 +801,7 @@ P1–P3 are useful without any AI and need none of the decisions; they can start
 - 2026-12-02: **Shipped P2** (2.15.0): `deploy plan --summary`, the review without AI: counts, Terraform's
   reasons, the `required` and `reasons` outputs, the summary on the run; `workspace.spec.review` (renamed from
   `review_policy`: it is not a gate). strata's part of D9 decided.
+- 2026-12-02: Folded the built P2 into part 2 (the steps, asking for a person, the audit sink's file names, the
+  engine's steps; D5 decided for `--summary`). **Shipped P3** (2.15.0): the review redacted with the run's secret
+  values, the payload allow-list, the canary; a review that fails it is withheld and asks for a person; the
+  redaction test on a real Terraform plan.
