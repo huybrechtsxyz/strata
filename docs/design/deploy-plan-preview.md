@@ -247,10 +247,15 @@ complete guarantee):
 
 Terraform's `plan_or_warn(..., out_file=f"{step.name}.tfplan", ...)` call
 writes a real `.tfplan` file under `--dry-run` for free — the same
-convention the real-apply path already uses. A future `strata deploy
-plan` (an offline saved-plan reader, `terraform show -json <plan>`,
-matching v1's own precedent) could read this back directly; not built
-here, but this artifact naming means that follow-on needs no rename.
+convention the real-apply path already uses. An offline reader of it
+(`terraform show -json <plan>`, matching v1's own precedent) is not
+built here, and the name v1 gave it is taken since: v2's `strata deploy
+plan` ([deploy-pipeline-stage-commands.md](deploy-pipeline-stage-commands.md))
+*computes* a plan and saves `<step>.tfplan` for `deploy apply`. The
+reader, if built, is best a JSON copy written next to the plan at plan
+time (`terraform show -json` needs the initialised directory and its
+providers, which exist then); the artifact naming means it needs no
+rename.
 
 ### Audit/manifest treatment
 
@@ -262,7 +267,8 @@ dry_run or smoke_test`.
 
 ## Not Built Here (deliberately out of scope)
 
-- `strata deploy plan` — the offline saved-plan reader described above.
+- An offline saved-plan reader (v1's `deploy plan`), described above. The
+  name `strata deploy plan` now belongs to the pipeline stage command.
 - Infracost-style cost-diff-after-plan (v1 precedent) — no cost estimator
   integration exists in v2 yet.
 - A `repo sync`-style structured "data" NDJSON event shape (for commands
