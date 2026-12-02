@@ -85,7 +85,8 @@ def deploy_status_command(
     \b
     Exit codes:
       0  read; with --check, every deployment is current, destroyed or unknown
-      3  with --check: a deployment is behind or was never deployed; or the solution is invalid
+      3  with --check: a deployment is behind or was never deployed, or no deployment matches; or the solution is
+         invalid
       2  bad arguments, an unknown --key category, or no (or several) readable audit sinks
       1  system failure: the sink's remote could not be reached
     """
@@ -100,6 +101,13 @@ def deploy_status_command(
             _print_rows(result.rows)
         findings = Diagnostics()
         findings.extend(result.diagnostics)
+        if check and not result.rows:
+            # A gate that checked nothing must not pass: the name, the filters or --key selected no deployment.
+            findings.error(
+                "No deployment matches, so --check verified nothing. DEPLOYMENT must be deployable, and --workspace, "
+                "--ring and --key must select at least one deployment that uses a matching pin.",
+                code="deploy_status_nothing_checked",
+            )
         if check:
             for row in result.rows:
                 if row.state in ("behind", "never"):
@@ -115,7 +123,7 @@ def deploy_status_command(
         run.report(findings, root=context.root)
         if isinstance(run.reporter, JsonReporter):
             run.reporter.data = _to_json(result)
-        run.ok = not (check and result.behind)
+        run.ok = not (check and (result.behind or not result.rows))
 
 
 def _difference_text(difference: PinDifference) -> str:
@@ -125,16 +133,16 @@ def _difference_text(difference: PinDifference) -> str:
 
 
 def _attempt_text(attempt: LastAttempt) -> str:
-    if attempt.restricted:
-        narrowed = " ".join(
-            [*(f"--stage {stage}" for stage in attempt.stages), *(f"--scope {scope}" for scope in attempt.scopes)]
-        )
-        what = f"last run restricted to {narrowed}"
-    elif attempt.status == "success":
-        what = f"last {attempt.action}"
-    else:
-        what = f"last {attempt.action} {attempt.status}" + (f" at {attempt.failed_step}" if attempt.failed_step else "")
-    return f"({what}, {attempt.started_at})"
+    # A successful attempt is always restricted: a complete, successful deploy or destroy decides the state instead.
+    failed = f"last {attempt.action} {attempt.status}" + (f" at {attempt.failed_step}" if attempt.failed_step else "")
+    if not attempt.restricted:
+        return f"({failed}, {attempt.started_at})"
+    narrowed = " ".join(
+        [*(f"--stage {stage}" for stage in attempt.stages), *(f"--scope {scope}" for scope in attempt.scopes)]
+    )
+    if attempt.status == "success":
+        return f"(last run restricted to {narrowed}, {attempt.started_at})"
+    return f"({failed}, restricted to {narrowed}, {attempt.started_at})"
 
 
 def _print_rows(rows: list[DeployedStateRow]) -> None:

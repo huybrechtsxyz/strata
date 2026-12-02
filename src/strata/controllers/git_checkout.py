@@ -147,6 +147,8 @@ def _sync_shallow(url: str, branch: str, checkout_path: Path, *, env: Mapping[st
         if not init_result.is_successful:
             return SyncResult(False, f"'git init' failed: {init_result.stderr.strip()}")
     remote_result = run_command(["git", "remote"], cwd=checkout_path, env=env, timeout=_GIT_TIMEOUT)
+    if not remote_result.is_successful:
+        return SyncResult(False, f"'git remote' failed: {remote_result.stderr.strip()}")
     verb = "set-url" if "origin" in remote_result.stdout.split() else "add"
     origin_result = run_command(
         ["git", "remote", verb, "origin", url], cwd=checkout_path, env=env, timeout=_GIT_TIMEOUT

@@ -405,7 +405,7 @@ Every command uses the same four codes, so a pipeline can react without parsing 
 | 0    | Success. A policy under `enforcement: warn` that is breached still exits 0.                                                              | Continue.                            |
 | 1    | System failure: a source or remote could not be fetched, or a path could not be cleaned.                                                 | A retry can help.                    |
 | 2    | The pipeline itself is wrong: not inside a solution, unknown deployment, a bad flag or `--pin`, or `policy check` with nothing to check. | Fix the workflow.                    |
-| 3    | The content failed: a validation error, a value that did not resolve, a gate breach, a required tool missing or too old, a failed step, or `deploy status --check` finding a deployment behind. | Fix the cause. Do not retry blindly. |
+| 3    | The content failed: a validation error, a value that did not resolve, a gate breach, a required tool missing or too old, a failed step, or `deploy status --check` finding a deployment behind (or no deployment to check). | Fix the cause. Do not retry blindly. |
 
 Add `--output json` (or set `STRATA_OUTPUT=json`) when a later step parses the result. It writes
 exactly one JSON document to stdout, on success and on failure, and `--follow` output moves to

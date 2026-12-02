@@ -293,6 +293,19 @@ def test_a_pin_deploy_whose_document_is_gone_is_unknown_naming_it(shop: Path, si
     assert row.reason is not None and "'ring-old'" in row.reason
 
 
+def test_a_deployment_listing_a_missing_document_is_unknown_not_behind_on_every_pin(shop: Path, sink: Path):
+    """`promote status --deployed` does not require a valid solution: composing without the missing document would
+    show each of its pins as removed."""
+    _record(sink, "qas-contoso", "20261128-091240", pins=QAS_CONTOSO)
+    _deployment(shop, "qas-contoso", "contoso", "[ring-qas, ring-renamed]")
+    context = open_solution(shop)  # not require_valid(): the listing is a validation error
+
+    row = {row.deployment: row for row in deployed_state(context, "qas-contoso").rows}["qas-contoso"]
+
+    assert (row.state, row.differences) == ("unknown", ())
+    assert row.reason is not None and "'ring-renamed'" in row.reason
+
+
 # ---------------------------------------------------------------------------
 # Which record counts (D1, D5, D6)
 # ---------------------------------------------------------------------------
@@ -315,6 +328,18 @@ def test_a_failed_deploy_after_a_success_is_the_last_attempt_not_the_state(shop:
     assert row.deployed_at == "2026-11-28T09:12:40+00:00"
     assert row.last_attempt is not None
     assert (row.last_attempt.status, row.last_attempt.failed_step) == ("partial", "apply_apps")
+
+
+def test_a_record_of_another_action_is_neither_the_state_nor_the_last_attempt(shop: Path, sink: Path):
+    _record(sink, "qas-contoso", "20261128-091240", pins=QAS_CONTOSO)
+    _record(
+        sink, "qas-contoso", "20261130-140211", pins={**QAS_CONTOSO, "assets/contoso-api": "v9.9.9"}, action="build"
+    )
+
+    row = _rows(shop, "qas-contoso")["qas-contoso"]
+
+    assert (row.state, row.last_attempt) == ("current", None)
+    assert row.deployed_at == "2026-11-28T09:12:40+00:00"
 
 
 def test_a_later_success_hides_a_fixed_failure(shop: Path, sink: Path):
@@ -477,6 +502,28 @@ def test_a_manifest_in_another_deployments_folder_falls_back_to_reading_every_re
     assert "deploy_status_full_read" in {item.code for item in result.diagnostics.items}
 
 
+def test_a_full_read_after_an_indexed_start_parses_no_record_twice(shop: Path, sink: Path):
+    """qas-contoso is decided through the index (reading an unreadable record on the way); qas-fabrikam's folder then
+    holds another deployment's record, which switches to the full read."""
+    _record(sink, "qas-contoso", "20261128-091240", pins=QAS_CONTOSO)
+    broken = sink / "records" / "shop" / "qas-contoso" / "20261130-140211" / "_manifest.json"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("{not json", encoding="utf-8")
+    _record(sink, "qas-contoso", "20261129-091240", pins=QAS_CONTOSO, folder="renamed", status="failed")
+    (sink / "records" / "shop" / "renamed").rename(sink / "records" / "shop" / "qas-fabrikam")
+
+    result = deployed_state(_context(shop), ring="qas")
+
+    codes = [item.code for item in result.diagnostics.items]
+    assert "deploy_status_full_read" in codes
+    assert codes.count("audit_read_manifest_unparseable") == 1
+    assert result.parsed == 3  # every record once
+    rows = {row.deployment: row for row in result.rows}
+    assert rows["qas-contoso"].state == "current"
+    assert rows["qas-contoso"].last_attempt is not None  # the failed run found in qas-fabrikam's folder
+    assert rows["qas-fabrikam"].state == "never"
+
+
 def test_an_unparseable_record_is_skipped_with_a_warning(shop: Path, sink: Path):
     _record(sink, "qas-contoso", "20261128-091240", pins=QAS_CONTOSO)
     broken = sink / "records" / "shop" / "qas-contoso" / "20261130-140211" / "_manifest.json"
@@ -547,6 +594,37 @@ def test_cli_check_passes_when_every_deployment_is_current(shop: Path, sink: Pat
     result = _status(shop, "qas-contoso", "--check")
 
     assert result.exit_code == EXIT_SUCCESS, result.output
+
+
+def test_cli_a_failed_restricted_run_shows_both_its_failure_and_its_restriction(shop: Path, sink: Path):
+    _record(sink, "qas-contoso", "20261128-091240", pins=QAS_CONTOSO)
+    _record(
+        sink,
+        "qas-contoso",
+        "20261130-140211",
+        pins=QAS_CONTOSO,
+        status="failed",
+        restricted={"stages": ["apply_apps"]},
+        stages=[{"name": "apply_apps", "status": "failed"}],
+    )
+    _record(sink, "qas-fabrikam", "20261128-091400", pins=QAS_CONTOSO)
+    _record(sink, "qas-fabrikam", "20261130-140300", pins=QAS_CONTOSO, restricted={"stages": ["apply_apps"]})
+
+    result = _status(shop, "--ring", "qas")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "(last deploy failed at apply_apps, restricted to --stage apply_apps, 2026-11-30T14:02:11+00:00)" in (
+        result.output
+    )
+    assert "(last run restricted to --stage apply_apps, 2026-11-30T14:03:00+00:00)" in result.output
+
+
+def test_cli_check_fails_when_no_deployment_matches(shop: Path, sink: Path):
+    """A gate that checked nothing must not pass."""
+    result = _status(shop, "--ring", "qas", "--key", "assets/nobody-*", "--check")
+
+    assert result.exit_code == EXIT_VALIDATION, result.output
+    assert "verified nothing" in result.output
 
 
 def test_cli_an_unknown_key_category_exits_2(shop: Path, sink: Path):
@@ -659,6 +737,13 @@ def test_promote_status_without_deployed_reads_no_sink_and_adds_no_column(shop: 
     assert console.exit_code == EXIT_SUCCESS, console.output
     assert _table_header(console.output).split() == ["ring", "order", "wave", "target", "version", "status", "owner"]
     assert all("deployed" not in row for row in json.loads(as_json.output)["data"]["rows"])
+    assert sink_reads == []
+
+
+def test_promote_status_deployed_with_no_row_reads_no_sink(shop: Path, sink: Path, sink_reads):
+    result = _promote_status(shop, "--key", "assets/nobody-*", "--deployed")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
     assert sink_reads == []
 
 

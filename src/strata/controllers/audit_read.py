@@ -309,14 +309,22 @@ def _iter_manifests(search_root: Path, diagnostics: Diagnostics) -> Iterator[Dep
     the whole command — one bad record must not hide every good one.
     """
     for manifest_path in sorted(search_root.rglob(MANIFEST_FILENAME)):
-        try:
-            yield DeploymentManifestModel.model_validate_json(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, PydanticValidationError, ValueError) as exc:
-            diagnostics.warning(
-                f"could not read audit record: {exc}",
-                source=str(manifest_path),
-                code="audit_read_manifest_unparseable",
-            )
+        manifest = read_manifest(manifest_path, diagnostics)
+        if manifest is not None:
+            yield manifest
+
+
+def read_manifest(manifest_path: Path, diagnostics: Diagnostics) -> DeploymentManifestModel | None:
+    """Parse one `_manifest.json`, or warn and return None: the parse policy every reader of the sink shares."""
+    try:
+        return DeploymentManifestModel.model_validate_json(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, PydanticValidationError, ValueError) as exc:
+        diagnostics.warning(
+            f"could not read audit record: {exc}",
+            source=str(manifest_path),
+            code="audit_read_manifest_unparseable",
+        )
+        return None
 
 
 def _parse_range_bound(value: str | None, flag_name: str, *, end_of_day: bool = False) -> datetime | None:

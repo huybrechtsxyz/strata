@@ -236,6 +236,23 @@ def test_shallow_ls_remote_failure_is_reported(tmp_path: Path, monkeypatch):
     assert "ls-remote" in result.detail and "auth failed" in result.detail
 
 
+def test_shallow_git_remote_failure_is_reported_not_hidden_behind_remote_add(tmp_path: Path, monkeypatch):
+    captured: list[list[str]] = []
+
+    def _fake_run_command(args, *, cwd=None, env=None, timeout=60, input=None, line_callback=None):
+        captured.append(list(args))
+        failed = list(args) == ["git", "remote"]
+        return CommandResult(returncode=1 if failed else 0, stdout="", stderr="not a git repository" if failed else "")
+
+    monkeypatch.setattr(git_checkout_module, "run_command", _fake_run_command)
+
+    result = ensure_synced_checkout("https://example.com/org/repo.git", "audit", tmp_path / "c", shallow=True)
+
+    assert not result.success
+    assert result.detail == "'git remote' failed: not a git repository"
+    assert captured[-1] == ["git", "remote"]
+
+
 def _git_available() -> bool:
     try:
         subprocess.run(["git", "--version"], capture_output=True, timeout=10, check=False)

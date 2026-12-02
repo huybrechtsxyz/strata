@@ -165,9 +165,10 @@ def promote_status(
         run.step(f"found {len(rows)} row(s) across {len(workspaces)} workspace(s)")
 
         counts: list[DeployedCount | None] | None = None
-        if deployed:
-            # One read of the sink for every row: the deployed state of the workspace's deployments (or all of them).
-            state = deployed_state(context, workspace=workspace)
+        if deployed and rows:
+            # One read of the sink for every row: the deployed state of the workspace's deployments (or all of them),
+            # narrowed by --key to those that use a matching pin, the only ones a row counts.
+            state = deployed_state(context, workspace=workspace, keys=keys)
             diagnostics.extend(state.diagnostics)
             by_name = {item.deployment: item for item in state.rows}
             counts = [

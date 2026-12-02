@@ -25,15 +25,14 @@ from pathlib import Path
 from typing import Literal
 
 from packaging.version import InvalidVersion, Version
-from pydantic import ValidationError as PydanticValidationError
 
-from strata.controllers.audit_read import failed_step, read_sink_checkout, readable_sink
+from strata.controllers.audit_read import failed_step, read_manifest, read_sink_checkout, readable_sink
 from strata.controllers.audit_run import MANIFEST_FILENAME
 from strata.controllers.deployment_resolution import deployment_of, list_deployments, resolve_deployment_chains
 from strata.controllers.pinnable_targets import TargetCache, pinnable_targets
 from strata.controllers.promotion_controller import check_key_patterns, select_keys
 from strata.controllers.solution_context import SolutionContext
-from strata.controllers.version_composition import compose_versions
+from strata.controllers.version_composition import compose_versions, deployment_version
 from strata.models.audit_manifest_model import DeploymentManifestModel
 from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import DeploymentModel
@@ -297,14 +296,16 @@ def _pinned_now(
     A `--pin` deploy is compared with the documents it was given, as they are now; any other with what the deployment
     lists now (D4)."""
     index = context.controller.index
-    if manifest.pinned_by == "--pin":
-        names = list(manifest.versions or [])
-        missing = [document for document in names if index.get(PlatformKind.VERSION, document) is None]
-        if missing:
-            return f"version document {', '.join(repr(document) for document in missing)} of its last deploy no longer exists"
-    else:
-        names = model.spec.version_names()
-    version, _findings = compose_versions(index, names, label=model.meta.name)  # strata validate reports findings
+    by_pin = manifest.pinned_by == "--pin"
+    names = list(manifest.versions or []) if by_pin else model.spec.version_names()
+    # Composition skips a missing document: comparing without it would show its pins as removed.
+    missing = ", ".join(repr(document) for document in names if index.get(PlatformKind.VERSION, document) is None)
+    if missing and by_pin:
+        return f"version document {missing} of its last deploy no longer exists"
+    if missing:
+        return f"version document {missing} it lists does not exist"
+    # strata validate reports the composition's findings
+    version = compose_versions(index, names, label=model.meta.name)[0] if by_pin else deployment_version(index, model)
     if version is None:
         return {}
     return {
@@ -319,6 +320,7 @@ class _Records:
 
     def __init__(self, root: Path | None, result: DeployedState) -> None:
         self._result = result
+        self._parsed: dict[Path, DeploymentManifestModel | None] = {}  # a fallback re-reads none of these
         self._folders: dict[str, list[Path]] = {}
         self._everything: dict[str, list[DeploymentManifestModel]] | None = None
         if root is None or not root.is_dir():
@@ -344,10 +346,13 @@ class _Records:
         return self._everything is not None
 
     def decide(self, deployment: str) -> tuple[DeploymentManifestModel | None, LastAttempt | None]:
-        """The record that decides `deployment`'s state, and the newer last attempt, if any."""
+        """The record that decides `deployment`'s state, and the newer last attempt, if any. Only deploy and destroy
+        records count: a record of another action says nothing about what runs."""
         newest_first = self._newest_first(deployment)
         latest: DeploymentManifestModel | None = None
         for manifest in newest_first:
+            if manifest.action not in ("deploy", "destroy"):
+                continue
             latest = latest or manifest
             if manifest.status == "success" and manifest.restricted is None:
                 attempt = None if manifest is latest else _attempt(latest)
@@ -392,14 +397,12 @@ class _Records:
         self._everything = grouped
 
     def _parse(self, path: Path) -> DeploymentManifestModel | None:
-        self._result.parsed += 1
-        try:
-            return DeploymentManifestModel.model_validate_json(path.read_text(encoding="utf-8"))
-        except (OSError, PydanticValidationError, ValueError) as exc:
-            self._result.diagnostics.warning(
-                f"could not read audit record: {exc}", source=str(path), code="audit_read_manifest_unparseable"
-            )
-            return None
+        """Parse `path` once, as `audit status` does: a full read after an indexed start neither parses a record again
+        nor warns about an unreadable one twice."""
+        if path not in self._parsed:
+            self._result.parsed += 1
+            self._parsed[path] = read_manifest(path, self._result.diagnostics)
+        return self._parsed[path]
 
 
 def _attempt(manifest: DeploymentManifestModel) -> LastAttempt:

@@ -84,7 +84,8 @@ document do not make any manifest larger.
 ### D3 — Read from the git audit sink, with the layout as the index
 
 `deploy status` resolves the sink as `audit status` does (`readable_sink()`, `read_sink_checkout()` in
-`audit_read.py`). Per deployment it keeps:
+`audit_read.py`). Per deployment, among its deploy and destroy records (a record of any other action says nothing
+about what runs), it keeps:
 
 - the latest manifest that is `action: deploy`, `status: success` and not `restricted`: the deployed state (D1);
 - the latest manifest of any kind, when it is newer: the last attempt (D6);
@@ -148,12 +149,15 @@ holds):
 | `destroyed` | a successful destroy is newer than the last deploy (D5)      |
 | `unknown`   | no pins to compare, with the reason shown                    |
 
-`unknown` has three reasons:
+`unknown` has four reasons:
 
 - the deploy was recorded by a strata older than 2.15, told apart by the manifest's `version`; such a manifest holds
   no pins. A 2.15 manifest with neither `pins` nor `versions` is a deploy without a version and is compared as `{}`;
 - the manifest has `versions` but no `pins`: the build's `version.yaml` was missing or unreadable;
-- a document a `--pin` deploy was given no longer exists.
+- a document a `--pin` deploy was given no longer exists;
+- a document the deployment lists does not exist. `deploy status` refuses an invalid solution first, but
+  `promote status --deployed` does not, and composition skips a missing document: without this reason every pin it
+  held would show as removed.
 
 For `behind`, the differing keys print as `~ key deployed -> pinned`, `+ key pinned` (new pin) or `- key deployed`
 (pin removed: the target falls back to its declared value). A `+` key may already run that value (the target's own
@@ -164,7 +168,9 @@ K10), and narrows the **rows** to deployments that use a matching target: a depl
 neither a trivial `current` nor a `never` that fails the gate.
 
 Without `--check` the command exits 0. With it, each `behind` or `never` row (after `--key`) becomes an error
-finding, `deployment_behind` or `deployment_never`, and the run exits 3, as `version update --check` does.
+finding, `deployment_behind` or `deployment_never`, and the run exits 3, as `version update --check` does. A
+`--check` that selects no deployment (a `DEPLOYMENT` that is not deployable, filters or `--key` matching nothing)
+also exits 3 (`deploy_status_nothing_checked`): a gate that verified nothing must not pass.
 
 JSON: `deployments: [{deployment, workspace, ring, state, reason, deployed_at, deployed_by, execution_id,
 differences, last_attempt}]` and `behind: [names]`, the list a pipeline redeploys, as `promote apply` gives
@@ -191,6 +197,7 @@ When the latest manifest is not the deployed state (a failed, partial or restric
 ```text
 qas-contoso  behind  2026-11-28T09:12:40Z  svc-pipeline  (last attempt failed at apply_apps, 2026-11-30T14:02:11Z)
 qas-contoso  behind  2026-11-28T09:12:40Z  svc-pipeline  (last run restricted to --stage apply_apps, 2026-11-30T14:02:11Z)
+qas-contoso  behind  2026-11-28T09:12:40Z  svc-pipeline  (last deploy failed at apply_apps, restricted to --stage apply_apps, 2026-11-30T14:02:11Z)
 ```
 
 A later complete, successful deploy is newer, so a failure that was fixed never shows. Without it, `behind` could
@@ -371,6 +378,16 @@ deploys at 300 deployments. The slow test asserts the parse count (300, each dep
   decided again. `git fetch --depth` is ignored for a plain local path, so the round-trip test uses a `file://`
   URL. In D7, deployments not running a value are named with what they run (`v1.3.0` says more than `behind`), and
   the slot's deployment list stays out of the JSON (an existing test comparing whole rows caught it).
+- **A code review** (2026-12-02) found: a record of another action (`build`, which the model allows) could decide
+  the state; a deployment listing a missing document showed every pin as removed under `promote status --deployed`;
+  a failed restricted run showed only its restriction; `--check` passed when it selected nothing; after a fallback
+  to the full read, records read through the index were parsed again and an unreadable one warned twice; the full
+  read repeated `audit status`'s parse policy instead of sharing it (now `read_manifest()`); `_pinned_now()` repeated
+  `deployment_version()`; `promote status --deployed` read every deployment when `--key` narrowed the rows, and the
+  sink when no row remained; `git remote`'s failure was hidden. All fixed. Not changed: the extra `ls-remote` round
+  trip (dropping it means parsing git's localized error text to tell a missing branch from a failure), and
+  `extra="forbid"` making strata 2.14 reject 2.15 manifests, which every release that added a manifest field has
+  done; a policy for all records, not this design's.
 - **The threshold is `Version("2.15")`**, not the full release number: a guard test forbids the current version
   string in the source, and 2.15.0 was the current version.
 - **Phases shipped together.** The plan released the manifest fields first, so records would build up before the
