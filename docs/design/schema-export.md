@@ -88,7 +88,7 @@ Verified by driving the installed YAML language server (not by reading its code)
 | `test_scaffold_controller.py`           | The skill's kind table differs from the root descriptions, the "where does it go" map names a `kind.spec.field` that does not exist, a value-token kind is not explained, or an exported schema carries a title.             |
 
 Not tested: the per-type `configuration` keys listed on the integration `configuration` description (webhook, otel,
-sentinel, infisical, aikido), which come from what each class reads.
+sentinel, infisical, aikido, claude, copilot), which come from what each class reads.
 
 ### The agent skill
 

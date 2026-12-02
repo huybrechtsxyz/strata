@@ -24,6 +24,15 @@ real integration (Infisical, Azure Key Vault, Azure App Configuration).
   (a platform's open issues for a container image) back the workspace's `release_gate_policy` and
   `image_gate_policy` (see [how-to/security-gates.md](../how-to/security-gates.md)); `type: aikido`
   provides both, one document per credential.
+  `review` (a model's advisory review of command output) is provided by `type: claude` (the Claude API, or
+  Claude on Microsoft Foundry; needs `pip install 'xyz-strata[ai]'`) and `type: copilot` (GitHub Copilot's
+  models, through GitHub Models). Both need `configuration.model`. `claude` takes `platform` (`api` or
+  `foundry`), `resource` (Foundry), `effort`, `http_timeout` and `max_retries`, and authenticates with
+  `api_key`, or on Foundry with Entra ID (`managed_identity`, `cli`); without an `authentication` block the
+  SDK reads its own environment variables. `copilot` takes `organization` (to bill an organization),
+  `http_timeout` and `max_retries`, and authenticates with `token`, else `GITHUB_TOKEN` or `GH_TOKEN`.
+  `strata integration check` proves the credentials and the model without writing anything. Nothing calls
+  a review integration yet: the plan review that uses it is in progress
   `scanner` is declared by `type: trivy`, `type: grype` (the `cve_policy` scanner) and
   `type: checkov` (the `checkov_policy` scanner). Declaring one fixes which tool the policy uses
   (Trivy before Grype when both are declared) and lets you require it and pin its version; without

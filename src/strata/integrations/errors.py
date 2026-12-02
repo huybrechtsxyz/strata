@@ -48,6 +48,20 @@ class GateNotFoundError(IntegrationError):
         self.reason = reason
 
 
+class ReviewUnavailableError(IntegrationError):
+    """A model gave no usable review (docs/work/ai-output-review.md, principle 4).
+
+    Every failure of `ReviewIntegration.complete()` is this one type, since the engine treats them all the same
+    way: one warning, and the command carries on. `reason` is a short, stable code for the audit event and tests:
+    `not_installed`, `not_configured`, `credentials`, `unreachable`, `rate_limited`, `refused`, `truncated`,
+    `invalid_answer` or `api_error`. The message never carries the request's content.
+    """
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 class GateTimeoutError(IntegrationError):
     """A release-gate platform gave no verdict within the request's timeout (docs/design/security-gates.md D1)."""
 

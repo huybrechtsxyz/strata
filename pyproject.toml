@@ -46,6 +46,8 @@ otel = [
     "opentelemetry-exporter-otlp-proto-http>=1.24",
 ]
 azure-monitor = ["azure-monitor-opentelemetry>=1.6"]
+# The `claude` review integration (docs/work/ai-output-review.md); `copilot` needs nothing extra.
+ai = ["anthropic>=2.9,<3"]
 docs = [
     "sphinx",
     "sphinx-toggleprompt",

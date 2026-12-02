@@ -51,6 +51,8 @@ _KNOWN: dict[str, tuple[str, str]] = {
     "otel": ("strata.integrations.otel", "OtelIntegration"),
     "sentinel": ("strata.integrations.sentinel", "SentinelIntegration"),
     "aikido": ("strata.integrations.aikido", "AikidoIntegration"),
+    "claude": ("strata.integrations.claude", "ClaudeIntegration"),
+    "copilot": ("strata.integrations.copilot", "CopilotIntegration"),
     "git": ("strata.integrations.git_cli", "GitIntegration"),
     "trivy": ("strata.integrations.cve_scanner", "TrivyIntegration"),
     "grype": ("strata.integrations.cve_scanner", "GrypeIntegration"),

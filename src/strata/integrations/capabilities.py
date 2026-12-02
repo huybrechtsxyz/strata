@@ -26,6 +26,7 @@ from strata.integrations.resolved_context import (
     SecretMetadata,
     ValueResolution,
 )
+from strata.integrations.review_types import ReviewAnswer, ReviewRequest
 from strata.integrations.security_findings import ImageLookup, ImageRef, ReleaseGateOutcome, ReleaseGateRequest
 from strata.models.integration_model import Capability
 from strata.models.namespace_model import NamespaceModel
@@ -711,6 +712,25 @@ class ImageFindingsIntegration(Integration):
         """
 
 
+class ReviewIntegration(Integration):
+    """Capability: `review`. One call to a model for an advisory review (docs/work/ai-output-review.md).
+
+    The only part that differs between providers. The prompt, the input and the answer's schema come in the request;
+    the model comes from the class's own Integration document. The answer never decides anything: the engine
+    validates it and may only use it to ask for a person.
+    """
+
+    @abstractmethod
+    def complete(self, request: ReviewRequest) -> ReviewAnswer:
+        """Send `request` and return the model's answer, parsed as JSON.
+
+        Raises:
+            strata.integrations.errors.ReviewUnavailableError: For every failure, with its `reason`: the provider's
+                package is not installed, no or rejected credentials, unreachable, rate limited, the model refused,
+                the answer was cut off or is not a JSON object.
+        """
+
+
 class CredentialedIntegration(Integration):
     """Not a capability: an integration whose `spec.authentication` keys strata resolves before use.
 
@@ -768,6 +788,7 @@ CAPABILITY_ABCS: dict[str, type[Integration]] = {
     Capability.KEY_VALUE: KeyValueStoreIntegration,
     Capability.RELEASE_GATE: ReleaseGateIntegration,
     Capability.IMAGE_FINDINGS: ImageFindingsIntegration,
+    Capability.REVIEW: ReviewIntegration,
 }
 
 
