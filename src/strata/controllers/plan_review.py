@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plan review without AI (docs/work/ai-output-review.md, P2): reduce each step's `<step>.plan.json`, count it,
+"""The plan review without AI (docs/design/ai-output-review.md, P2): reduce each step's `<step>.plan.json`, count it,
 apply strata's rule, and render the summary.
 
 Everything here is strata's own fact: the addresses, the actions, Terraform's reasons. The reduction is an

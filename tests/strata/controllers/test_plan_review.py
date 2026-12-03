@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 of docs/work/ai-output-review.md: reduce, count and judge the plan documents, without AI."""
+"""P2 of docs/design/ai-output-review.md: reduce, count and judge the plan documents, without AI."""
 
 import json
 from pathlib import Path

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P5b of docs/work/ai-output-review.md: `strata deploy explain`, the explanation of a failed deploy on demand.
+"""P5b of docs/design/ai-output-review.md: `strata deploy explain`, the explanation of a failed deploy on demand.
 
 Records are written into `test_deployed_state`'s sink; the model is a fake `review` integration; the command runs
 through the CLI. Each test names the decision (H2-H7) it holds.

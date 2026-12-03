@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P1 of docs/work/ai-output-review.md: every saved Terraform plan gets `<step>.plan.json` beside `<step>.tfplan`.
+"""P1 of docs/design/ai-output-review.md: every saved Terraform plan gets `<step>.plan.json` beside `<step>.tfplan`.
 
 `terraform` is a scripted fake (`run_command`): `show -json` answers per test. `deploy plan` is
 `deploy_run(dry_run=True)`, so the dry-run tests cover it.

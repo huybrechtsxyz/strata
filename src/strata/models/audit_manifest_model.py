@@ -281,7 +281,7 @@ class FailureEvidenceModel(PlatformBaseModel):
 
 class FailureExplanationModel(PlatformBaseModel):
     """`_explain.json`, beside the manifest of a failed or partial run: the AI's explanation of the failure
-    (docs/work/ai-output-review.md, P5), read from the run's record only. `_explain.md` is its rendering."""
+    (docs/design/ai-output-review.md, P5), read from the run's record only. `_explain.md` is its rendering."""
 
     integration: str = Field(description="The `review` integration document that wrote it")
     provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
@@ -323,7 +323,7 @@ class DeploymentChangesNoteModel(PlatformBaseModel):
 
 class DeploymentChangesModel(PlatformBaseModel):
     """`_changes.json`, beside the manifest of a deploy that changed a pin: the AI paragraph the deployment README
-    shows under "Changes since the previous deploy" (docs/work/ai-output-review.md, P7b). Written once, when the deploy
+    shows under "Changes since the previous deploy" (docs/design/ai-output-review.md, P7b). Written once, when the deploy
     is recorded; the README reads it again on every later rewrite, so it never changes and nothing calls a model
     twice. Not in the manifest: the manifest is sealed before the sink is read, and the paragraph needs the previous
     deploy, which only the sink holds."""

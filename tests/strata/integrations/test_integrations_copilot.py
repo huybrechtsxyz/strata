@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the `copilot` review integration, through GitHub Models (docs/work/ai-output-review.md).
+"""Tests for the `copilot` review integration, through GitHub Models (docs/design/ai-output-review.md).
 
 Offline: `strata.integrations.copilot.http_request` is replaced by a scripted fake and `sleep` is injected. The
 shapes follow GitHub's `gh-models` CLI (`internal/azuremodels`).

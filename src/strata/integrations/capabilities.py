@@ -586,7 +586,7 @@ class InfraIntegration(Integration):
     def plan_document(
         self, path: Path, plan_file: str, *, env: Mapping[str, str] | None = None, timeout: int = 600
     ) -> str | None:
-        """The saved plan `plan_file` as the tool's own JSON, for the plan review (docs/work/ai-output-review.md, P1).
+        """The saved plan `plan_file` as the tool's own JSON, for the plan review (docs/design/ai-output-review.md, P1).
 
         Called right after a successful `plan()`, while the working directory is initialised. The document holds
         every value in clear text, as the saved plan does: an implementation must never stream it.
@@ -730,7 +730,7 @@ class ImageFindingsIntegration(Integration):
 
 
 class ReviewIntegration(Integration):
-    """Capability: `review`. One call to a model for an advisory review (docs/work/ai-output-review.md).
+    """Capability: `review`. One call to a model for an advisory review (docs/design/ai-output-review.md).
 
     The only part that differs between providers. The prompt, the input and the answer's schema come in the request;
     the model comes from the class's own Integration document. The answer never decides anything: the engine

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The AI paragraph of the deployment README: what changed since the previous deploy (docs/work/ai-output-review.md,
+"""The AI paragraph of the deployment README: what changed since the previous deploy (docs/design/ai-output-review.md,
 P7b; docs/design/audit-trail.md, "The deployment README").
 
 The README's facts are strata's (P7). With `review.readme: true` on the workspace, a deploy that changes a pin adds

@@ -134,7 +134,7 @@ class Capability(StrEnum):
     RELEASE_GATE = "release_gate"  #: Pass/fail verdict for a repository at a commit
     # Same design, same "not scanner" reasoning: a lookup of a remote service's open issues.
     IMAGE_FINDINGS = "image_findings"  #: Open security issues for a container image
-    # docs/work/ai-output-review.md: one call to a model for an advisory review of a command's output. The answer
+    # docs/design/ai-output-review.md: one call to a model for an advisory review of a command's output. The answer
     # never decides anything; the provider (Claude, GitHub Copilot) is the integration's type.
     REVIEW = "review"  #: A model's advisory review of command output, as JSON matching a given schema
 

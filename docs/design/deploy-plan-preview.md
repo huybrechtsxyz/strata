@@ -252,7 +252,7 @@ plan also gets `<step>.plan.json` beside it: `terraform show -json
 <step>.tfplan` (or `tofu`), run straight after the plan, while the
 directory is initialised (`InfraIntegration.plan_document()`; `None` for
 a tool with no JSON plan). It is the input of the plan review
-(`ai-output-review.md`, work doc, P1). It holds every value in clear
+([ai-output-review.md](ai-output-review.md), "The plan as JSON"). It holds every value in clear
 text, as the `.tfplan` does, so it is never streamed and never
 published; a failing `show` is a warning (`plan_document_unavailable`),
 never a failed deploy. Planning again removes the old document first,

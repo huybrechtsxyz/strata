@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P5 of docs/work/ai-output-review.md: the AI's explanation of a failed deploy (U2).
+"""P5 of docs/design/ai-output-review.md: the AI's explanation of a failed deploy (U2).
 
 The input, the masking, the answer's check and the rendering are pure and tested on manifests built here; the call
 goes to a fake `review` integration (no network, no SDK); the run is tested end to end through `deploy run` with a

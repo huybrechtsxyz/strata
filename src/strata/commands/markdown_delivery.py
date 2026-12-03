@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hand a Markdown page to whoever asked: printed, written to `--out FILE`, or shown on the pipeline run with
 `--summary`. Shared by `deploy status --format markdown`, `deploy explain`, and the plan review and the failure
-explanation of the deploy commands (docs/work/ai-output-review.md); strata never commits the page.
+explanation of the deploy commands (docs/design/ai-output-review.md); strata never commits the page.
 """
 
 from collections.abc import Callable, Mapping

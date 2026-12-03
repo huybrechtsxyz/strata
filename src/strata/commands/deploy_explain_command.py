@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`strata deploy explain` - the AI's explanation of a failed deploy, on demand (docs/work/ai-output-review.md, P5b).
+"""`strata deploy explain` - the AI's explanation of a failed deploy, on demand (docs/design/ai-output-review.md, P5b).
 
 The command layer over `controllers/deployment_explain_read.py`. Reads the solution's git audit sink, like `strata
 deploy status`; every error it can raise is a `StrataError`, which `command_run()` maps to its exit code.

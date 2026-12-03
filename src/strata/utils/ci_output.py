@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hand values and a summary to the CI run executing this process (docs/work/ai-output-review.md, P2).
+"""Hand values and a summary to the CI run executing this process (docs/design/ai-output-review.md, P2).
 
 Azure Pipelines reads logging commands from the job's output: `##vso[task.setvariable ...;isOutput=true]` and
 `##vso[task.uploadsummary]`. GitHub Actions reads files it names in `$GITHUB_OUTPUT` and `$GITHUB_STEP_SUMMARY`.

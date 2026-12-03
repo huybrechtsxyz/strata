@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P7 of docs/work/ai-output-review.md: the deployment README a git audit sink keeps beside a deployment's records.
+"""P7 of docs/design/ai-output-review.md: the deployment README a git audit sink keeps beside a deployment's records.
 
 The renderer is pure and tested on manifests built here; the push is tested with real `git`, on both sink paths
 (strata's own clone of a `reference` remote, and a pipeline's checkout of a `path` remote), and once end to end

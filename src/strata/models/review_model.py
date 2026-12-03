@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plan review's settings (docs/work/ai-output-review.md, P2 and P4).
+"""The plan review's settings (docs/design/ai-output-review.md, P2 and P4).
 
 `WorkspaceSpecModel.review`. Not a `*_policy`: it never passes or fails a command; it says when a person should look
 at a plan before it is applied, and the pipeline turns that into an approval.
@@ -21,7 +21,7 @@ class ReviewAskForPersonModel(PlatformBaseModel):
     applied. A plan document strata cannot read always sets it.
 
     Design notes:
-    D9 of docs/work/ai-output-review.md: strata's deterministic rule (P2) and the AI's threshold (P4).
+    D9 of docs/design/ai-output-review.md: strata's deterministic rule (P2) and the AI's threshold (P4).
     """
 
     destroy: bool = Field(default=True, description="A resource the plan destroys sets `required`")
@@ -51,7 +51,7 @@ class ReviewModel(PlatformBaseModel):
     `integration`, a model adds an advisory section: a risk, a summary and a note per replace and destroy.
 
     Design notes:
-    docs/work/ai-output-review.md. Omitted, `--summary` uses the defaults below, without AI.
+    docs/design/ai-output-review.md. Omitted, `--summary` uses the defaults below, without AI.
     """
 
     schema_rules: ClassVar[tuple[str, ...]] = (

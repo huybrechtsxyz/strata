@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The AI section of the plan review (docs/work/ai-output-review.md, P4).
+"""The AI section of the plan review (docs/design/ai-output-review.md, P4).
 
 One call, never an agent: strata's versioned prompt frame plus the team's instructions, the redacted payload
 (`review_redaction.review_payload()`), and an answer held to `ANSWER_SCHEMA`. The answer is checked again here,
@@ -252,7 +252,7 @@ def ask_model(
     log_fields: Callable[[A], Mapping[str, Any]] | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Asked[A]:
-    """One call to a `review` integration, shared by every AI use (docs/work/ai-output-review.md): bind it
+    """One call to a `review` integration, shared by every AI use (docs/design/ai-output-review.md): bind it
     (`prepare_call()`), build the masked `content` (after the credentials' own secrets joined `secrets`), call it
     with `schema`, and `read` the answer, which checks it.
 

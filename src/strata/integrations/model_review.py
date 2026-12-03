@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What every model-backed `review` integration shares (docs/work/ai-output-review.md, "Providers").
+"""What every model-backed `review` integration shares (docs/design/ai-output-review.md, "Providers").
 
 `claude` and `copilot` differ in how they reach a model, not in what a review integration is: an Integration document
 whose `configuration.model` names the model (no default, D6), `http_timeout` and `max_retries`, key references bound

@@ -811,7 +811,7 @@ class WorkspaceSpecModel(PlatformBaseModel):
         None,
         description="What `deploy plan --summary` counts as needing a person's approval. Omit it to ask for one on "
         "every destroy and every replace.\n\n"
-        "Design notes: docs/work/ai-output-review.md (P2). Not a `*_policy`: it never fails a command, it sets the "
+        "Design notes: docs/design/ai-output-review.md (P2). Not a `*_policy`: it never fails a command, it sets the "
         "pipeline's `required` output.",
     )
     sbom: WorkspaceSbomModel | None = Field(

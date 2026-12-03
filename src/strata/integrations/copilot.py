@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GitHub Copilot's models as a `review` integration, through GitHub Models (docs/work/ai-output-review.md).
+"""GitHub Copilot's models as a `review` integration, through GitHub Models (docs/design/ai-output-review.md).
 
 A plain HTTP call: no extra package. The request and response shapes follow GitHub's own `gh-models` CLI
 (`internal/azuremodels`): `POST https://models.github.ai/inference/chat/completions`, or

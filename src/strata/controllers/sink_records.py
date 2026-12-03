@@ -2,7 +2,7 @@
 """A git audit sink's records, read newest first per deployment (docs/design/deployed-state.md, D3).
 
 Shared by `strata deploy status` (`deployed_state.py`) and `strata deploy explain` (`deployment_explain_read.py`,
-docs/work/ai-output-review.md, P5b), which read a sink's checkout the same way:
+docs/design/ai-output-review.md, P5b), which read a sink's checkout the same way:
 
 - **The layout is the index**: a record sits at `<prefix>/<deployment>/<yyyymmdd-hhmmss>/_manifest.json`, so the
   folders are listed and a deployment's records are parsed newest first, only as far as the reader goes.
@@ -78,7 +78,7 @@ class SinkRecords:
         return self._folder.get(id(manifest))
 
     def explanation_of(self, manifest: DeploymentManifestModel) -> FailureExplanationModel | None:
-        """The AI's explanation `manifest` references, read from beside it (docs/work/ai-output-review.md, P5);
+        """The AI's explanation `manifest` references, read from beside it (docs/design/ai-output-review.md, P5);
         `None` when there is none, or it cannot be read."""
         if manifest.explanation is None or not RELATIVE_FILE.match(manifest.explanation.path):
             return None

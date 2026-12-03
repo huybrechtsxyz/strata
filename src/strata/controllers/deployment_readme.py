@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The deployment README a git audit sink keeps beside a deployment's records (docs/design/audit-trail.md,
-"The deployment README"; docs/work/ai-output-review.md, P7).
+"The deployment README"; docs/design/ai-output-review.md, P7).
 
 `<sink path>/<prefix>/<deployment>/README.md`, rewritten with every record pushed when the sink sets `readme: true`.
 A repository host shows it when the folder is opened, so it answers without strata what runs there, what the last

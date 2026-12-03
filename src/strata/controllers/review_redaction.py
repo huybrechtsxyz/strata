@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Redaction of the plan review (docs/work/ai-output-review.md, P3).
+"""Redaction of the plan review (docs/design/ai-output-review.md, P3).
 
 P2's review keeps names only, never a value, but some names come from data: a `for_each` key in an address, a map key
 in a replace path. One built from a secret would reach the pipeline's summary, and later the model. So:
@@ -142,7 +142,7 @@ def mask_payload(payload: Any, secrets: SecretValues, *, vocabulary: frozenset[s
     """`payload` (a JSON-shaped value) with every text masked and every pipeline command broken, checked by the
     canary. A text under a key in `vocabulary` is strata's own word (a state, an action) and is left as it is: a
     secret equal to one must not stop every call. Shared by the AI uses that send a record's facts
-    (docs/work/ai-output-review.md, P5, P7b, P8).
+    (docs/design/ai-output-review.md, P5, P7b, P8).
 
     Raises:
         RedactionError: A secret value is still there after masking (as written, JSON-escaped or base64-encoded).

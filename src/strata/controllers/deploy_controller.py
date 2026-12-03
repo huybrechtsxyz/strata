@@ -227,7 +227,7 @@ def tf_var_env(resolved: ValueResolution, prefix: str | None) -> dict[str, str]:
     return {f"{prefix}{key}": value for key, value in resolved.values.items()}
 
 
-#: Written next to `<step>.tfplan` by every saved plan (docs/work/ai-output-review.md, P1): the plan as the tool's
+#: Written next to `<step>.tfplan` by every saved plan (docs/design/ai-output-review.md, P1): the plan as the tool's
 #: own JSON, for the plan review. Holds every value in clear text, as the saved plan does: never published.
 PLAN_DOCUMENT_SUFFIX = ".plan.json"
 
@@ -1300,12 +1300,12 @@ def deploy_run(
             `--no-verify`. Under `destroy` the `when: [destroy]` checks run after each step's destroy, reading
             `${output:}` from the output store (D6); `dry_run`/`smoke_test` only name the checks.
         on_plan: Called once per step whose plan (or a container step's preview) succeeded, with the step as the
-            plan review reads it: its `<step>.plan.json`, or why it has none (docs/work/ai-output-review.md, P2).
+            plan review reads it: its `<step>.plan.json`, or why it has none (docs/design/ai-output-review.md, P2).
             Never called under `destroy`. Every run that plans removes the previous review from `build_path` first,
             whether or not it reviews (`plan_review.discard_review()`).
         secret_values_out: Filled with every secret value this run masks: the resolved secrets, the security gates'
             credentials and each sensitive step output, as they become known. The plan review masks its names with
-            it and checks its payload against it (docs/work/ai-output-review.md, P3).
+            it and checks its payload against it (docs/design/ai-output-review.md, P3).
 
     Returns:
         Diagnostics accumulated while resolving values, preflight-
@@ -1423,7 +1423,7 @@ def deploy_run(
     # free — `resolve_module_values()`/`resolve_compose_values()` derive
     # those from `${secret:KEY}` tokens resolved against this exact same
     # `resolved.values` dict, so no second mechanism is needed.
-    # The caller's set when it passed one: the plan review masks with it after the run (docs/work/ai-output-review.md).
+    # The caller's set when it passed one: the plan review masks with it after the run (docs/design/ai-output-review.md).
     secret_values = secret_values_out if secret_values_out is not None else SecretValues()
     secret_values.update(v for k, v in resolved.values.items() if k in secrets)
     _redact = secret_values.redact

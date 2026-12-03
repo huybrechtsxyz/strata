@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An overview of every deployment, as Markdown, on demand (docs/work/ai-output-review.md, P8).
+"""An overview of every deployment, as Markdown, on demand (docs/design/ai-output-review.md, P8).
 
 `strata deploy status --format markdown` renders `deploy status`'s rows as a page for a person or a team channel:
 the counts per state, what needs attention (behind, never deployed, unknown, or failed since the last deploy, with

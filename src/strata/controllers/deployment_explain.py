@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The AI's explanation of a failed deploy (docs/work/ai-output-review.md, P5, use case U2).
+"""The AI's explanation of a failed deploy (docs/design/ai-output-review.md, P5, use case U2).
 
 With `review.explain_failures: true` on the workspace, a failed or partial `deploy run`, `deploy apply` or
 `deploy destroy` asks the workspace's `review` integration (or `review.explain_integration`, for a reasoning model)

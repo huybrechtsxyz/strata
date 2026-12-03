@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P4b of docs/work/ai-output-review.md: the plan review in the record of the deploy that applies the reviewed plan.
+"""P4b of docs/design/ai-output-review.md: the plan review in the record of the deploy that applies the reviewed plan.
 
 `deploy plan --summary`, then `deploy apply`, through the CLI. The fake terraform writes the saved plan `-out` names,
 so the review can hash it and the apply can compare it.

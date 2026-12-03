@@ -194,7 +194,7 @@ def _overview(
     ai_integration: str | None,
     findings: Diagnostics,
 ) -> str:
-    """The overview page (docs/work/ai-output-review.md, P8), with the AI's paragraph when --ai names one."""
+    """The overview page (docs/design/ai-output-review.md, P8), with the AI's paragraph when --ai names one."""
     ai = None
     if ai_integration is not None:
         ai, found = narrate_overview(context, ai_integration, result.rows, deployment=deployment)

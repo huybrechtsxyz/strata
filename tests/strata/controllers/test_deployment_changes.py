@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P7b of docs/work/ai-output-review.md: the AI paragraph of the deployment README, on what changed since the previous
+"""P7b of docs/design/ai-output-review.md: the AI paragraph of the deployment README, on what changed since the previous
 deploy.
 
 The input and the answer's check are pure and tested on records built here; the call goes to a fake `review`

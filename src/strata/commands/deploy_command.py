@@ -330,7 +330,7 @@ _no_verify_option = click.option(
 )
 
 #: `deploy plan`/`deploy run --dry-run`: count the plans and say whether a person should approve them
-#: (docs/work/ai-output-review.md, P2).
+#: (docs/design/ai-output-review.md, P2).
 _summary_option = click.option(
     "--summary",
     is_flag=True,
@@ -660,7 +660,7 @@ def _publish_plan_review(
 
 
 def _publish_explanation(run: CommandRun, explained: list[Explained], *, output: str, diagnostics: Diagnostics) -> None:
-    """The AI explanation of a failed run (docs/work/ai-output-review.md, P5), when one was written: on the console
+    """The AI explanation of a failed run (docs/design/ai-output-review.md, P5), when one was written: on the console
     (or in the JSON document), and on the pipeline's job summary. Publishing it can only add a warning."""
     if not explained:
         return

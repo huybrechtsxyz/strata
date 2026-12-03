@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P4 of docs/work/ai-output-review.md: the AI section of the plan review.
+"""P4 of docs/design/ai-output-review.md: the AI section of the plan review.
 
 The provider is a fake `ReviewIntegration` the registry hands out; no network and no SDK. The solution declares a
 real `type: claude` document on Foundry with a managed identity, as a consumer would.

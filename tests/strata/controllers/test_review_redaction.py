@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P3 of docs/work/ai-output-review.md: the plan review is redacted and checked before anything leaves the run.
+"""P3 of docs/design/ai-output-review.md: the plan review is redacted and checked before anything leaves the run.
 
 The real plan is `fixtures/plans/secrets/plan.json`, recorded by `regenerate.ps1` from Terraform with a planted secret
 in a sensitive variable, a sensitive attribute, an unmarked attribute and a for_each key.

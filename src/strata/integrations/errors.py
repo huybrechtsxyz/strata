@@ -49,7 +49,7 @@ class GateNotFoundError(IntegrationError):
 
 
 class ReviewUnavailableError(IntegrationError):
-    """A model gave no usable review (docs/work/ai-output-review.md, principle 4).
+    """A model gave no usable review (docs/design/ai-output-review.md, principle 4).
 
     Every failure of `ReviewIntegration.complete()` is this one type, since the engine treats them all the same
     way: one warning, and the command carries on. `reason` is a short, stable code for the audit event and tests:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the `claude` review integration (docs/work/ai-output-review.md, "The review engine").
+"""Tests for the `claude` review integration (docs/design/ai-output-review.md, "The review engine").
 
 Offline: a fake `anthropic` module is injected (`sdk=`), with the same class names and error hierarchy, so these run
 without the `ai` extra. The last test builds real SDK clients, without a request, where the extra is installed.

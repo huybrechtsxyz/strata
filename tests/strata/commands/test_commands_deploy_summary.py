@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`deploy plan --summary` and `deploy run --dry-run --summary` (docs/work/ai-output-review.md, P2)."""
+"""`deploy plan --summary` and `deploy run --dry-run --summary` (docs/design/ai-output-review.md, P2)."""
 
 import json
 

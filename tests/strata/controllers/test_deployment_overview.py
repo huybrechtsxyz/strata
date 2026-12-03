@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P8 of docs/work/ai-output-review.md: the overview of every deployment, `deploy status --format markdown`.
+"""P8 of docs/design/ai-output-review.md: the overview of every deployment, `deploy status --format markdown`.
 
 The page is pure and tested on rows built here; the two new facts (failures since the last deploy, the explanation's
 cause) on records in `test_deployed_state`'s sink; the AI paragraph through a fake `review` integration; the command

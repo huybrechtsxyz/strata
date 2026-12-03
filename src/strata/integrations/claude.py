@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude as a `review` integration (docs/work/ai-output-review.md, "Providers: Claude and GitHub Copilot").
+"""Claude as a `review` integration (docs/design/ai-output-review.md, "Providers: Claude and GitHub Copilot").
 
 One Messages API call per review, through the Anthropic SDK (`pip install xyz-strata[ai]`), imported only when a
 review or a connection check actually runs. Two platforms:

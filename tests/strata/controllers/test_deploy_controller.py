@@ -120,7 +120,7 @@ def _no_helm_version_probe(monkeypatch):
 @pytest.fixture(autouse=True)
 def _show_answers_a_plan(monkeypatch):
     """These tests' fake tools print `ok` for every command; a real `terraform show -json` prints the saved plan as
-    JSON (docs/work/ai-output-review.md, P1). The call still runs and is recorded; only its `ok` becomes a minimal
+    JSON (docs/design/ai-output-review.md, P1). The call still runs and is recorded; only its `ok` becomes a minimal
     plan document, so no test here sees the "not a JSON plan" warning. test_deploy_plan_document.py covers P1."""
     real_show = TerraformIntegration.show
 

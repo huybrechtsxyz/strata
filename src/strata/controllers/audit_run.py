@@ -216,7 +216,7 @@ def finalize_and_distribute_deploy_audit(
             to some steps never counts as deploying its pins (docs/design/deployed-state.md, D1).
         selected_scopes: The run's `--scope` labels.
         run_secrets: The secret values the run knew (`deploy_run(secret_values_out=...)`): the AI explanation of a
-            failed run masks with them (docs/work/ai-output-review.md, P5).
+            failed run masks with them (docs/design/ai-output-review.md, P5).
         explained_out: Receives the AI explanation of a failed run when one was written, for the command to show
             and hand to the job summary.
 
@@ -360,7 +360,7 @@ def finalize_and_distribute_deploy_audit(
     relative_path = resolve_audit_relative_path(deployment, configuration, started_at.isoformat())
     local_dir = layout.audit_dir(context.root) / relative_path
     local_dir.mkdir(parents=True, exist_ok=True)
-    # The AI's explanation of a failed run (docs/work/ai-output-review.md, P5): written before the manifest, so the
+    # The AI's explanation of a failed run (docs/design/ai-output-review.md, P5): written before the manifest, so the
     # manifest references it by hash, and pushed with it to every git sink.
     explain_paths = _explain(
         context, deployment, manifest, category, run_secrets, local_dir, diagnostics, explained_out, pin=pin
@@ -379,7 +379,7 @@ def finalize_and_distribute_deploy_audit(
     if _keepable_resolved(resolved_bytes, diagnostics):
         resolved_path = local_dir / RESOLVED_FILENAME
         resolved_path.write_bytes(resolved_bytes)
-    # The review as the approver saw it: the bytes `manifest.review.sha256` hashed (docs/work/ai-output-review.md, P4b).
+    # The review as the approver saw it: the bytes `manifest.review.sha256` hashed (docs/design/ai-output-review.md, P4b).
     review_paths: dict[str, Path] = {}
     for name, data in review_files.items():
         review_paths[name] = local_dir / name
@@ -501,7 +501,7 @@ def _readme_narrator(
     *,
     pin: VersionPins = None,
 ) -> Narrator | None:
-    """The README's AI paragraph (docs/work/ai-output-review.md, P7b) for a successful, complete deploy, when a git
+    """The README's AI paragraph (docs/design/ai-output-review.md, P7b) for a successful, complete deploy, when a git
     sink keeps a README and the workspace's `review.readme` asks for the paragraph; otherwise `None`."""
     if not any(sink.enabled and sink.git is not None and sink.git.readme for sink in sinks):
         return None

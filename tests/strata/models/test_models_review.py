@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`workspace.spec.review` (docs/work/ai-output-review.md, P2)."""
+"""`workspace.spec.review` (docs/design/ai-output-review.md, P2)."""
 
 import pytest
 from pydantic import ValidationError

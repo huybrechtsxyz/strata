@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`strata deploy explain`: the AI's explanation of a failed deploy, on demand, from its record in the git audit sink
-(docs/work/ai-output-review.md, P5b).
+(docs/design/ai-output-review.md, P5b).
 
 P5 explains a failure at the failure itself, when the workspace sets `review.explain_failures`. This reads a failed
 run's record back from the sink and explains it afterwards: a failure from before `explain_failures` was set, one

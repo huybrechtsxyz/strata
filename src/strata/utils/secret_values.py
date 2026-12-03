@@ -2,7 +2,7 @@
 """The secret values one deploy run knows, to mask them out of text and to prove a text holds none of them.
 
 `deploy_run()` fills one set as it resolves values, runs the security gates and collects sensitive step outputs, and
-masks every streamed line with it. The plan review (docs/work/ai-output-review.md, P3) uses the same set: it masks
+masks every streamed line with it. The plan review (docs/design/ai-output-review.md, P3) uses the same set: it masks
 the review's names and checks the payload before anything is published or sent (`found_in()`, the canary).
 
 Matching is on the value, the opposite of `logging/redaction.py`, which matches key names: here the keys are gone and
