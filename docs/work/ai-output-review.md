@@ -559,20 +559,29 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
   (`managed_identity`, or `cli` after an `az login`); the regions and the exact authentication are still to
   check on the first real deployment. The code takes any of the three.
 - **D2 — Owner.** Who owns the API organization or Foundry deployment, its budget and its credential?
+  **Decided (2026-12-03): not strata's question.** The project that uses strata owns its AI resource, budget and
+  access; strata reads only the integration document the project writes.
 - **D3 — Data protection.** Infrastructure metadata goes to an external processor. A consumer's data-protection
   review must confirm it is covered before this runs on customer environments; until then, internal deployments
   only. Part of it: the retention terms (whether zero data retention is required, which models and features allow
-  it, and Foundry's own data terms).
+  it, and Foundry's own data terms). **Decided (2026-12-03):** strata never sends a secret; anything the audit
+  record holds may be sent, Terraform outputs included; trusting the model is the user's responsibility, as is
+  switching the AI on (every use case is opt-in).
 - **D4 — What may be sent.** Attribute names only (the default), or changed values too, after redaction? Are
   resource names and tags themselves sensitive for some consumers? **Decided (2026-12-02): names only.** There
   is no `send` setting; values mode is added only if names prove too vague. **Extended (2026-12-03, P7b):** the
   README's paragraph sends pin keys, values and version documents, which the manifest and the README already show,
   masked and checked like the plan's names; plan values stay out. It is its own switch, `review.readme`.
+  **Widened by D3 (2026-12-03):** the rule is "what the audit record holds, never a secret", not "names only".
+  The plan review still sends names, since the record keeps no plan value; a later use case (P5's error messages,
+  P8) may send what the record holds.
 - **D5 — Command shape.** `deploy plan --summary` (and on `deploy run --dry-run`), a separate `plan summarize`
   that reads a written plan, or both? A new top-level `plan` group sits awkwardly next to `build plan` and
   `deploy plan`. **`--summary` decided and built (P2)**; a separate reader only if a consumer needs one.
 - **D6 — Model.** Default model per use case, from a measurement on real plans. **For P4: no default**;
   `configuration.model` is required on the integration document. A recommendation follows a measurement.
+  **Decided (2026-12-03): required, no default** (on Foundry it is the project's own deployment name); the
+  integration docs suggest a small, fast Haiku-class model to start with. A measurement is each project's own.
 - **D7 — Provider scope. Decided (2026-12-02): Claude and GitHub Copilot**, behind one interface. Not v1's
   list (OpenAI, Ollama): its breadth was never used. A third provider is added only when a consumer asks.
 - **D8 — Configuration. Decided (2026-12-02, P4): an integration document** (`type: claude` or `copilot`,
@@ -584,7 +593,11 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
   none by default; a Terraform plan that cannot be read always asks. **The AI's part decided (P4):**
   `ai_risk: high` by default (`null`: never), `when_unavailable: continue` by default (`ask` available).
 - **D10 — The second plan.** Apply the reviewed `<step>.tfplan` (no second plan), or compare the second plan with
-  the first? Depends on why the pipelines plan again before applying.
+  the first? Depends on why the pipelines plan again before applying. **Decided (2026-12-03): apply the saved
+  plan.** Teams run `deploy run` today; a team that splits the deploy hands the plan over itself: `deploy plan`
+  saves `<step>.tfplan` in the build path and `deploy apply` applies exactly that file (built; how-to
+  `ci-deploy-pipeline.md`, section 5), Terraform rejects a stale one, and the record says `plan_matches`. No
+  `--compare-to`.
 - **D11 — Customising the prompt. Decided (2026-12-02, P4): instructions only.** Users add guidance in a file the frame includes
   (`review.instructions`); they do not replace the frame. A full replacement, as v1 allowed, only when a
   consumer needs it.
@@ -595,7 +608,7 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | ----- | ----------------------------------------------------------------------------------------------------------- | --------------------- |
 | P1    | ✅ `deploy plan`, `deploy run` and `deploy run --dry-run` write `<step>.plan.json` next to `<step>.tfplan`  | —                     |
 | P2    | ✅ Reduce + count + reasons (`action_reason`, `replace_paths`), published as a job summary, **no AI**; strata's rule sets `required` and `reasons` | P1, D9 (the rule) |
-| P2b   | The second plan: apply the saved plan across stages, or `deploy plan --compare-to`; differences set `required` | P1, D10             |
+| P2b   | ✅ Closed by D10: the saved plan is handed from `deploy plan` to `deploy apply` (already built); no `--compare-to` | —                |
 | P3    | ✅ Redaction of the reduced plan, with the redaction test on real plans                                       | P1                    |
 | P4a   | ✅ The integrations: capability `review`, `ReviewIntegration`, `claude` and `copilot`, the `ai` extra, `strata integration check` | — |
 | P4    | ✅ The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
@@ -606,8 +619,8 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P7b   | ✅ U5's AI paragraph: what changed since the previous deploy, narrated                                        | —                     |
 | P8    | The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph                    | P4 for the paragraph  |
 
-P1–P3 are built and work without any AI. What is left needs decisions: P2b needs D10, P4 needs D1–D4 and the AI
-part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed).
+P1–P3 are built and work without any AI. Every decision is settled (2026-12-03); what is left is P5, P6 and P8,
+and the real trials (D1's regions and authentication on a first Foundry deployment).
 
 ### P1 — ✅ DONE — The plan as JSON, at plan time (2.15.0)
 
@@ -967,6 +980,10 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
+- 2026-12-03: **Decided D2, D3, D6 and D10**: the owner is the using project's; never a secret, anything the
+  audit record holds may be sent, trusting the model is the user's; the model stays required (Haiku class
+  suggested in `config/integration.md`); the saved plan is handed from `deploy plan` to `deploy apply`, which
+  closes P2b without `--compare-to`.
 - 2026-12-03: **Shipped P7b** (next release): `review.readme: true` adds the AI paragraph on what changed to the
   deployment README, kept as `_changes.json`; D4 extended to pin values; `review_engine.prepare_call()` shared.
 - 2026-12-02: **Shipped P7** (next release): `readme: true` on a git sink keeps a README per deployment, facts
