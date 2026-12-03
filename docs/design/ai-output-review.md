@@ -119,7 +119,7 @@ no default (D6). Both are called through an API, never a CLI: the Claude Code an
 
 - **`type: claude`** uses the Anthropic SDK from the `ai` extra (`pip install 'xyz-strata[ai]'`), imported only
   when a review or check runs. `platform: api` builds `Anthropic()` (an API key, or Workload Identity Federation from
-  the environment); `platform: foundry` builds `AnthropicFoundry` with `resource` and, for `managed_identity` or
+  the environment); `platform: foundry` builds `AnthropicFoundry` with the resource's URL and, for `managed_identity` or
   `cli`, an Entra token (scope `https://ai.azure.com/.default`). One `messages.create()` with
   `output_config.format` and an optional `effort`; `stop_reason` `refusal` is `refused`, `max_tokens` and
   `model_context_window_exceeded` are `truncated`.
@@ -129,6 +129,16 @@ no default (D6). Both are called through an API, never a CLI: the Claude Code an
   POST needs none.
 - `strata integration check` proves the credential and the model without a review: Claude counts the tokens of
   one word (the Models API is not served on Foundry), Copilot finds the model in the catalog.
+
+**Where the calls go.** Every `review` integration has an `endpoint`, the URL it calls without any user
+information, named by `strata integration check` and every AI log event. For `claude` it is what the SDK client
+resolved: `configuration.base_url` on either platform (an API gateway, a private endpoint), else on Foundry
+`resource` (passed as its URL, `https://<resource>.services.ai.azure.com/anthropic/`), else the SDK's environment
+(`ANTHROPIC_BASE_URL`; `ANTHROPIC_FOUNDRY_RESOURCE`, `ANTHROPIC_FOUNDRY_BASE_URL`), else the Claude API.
+`base_url` must be `https://` with no user information, query or fragment, since the key or token goes to it, and
+it excludes `resource`. A resource name is letters, digits and hyphens. An environment the SDK refuses (both Foundry
+variables, or neither) is `not_configured`. `copilot` always calls GitHub Models, a github.com service. Both
+honour `HTTPS_PROXY` and `NO_PROXY`.
 
 A failure the class cannot classify is raised as it is: an outage becomes `ReviewUnavailableError`, a bug does not
 hide behind one. Errors keep the provider's message, never the request's content.

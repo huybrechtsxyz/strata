@@ -258,12 +258,13 @@ def ask_model(
 
     Never raises: anything that goes wrong, an error strata did not foresee included, is an `Asked` with its reason,
     for the caller's one warning. Every call or skip writes one `event` log event with the integration, provider,
-    prompt version and duration; a call adds the model, the instructions' hash, the tokens and what was dropped, and
-    `log_fields`.
+    endpoint (once the integration knows it), prompt version and duration; a call adds the model, the instructions'
+    hash, the tokens and what was dropped, and `log_fields`.
     """
     name = integration_name or settings.integration or ""
     provider = "unknown"
     started = clock()
+    prepared: PreparedCall | None = None
 
     def _heard(value: str) -> None:
         nonlocal provider
@@ -274,6 +275,7 @@ def ask_model(
             event,
             integration=name,
             provider=provider,
+            endpoint=prepared.integration.endpoint if prepared is not None else None,
             prompt_version=prompt_version,
             duration_seconds=round(clock() - started, 3),
             skipped_reason=reason,
@@ -281,7 +283,7 @@ def ask_model(
         return Asked(reason=reason, message=message)
 
     try:
-        call = prepare_call(
+        call = prepared = prepare_call(
             context,
             deployment,
             settings,
@@ -305,6 +307,7 @@ def ask_model(
         event,
         integration=name,
         provider=provider,
+        endpoint=call.integration.endpoint,
         model=answer.model,
         prompt_version=prompt_version,
         instructions_sha256=call.instructions_sha256,

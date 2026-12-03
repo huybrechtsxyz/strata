@@ -31,11 +31,12 @@ real integration (Infisical, Azure Key Vault, Azure App Configuration).
   (Haiku class): the inputs are short and the answers a few sentences. Explaining a failed deploy means reading a
   tool's error output and reasoning about the cause; give it a reasoning model (Opus class, `effort: high`) in a
   second document, named by the workspace's `review.explain_integration`. `claude` takes `platform`
-  (`api` or `foundry`), `resource` (Foundry), `effort`, `http_timeout` and `max_retries`, and authenticates with
-  `api_key`, or on Foundry with Entra ID (`managed_identity`, `cli`); without an `authentication` block the
-  SDK reads its own environment variables. `copilot` takes `organization` (to bill an organization),
-  `http_timeout` and `max_retries`, and authenticates with `token`, else `GITHUB_TOKEN` or `GH_TOKEN`.
-  `strata integration check` proves the credentials and the model without writing anything. A workspace's
+  (`api` or `foundry`), `resource` (Foundry), `base_url`, `effort`, `http_timeout` and `max_retries`, and
+  authenticates with `api_key`, or on Foundry with Entra ID (`managed_identity`, `cli`); without an
+  `authentication` block the SDK reads its own environment variables. `copilot` takes `organization` (to bill an
+  organization), `http_timeout` and `max_retries`, and authenticates with `token`, else `GITHUB_TOKEN` or
+  `GH_TOKEN`. `strata integration check` proves the credentials and the model without writing anything, and
+  names the URL it reached. A workspace's
   `review.integration` names one to add an AI section to `deploy plan --summary` (see
   [workspace.md](workspace.md))
   `scanner` is declared by `type: trivy`, `type: grype` (the `cve_policy` scanner) and
@@ -128,3 +129,28 @@ spec:
   provisioners, value stores, the output store, gate policies (including types bound without a
   document) - and exits 3 when one of those is not ready: an offline CI preflight. With or without
   `--deployment` it also exits 3 when a `required: true` integration is not ready.
+- **Where a `review` integration's calls go.** `type: claude` with `platform: api` calls the Claude API
+  (`https://api.anthropic.com`); with `platform: foundry`, your resource's endpoint,
+  `https://<resource>.services.ai.azure.com/anthropic/`. `configuration.base_url` sends the calls elsewhere on
+  either platform: an API gateway in front of Foundry, a private endpoint, a regional proxy. It must be an
+  `https://` URL without user information, a query or a fragment, since the key or Entra token goes to it; on
+  Foundry it replaces `resource` (setting both is an error). Left out, the SDK's own environment variables apply:
+  `ANTHROPIC_BASE_URL` for the API, `ANTHROPIC_FOUNDRY_RESOURCE` or `ANTHROPIC_FOUNDRY_BASE_URL` for Foundry. The
+  document wins over them, and an environment the SDK refuses (both Foundry variables set, or neither) is a
+  `not_configured` review, not a crash. `type: copilot` always calls GitHub Models
+  (`https://models.github.ai/inference/chat/completions`, or `/orgs/<organization>/...`). Both honour
+  `HTTPS_PROXY` and `NO_PROXY` for a corporate proxy, with no setting. `strata integration check` and every AI
+  log event name the URL used (`endpoint`).
+
+  ```yaml
+  kind: integration
+  meta: { name: claude }
+  spec:
+    type: claude
+    capabilities: [review]
+    authentication: { method: managed_identity, managed_identity: {} }
+    configuration:
+      platform: foundry
+      base_url: https://ai-gateway.contoso.com/claude/   # instead of resource
+      model: claude-haiku-5-5
+  ```

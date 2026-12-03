@@ -74,6 +74,13 @@ class CopilotIntegration(ModelReviewIntegration):
             if auth.token is not None and auth.token.username is not None:
                 settings.invalid("authentication.token.username is not used by GitHub Models")
 
+    @property
+    def endpoint(self) -> str:
+        """GitHub Models' inference URL; the organization's when `configuration.organization` bills one. No setting
+        moves it: GitHub Models is a github.com service. A proxy comes from `HTTPS_PROXY`, as for every request."""
+        path = f"orgs/{self._organization}/{_INFERENCE_PATH}" if self._organization else _INFERENCE_PATH
+        return f"{_ROOT}/{path}"
+
     # ------------------------------------------------------------------
     # Transport
     # ------------------------------------------------------------------
@@ -130,8 +137,7 @@ class CopilotIntegration(ModelReviewIntegration):
                 "json_schema": {"name": _SCHEMA_NAME, "schema": dict(request.schema)},
             },
         }
-        path = f"orgs/{self._organization}/{_INFERENCE_PATH}" if self._organization else _INFERENCE_PATH
-        result = self._send("POST", f"{_ROOT}/{path}", headers, json.dumps(body).encode("utf-8"))
+        result = self._send("POST", self.endpoint, headers, json.dumps(body).encode("utf-8"))
         if not result.is_successful:
             raise self._failure(result)
         try:
