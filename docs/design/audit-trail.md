@@ -285,6 +285,7 @@ The files are copied to `<path>/<relative path>/` in the repository, committed a
 | `sbom.json`      | the manifest references an SBOM, whatever the sink's events                                    |
 | `_handover.md`   | a successful deploy wrote it ([deployment-documentation.md](deployment-documentation.md))      |
 | `_review.md`, `_review.json` | `deploy apply` found the plan review in the build path (see "The audit files")     |
+| `README.md`, one folder up | the sink sets `readme: true` (see "The deployment README")                         |
 
 Git stores identical content once, so redeploying the same build adds almost nothing for these two files. An
 integration sink receives events, never files.
@@ -300,6 +301,46 @@ integration sink receives events, never files.
 `strata audit status` and `changes` read the same branch back through a separate checkout,
 `.strata/audit-read/<remote>/<branch>`, so a read never runs git in a tree a deploy is pushing from
 ([audit-commands.md](audit-commands.md)).
+
+### The deployment README
+
+With `readme: true` on a git sink, each deployment's folder holds a `README.md` beside its records, rewritten with
+every record pushed ([deployment_readme.py](../../src/strata/controllers/deployment_readme.py)). A repository host
+shows it when the folder is opened, so the deployment's state is readable without strata:
+
+```text
+<path>/<prefix>/qas-contoso/
+  README.md            what runs, the pin changes, the plan review, the last attempt, the last 10 runs
+  20261202-091240/     _manifest.json, _review.md, ...
+  20261128-150311/
+```
+
+- **Deployed:** the record that decides what runs, by `strata deploy status`'s rule (the newest complete, successful
+  deploy or destroy; [deployed-state.md](deployed-state.md), D1): its version documents, when and by whom, the
+  pipeline run, the commit, whether its checks verified it, and its pins.
+- **Changes since the previous deploy:** the pins that differ from the deploy before it, `~` changed, `+` added,
+  `-` removed. Not known when either record is from before pins were recorded.
+- **Plan review:** the deciding deploy's `review` (see "The audit files"): whether a person was asked and why, a withheld review
+  (its reasons are not shown), the AI's risk and model, and whether the applied plan is the reviewed one.
+- **Last attempt:** the newest deploy or destroy when it is not the deciding one, with the step it failed at or how
+  it was restricted.
+- **History:** the last 10 runs, each linked to its record and its review; older records stay in their folders.
+
+**Facts only, from the records.** The README is rendered in the checkout strata just synced (or the pipeline's,
+for a `path` remote), from `<prefix>/<deployment>/<yyyymmdd-hhmmss>/_manifest.json`, this run's included, and
+committed with the record. It holds nothing the repository does not already hold, and names the step a run failed
+at, never its error text. Text from a record is escaped, so a name cannot break a table or add a link; a pipeline
+URL is linked only when it is a plain `https` URL.
+
+- **Every recorded run rewrites it**, failed and restricted ones included, so a failure shows at once. A dry run
+  writes no record and so no README.
+- **It never fails a deploy.** A README that cannot be written is the warning `audit_readme_failed`, and the record
+  is pushed without it. A manifest that cannot be read is left out and counted.
+- **No new conflict between deployments:** only runs of the same deployment write its README. Two of them pushing
+  at once already conflict on the branch; for a `path` remote the rebase then stops on the README.
+- **The layout index is unchanged:** `deploy status` counts only folders that hold a `_manifest.json`.
+- **Opt-in**, so existing audit repositories gain no file unasked. No AI: a paragraph on what changed is a later
+  step, since its input would hold pin values, which the plan review's names-only rule does not cover.
 
 ### When delivery fails
 

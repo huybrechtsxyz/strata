@@ -1,8 +1,8 @@
 # AI Review of Command Output — Work
 
 - Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction), P4a (the
-  integrations), P4 (the AI section) and P4b (the review in the audit record) shipped; targets 2.15.0, released after this feature (the version
-  stays 2.15.0)
+  integrations), P4 (the AI section) and P4b (the review in the audit record) shipped in 2.15.0, released after
+  this feature; P7 (the deployment README, facts only) shipped for the next release
 - Last updated: 2026-12-02
 
 ## Overview
@@ -313,8 +313,8 @@ The record then answers what it could not before: what the approver saw before a
 review records no `review` field and no file. Each step of the review names its saved plan by hash, so the record
 also says whether the applied plan is the reviewed one (`plan_matches`).
 
-**2. A README per deployment (U5).** `<prefix>/<deployment>/README.md`, rewritten by each complete, successful
-deploy of that deployment:
+**2. A README per deployment (U5). Facts built (P7); the AI section is P7b.** `<prefix>/<deployment>/README.md`,
+rewritten with every record pushed when the git sink sets `readme: true`:
 
 - **Facts, from strata:** what runs (the manifest's pins, as `deploy status` reads them), the last deploy (who,
   when), the last failed attempt, and links to the record folders. Written even with no AI configured.
@@ -598,7 +598,8 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P4b   | ✅ The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)          | P4                    |
 | P5    | U2 deploy failure triage, from the manifest's failed step                                                     | P4                    |
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
-| P7    | U5: the per-deployment README in the sink, its facts first (no AI), then the AI section                      | facts: none; AI: P4   |
+| P7    | ✅ U5: the per-deployment README in the sink, its facts (no AI)                                               | —                     |
+| P7b   | U5's AI section: what changed since the previous deploy, narrated                                            | P7, P4, pin values (D4) |
 | P8    | The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph                    | P4 for the paragraph  |
 
 P1–P3 are built and work without any AI. What is left needs decisions: P2b needs D10, P4 needs D1–D4 and the AI
@@ -717,6 +718,36 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   base64-encoded name; `deploy_run` hands out the values; `deploy plan --summary` with a resolved secret in GitHub
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
+
+### P7 — ✅ DONE — The deployment README, facts only (next release)
+
+- **Decided (the recommendations):** facts now, the AI paragraph later as P7b (a second model call at the end of
+  every apply, and its input would hold pin values, which D4's names-only rule does not cover); opt-in per git sink
+  (`readme: true`); rewritten with every recorded run, failures and restricted runs included, so a failure shows at
+  once (the design said successful deploys only); a history of 10 rows; no command to render it on demand (the
+  renderer is pure, so one is easy to add); shipped after 2.15.0.
+- **Shipped as:**
+  - `controllers/deployment_records.py`: what `deploy status` and the README share, moved out of
+    `deployed_state.py` and `audit_read.py` so `audit_push.py` can use it without an import cycle:
+    `MANIFEST_FILENAME`, `RECORD_FOLDER`, `PinDifference`, `LastAttempt`, `failed_step()`, `last_attempt()`,
+    `counts()`, `decide()` (the deciding record and the newest attempt), `deployed_pins()`, `pin_differences()`.
+  - `controllers/deployment_readme.py`: `read_records()` (the deployment's timestamp folders, newest first, a
+    manifest of another deployment left out, an unreadable one counted), the pure `render_deployment_readme()`
+    (Deployed, Changes since the previous deploy, Plan review, Last attempt, History) and
+    `write_deployment_readme()`. Text from a record is escaped (`_text()`, `_code()`); a pipeline URL is linked only
+    when it is a plain `https` URL.
+  - `AuditGitSinkTargetModel.readme: bool = False`. `audit_push._write_readme()` renders it beside the record folder
+    after the files are copied, in both push paths, and the path remote's commit includes it.
+    `PushResult.readme_problem`; `audit_run._dispatch_sink()` warns `audit_readme_failed`.
+  - Docs: `audit-trail.md` ("The deployment README", the git sink's table), `config/configuration.md`, CHANGELOG
+    `[Unreleased]`.
+- **Tests:** 27 in `test_deployment_readme.py`: the renderer (a first deploy, an upgrade's pin changes, a redeploy,
+  a failed, a restricted and a partial run, a destroy and the deploy after it, a record from before pins, the run,
+  commit and verification, an unsafe pipeline URL, four plan reviews, the history cut at 10, the links, Markdown
+  in recorded text, unreadable records); reading the folders; the push with real git (the README committed with
+  the record and reading the earlier one, none without `readme`, a failure leaving the record pushed, a path
+  remote's checkout with `push` and `commit`); and end to end, `deploy plan --summary` and `deploy apply` into a
+  bare repository, and the warning.
 
 ### P4b — ✅ DONE — The review in the deploy's audit record (2.15.0)
 
@@ -896,5 +927,7 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
+- 2026-12-02: **Shipped P7** (next release): `readme: true` on a git sink keeps a README per deployment, facts
+  from the records only; `deployment_records.py` shared with `deploy status`. The AI paragraph is P7b.
 - 2026-12-02: **Shipped P4b** (2.15.0): `deploy apply` keeps the plan review in the deploy's audit record, the
   manifest's `review`, linked to the applied plans by hash (`plan_matches`).

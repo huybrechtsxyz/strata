@@ -17,17 +17,23 @@ deploy (its manifest's `pins`, recorded since strata 2.15) with the pins it has 
 """
 
 import os
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from packaging.version import InvalidVersion, Version
-
-from strata.controllers.audit_read import failed_step, read_manifest, read_sink_checkout, readable_sink
-from strata.controllers.audit_run import MANIFEST_FILENAME
+from strata.controllers.audit_read import read_manifest, read_sink_checkout, readable_sink
+from strata.controllers.deployment_records import (
+    MANIFEST_FILENAME,
+    RECORD_FOLDER,
+    LastAttempt,
+    PinDifference,
+    decide,
+    deployed_pins,
+    last_attempt,
+    pin_differences,
+)
 from strata.controllers.deployment_resolution import deployment_of, list_deployments, resolve_deployment_chains
 from strata.controllers.pinnable_targets import TargetCache, pinnable_targets
 from strata.controllers.promotion_controller import check_key_patterns, select_keys
@@ -41,47 +47,6 @@ from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 
 State = Literal["current", "behind", "never", "destroyed", "unknown"]
-
-#: The first strata release whose manifests record `pins` (docs/design/deployed-state.md, D2). Written without its
-#: patch number, which `Version` treats as zero, so `test_strata_version_is_not_duplicated_in_source` does not take
-#: this fixed threshold for a copy of the current version while that release is current.
-PINS_RECORDED_SINCE = Version("2.15")
-
-_TIMESTAMP = re.compile(r"^\d{8}-\d{6}$")
-
-
-@dataclass(frozen=True)
-class PinDifference:
-    """One key on which the deployed pins and the pins now differ."""
-
-    key: str
-    deployed: str | None
-    pinned: str | None
-
-    @property
-    def mark(self) -> str:
-        """`~` a changed value, `+` a pin added since the deploy, `-` one removed since."""
-        if self.deployed is None:
-            return "+"
-        if self.pinned is None:
-            return "-"
-        return "~"
-
-
-@dataclass(frozen=True)
-class LastAttempt:
-    """A record newer than the one that decided the state: a failed, partial or restricted run (D6)."""
-
-    action: str
-    status: str
-    started_at: str
-    failed_step: str | None
-    stages: tuple[str, ...] = ()
-    scopes: tuple[str, ...] = ()
-
-    @property
-    def restricted(self) -> bool:
-        return bool(self.stages or self.scopes)
 
 
 @dataclass(frozen=True)
@@ -252,7 +217,7 @@ def _row(
         return row("never")
     if deciding.action == "destroy":
         return row("destroyed")
-    deployed = _deployed_pins(deciding)
+    deployed = deployed_pins(deciding)
     if isinstance(deployed, str):
         return row("unknown", reason=deployed)
     pinned = _pinned_now(context, model, deciding, used)
@@ -260,32 +225,8 @@ def _row(
         return row("unknown", reason=pinned, deployed=deployed)
 
     compared = set(deployed) | set(pinned)
-    if keys:
-        compared = select_keys(keys, compared).keys
-    differences = tuple(
-        PinDifference(key, deployed.get(key), pinned.get(key))
-        for key in sorted(compared)
-        if deployed.get(key) != pinned.get(key)
-    )
+    differences = pin_differences(deployed, pinned, select_keys(keys, compared).keys if keys else compared)
     return row("behind" if differences else "current", differences=differences, deployed=deployed)
-
-
-def _deployed_pins(manifest: DeploymentManifestModel) -> dict[str, str] | str:
-    """The pins `manifest` records, or why there are none to compare (the `unknown` reason)."""
-    if manifest.pins is not None:
-        return {key: pin.value for key, pin in manifest.pins.items()}
-    if manifest.versions is not None:
-        return "its deploy recorded its version documents but not their pins: the build's version.yaml was missing"
-    try:
-        recorded_by = Version(manifest.version or "")
-    except InvalidVersion:
-        recorded_by = None
-    if recorded_by is None or recorded_by < PINS_RECORDED_SINCE:
-        return (
-            f"its last deploy was recorded by strata {manifest.version or 'of an unknown version'}; deploys record "
-            f"their pins since strata {PINS_RECORDED_SINCE}: deploy it once to record them"
-        )
-    return {}  # a deploy without a version: nothing was pinned
 
 
 def _pinned_now(
@@ -331,7 +272,7 @@ class _Records:
             if MANIFEST_FILENAME not in files:
                 continue
             folder = Path(directory)
-            if not _TIMESTAMP.match(folder.name):
+            if not RECORD_FOLDER.match(folder.name):
                 trusted = False
                 break
             self._folders.setdefault(folder.parent.name, []).append(folder)
@@ -348,16 +289,8 @@ class _Records:
     def decide(self, deployment: str) -> tuple[DeploymentManifestModel | None, LastAttempt | None]:
         """The record that decides `deployment`'s state, and the newer last attempt, if any. Only deploy and destroy
         records count: a record of another action says nothing about what runs."""
-        newest_first = self._newest_first(deployment)
-        latest: DeploymentManifestModel | None = None
-        for manifest in newest_first:
-            if manifest.action not in ("deploy", "destroy"):
-                continue
-            latest = latest or manifest
-            if manifest.status == "success" and manifest.restricted is None:
-                attempt = None if manifest is latest else _attempt(latest)
-                return manifest, attempt
-        return None, _attempt(latest) if latest is not None else None
+        deciding, latest = decide(self._newest_first(deployment))
+        return deciding, None if latest is None or latest is deciding else last_attempt(latest)
 
     def _newest_first(self, deployment: str) -> Iterable[DeploymentManifestModel]:
         if self._everything is not None:
@@ -403,15 +336,3 @@ class _Records:
             self._result.parsed += 1
             self._parsed[path] = read_manifest(path, self._result.diagnostics)
         return self._parsed[path]
-
-
-def _attempt(manifest: DeploymentManifestModel) -> LastAttempt:
-    restricted = manifest.restricted
-    return LastAttempt(
-        action=manifest.action,
-        status=manifest.status,
-        started_at=manifest.started_at,
-        failed_step=failed_step(manifest),
-        stages=tuple(restricted.stages or ()) if restricted is not None else (),
-        scopes=tuple(restricted.scopes or ()) if restricted is not None else (),
-    )

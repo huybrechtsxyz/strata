@@ -8,6 +8,10 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **A README per deployment in the git audit sink.** With `readme: true` on a git sink, each deployment's folder gets a `README.md`, rewritten with every record pushed and shown by the repository host when the folder is opened: what runs (decided as `strata deploy status` decides), with its version documents, pins, run, commit and verification; the pin changes since the previous deploy; its plan review; a newer failed or restricted attempt with the step it stopped at; and the last 10 runs, each linked to its record. Facts from the records only, committed with the record; a README that cannot be written is the warning `audit_readme_failed`, never a failed deploy. Off by default.
+
 ## [2.15.0] - 2026-12-01
 
 ### Added

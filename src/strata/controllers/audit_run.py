@@ -54,6 +54,7 @@ from strata.controllers.build_controller import (
 )
 from strata.controllers.checkout_state import checkout_state
 from strata.controllers.deployment_document import render_document
+from strata.controllers.deployment_records import MANIFEST_FILENAME
 from strata.controllers.deployment_report_store import DeploymentReportStore
 from strata.controllers.deployment_report_view import deployment_report
 from strata.controllers.deployment_resolution import deployment_workspace
@@ -118,9 +119,6 @@ from strata.utils.diagnostics import Diagnostics, Severity
 from strata.utils.errors import StrataError
 from strata.utils.sbom_file import SBOM_FILENAME, parse_sbom
 
-#: Public — `controllers/audit_read.py` (docs/design/audit-commands.md) reads
-#: this back and must glob for the exact same filename this module writes.
-MANIFEST_FILENAME = "_manifest.json"
 _METRICS_FILENAME = "_metrics.json"
 #: The handover document `spec.documentation` writes next to the manifest (docs/design/deployment-documentation.md).
 HANDOVER_FILENAME = "_handover.md"
@@ -561,6 +559,12 @@ def _dispatch_sink(
         auth=auth,
         resolved_values=git_sink_values,
     )
+    if result.readme_problem is not None:
+        diagnostics.warning(
+            f"sink '{sink.name}': the deployment README (readme: true) was not written - {result.readme_problem}. "
+            "The audit files went on without it.",
+            code="audit_readme_failed",
+        )
     if result.success:
         if sink.git.action != "push":
             # A path remote's `commit` or `none`: a later pipeline step pushes (docs/design/remote-commit-provenance.md,

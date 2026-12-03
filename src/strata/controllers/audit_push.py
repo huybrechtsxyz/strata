@@ -59,6 +59,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from strata.controllers.checkout_state import checkout_state
+from strata.controllers.deployment_readme import write_deployment_readme
 from strata.controllers.git_checkout import ensure_synced_checkout
 from strata.integrations.git_push import commit_email, commit_in_checkout, credential_env
 from strata.models.audit_model import AuditGitSinkTargetModel
@@ -73,10 +74,13 @@ _GIT_TIMEOUT = 300
 @dataclass(frozen=True)
 class PushResult:
     """The outcome of a push attempt. Never raised — a caller (Phase 5) decides
-    whether a failure warns or fails the run, per the sink's own `required` flag."""
+    whether a failure warns or fails the run, per the sink's own `required` flag.
+
+    `readme_problem` says why the deployment README (`sink.readme`) was not written; the record went on without it."""
 
     success: bool
     detail: str = ""
+    readme_problem: str | None = None
 
 
 def push_audit_files(
@@ -140,6 +144,7 @@ def push_audit_files(
         dest_dir.mkdir(parents=True, exist_ok=True)
         for filename, source_path in files.items():
             (dest_dir / filename).write_bytes(source_path.read_bytes())
+        _, readme_problem = _write_readme(sink, dest_dir)
 
         add_result = run_command(["git", "add", "-A"], cwd=checkout_path, env=env, timeout=_GIT_TIMEOUT)
         if not add_result.is_successful:
@@ -147,7 +152,7 @@ def push_audit_files(
 
         status_result = run_command(["git", "status", "--porcelain"], cwd=checkout_path, env=env, timeout=_GIT_TIMEOUT)
         if not status_result.stdout.strip():
-            return PushResult(True, "nothing to commit — files already match the last pushed copy")
+            return PushResult(True, "nothing to commit — files already match the last pushed copy", readme_problem)
 
         commit_result = run_command(
             ["git", "commit", "-m", f"audit: {relative_path.as_posix()}"],
@@ -156,15 +161,15 @@ def push_audit_files(
             timeout=_GIT_TIMEOUT,
         )
         if not commit_result.is_successful:
-            return PushResult(False, f"'git commit' failed: {commit_result.stderr.strip()}")
+            return PushResult(False, f"'git commit' failed: {commit_result.stderr.strip()}", readme_problem)
 
         push_result = run_command(
             ["git", "push", "origin", f"HEAD:{sink.branch}"], cwd=checkout_path, env=env, timeout=_GIT_TIMEOUT
         )
         if not push_result.is_successful:
-            return PushResult(False, f"'git push' failed: {push_result.stderr.strip()}")
+            return PushResult(False, f"'git push' failed: {push_result.stderr.strip()}", readme_problem)
 
-    return PushResult(True)
+    return PushResult(True, readme_problem=readme_problem)
 
 
 def _write_in_checkout(
@@ -200,8 +205,11 @@ def _write_in_checkout(
     for filename, source_path in files.items():
         (dest_dir / filename).write_bytes(source_path.read_bytes())
         written.append((dest_dir / filename).relative_to(checkout).as_posix())
+    readme, readme_problem = _write_readme(sink, dest_dir)
+    if readme is not None:
+        written.append(readme.relative_to(checkout).as_posix())
     if sink.action == "none":
-        return PushResult(True, f"written to '{dest_dir}', not committed (action: none)")
+        return PushResult(True, f"written to '{dest_dir}', not committed (action: none)", readme_problem)
 
     result = commit_in_checkout(
         checkout,
@@ -212,8 +220,24 @@ def _write_in_checkout(
         branch=sink.branch if sink.action == "push" else None,
     )
     if result.success and sink.action == "commit":
-        return PushResult(True, f"{result.detail} (action: commit)")
-    return PushResult(result.success, result.detail)
+        return PushResult(True, f"{result.detail} (action: commit)", readme_problem)
+    return PushResult(result.success, result.detail, readme_problem)
+
+
+def _write_readme(sink: AuditGitSinkTargetModel, record_dir: Path) -> tuple[Path | None, str | None]:
+    """Rewrite the deployment README beside `record_dir` when `sink.readme` asks for one: `(path, None)` when written,
+    `(None, why)` when it could not be, `(None, None)` when not asked for.
+
+    `record_dir` is `<path>/<prefix>/<deployment>/<yyyymmdd-hhmmss>` (`resolve_audit_relative_path()`), so its parent
+    holds the deployment's records, this run's among them, in the checkout just synced (docs/design/audit-trail.md,
+    "The deployment README"). Never fails the push: the record is what must land.
+    """
+    if not sink.readme:
+        return None, None
+    try:
+        return write_deployment_readme(record_dir.parent, record_dir.parent.name), None
+    except Exception as exc:  # the record is pushed without the README; the caller warns
+        return None, f"{type(exc).__name__}: {exc}"
 
 
 def _configure_identity(checkout_path: Path, actor: str, *, env: Mapping[str, str] | None = None) -> PushResult:

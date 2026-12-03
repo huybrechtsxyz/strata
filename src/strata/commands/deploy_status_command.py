@@ -14,13 +14,8 @@ from strata.commands.json_output import JsonReporter
 from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
 from strata.commands.solution_open import open_valid
-from strata.controllers.deployed_state import (
-    DeployedState,
-    DeployedStateRow,
-    LastAttempt,
-    PinDifference,
-    deployed_state,
-)
+from strata.controllers.deployed_state import DeployedState, DeployedStateRow, deployed_state
+from strata.controllers.deployment_records import LastAttempt, PinDifference
 from strata.utils.diagnostics import Diagnostics
 
 
