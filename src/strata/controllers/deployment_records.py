@@ -25,6 +25,11 @@ from strata.models.audit_manifest_model import DeploymentManifestModel
 MANIFEST_FILENAME = "_manifest.json"
 #: The name of a record's folder, which the layout index (deployed-state.md, D3) and the deployment README list.
 RECORD_FOLDER = re.compile(r"^\d{8}-\d{6}$")
+#: The AI's explanation of a failed run, beside its manifest (docs/work/ai-output-review.md, P5).
+EXPLAIN_MARKDOWN = "_explain.md"
+EXPLAIN_JSON = "_explain.json"
+#: A file name a manifest references beside itself that is safe to open or link: no folder, no Markdown or URL syntax.
+RELATIVE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
 #: The first strata release whose manifests record `pins` (docs/design/deployed-state.md, D2). Written without its
 #: patch number, which `Version` treats as zero, so `test_strata_version_is_not_duplicated_in_source` does not take
 #: this fixed threshold for a copy of the current version while that release is current.

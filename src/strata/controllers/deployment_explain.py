@@ -29,6 +29,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from strata.controllers.deployment_records import EXPLAIN_JSON, EXPLAIN_MARKDOWN
 from strata.controllers.review_engine import ReviewSkippedError, one_paragraph, prepare_call
 from strata.controllers.review_redaction import RedactionError, check_text
 from strata.controllers.solution_context import SolutionContext
@@ -49,8 +50,6 @@ from strata.utils.secret_values import SecretValues
 
 log = get_logger(__name__)
 
-EXPLAIN_MARKDOWN = "_explain.md"
-EXPLAIN_JSON = "_explain.json"
 #: strata's prompt frame for the explanation. Raise `PROMPT_VERSION` with every change to its meaning.
 FRAME = Path(__file__).resolve().parent.parent / "templates" / "review" / "explain_system.md"
 PROMPT_VERSION = "deploy-explain/1"

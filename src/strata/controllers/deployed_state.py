@@ -17,7 +17,7 @@ deploy (its manifest's `pins`, recorded since strata 2.15) with the pins it has 
 """
 
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -25,8 +25,10 @@ from typing import Literal
 
 from strata.controllers.audit_read import read_manifest, read_sink_checkout, readable_sink
 from strata.controllers.deployment_records import (
+    EXPLAIN_JSON,
     MANIFEST_FILENAME,
     RECORD_FOLDER,
+    RELATIVE_FILE,
     LastAttempt,
     PinDifference,
     decide,
@@ -39,7 +41,7 @@ from strata.controllers.pinnable_targets import TargetCache, pinnable_targets
 from strata.controllers.promotion_controller import check_key_patterns, select_keys
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.version_composition import compose_versions, deployment_version
-from strata.models.audit_manifest_model import DeploymentManifestModel
+from strata.models.audit_manifest_model import DeploymentManifestModel, FailureExplanationModel
 from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import DeploymentModel
 from strata.models.version_model import pin_key
@@ -67,6 +69,10 @@ class DeployedStateRow:
     deployed: dict[str, str] | None = None
     #: The `category/target` keys the deployment uses (`pinnable_targets()`).
     used: frozenset[str] = frozenset()
+    #: Deploys or destroys newer than the deciding record that did not succeed (P8 of ai-output-review.md).
+    failed_since: int = 0
+    #: The AI's probable cause of the last attempt, when its record kept an explanation (`_explain.json`, P5).
+    explanation_cause: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +125,8 @@ class DeployedState:
     rows: list[DeployedStateRow]
     diagnostics: Diagnostics = field(default_factory=Diagnostics)
     parsed: int = 0
+    #: The sink read, as `<remote> (<branch>)`, for the overview's header (P8).
+    sink: str = ""
 
     @property
     def behind(self) -> list[str]:
@@ -167,7 +175,7 @@ def deployed_state(
             continue  # D4: a deployment the key does not concern is not a row
         selected.append((summary.name, summary.workspace, summary.ring, model, used))
 
-    result = DeployedState(rows=[])
+    result = DeployedState(rows=[], sink=f"{sink.remote} ({sink.branch})")
     checkout = read_sink_checkout(context, sink, deployment, result.diagnostics)
     records = _Records(checkout / sink.path if checkout is not None else None, result)
     indexed = not records.full_read
@@ -189,7 +197,7 @@ def _row(
     keys: Sequence[str],
     records: "_Records",
 ) -> DeployedStateRow:
-    deciding, last_attempt = records.decide(name)
+    deciding, last_attempt, failed_since, cause = records.decide(name)
 
     def row(
         state: State,
@@ -211,6 +219,8 @@ def _row(
             last_attempt=last_attempt,
             deployed=deployed,
             used=used,
+            failed_since=failed_since,
+            explanation_cause=cause,
         )
 
     if deciding is None:
@@ -286,11 +296,42 @@ class _Records:
         """Whether every manifest has been read: the layout could not be trusted, or nothing was pushed yet."""
         return self._everything is not None
 
-    def decide(self, deployment: str) -> tuple[DeploymentManifestModel | None, LastAttempt | None]:
-        """The record that decides `deployment`'s state, and the newer last attempt, if any. Only deploy and destroy
-        records count: a record of another action says nothing about what runs."""
-        deciding, latest = decide(self._newest_first(deployment))
-        return deciding, None if latest is None or latest is deciding else last_attempt(latest)
+    def decide(self, deployment: str) -> tuple[DeploymentManifestModel | None, LastAttempt | None, int, str | None]:
+        """The record that decides `deployment`'s state, the newer last attempt if any, how many deploys or destroys
+        newer than the deciding record failed, and the AI's cause of the last attempt when its record explains it.
+        Only deploy and destroy records count: a record of another action says nothing about what runs."""
+        seen: dict[int, DeploymentManifestModel] = {}
+
+        def newest_first() -> Iterator[DeploymentManifestModel]:
+            for manifest in self._newest_first(deployment):
+                seen.setdefault(id(manifest), manifest)  # a fallback to the full read yields a record again
+                yield manifest
+
+        deciding, latest = decide(newest_first())
+        if latest is None or latest is deciding:
+            return deciding, None, 0, None
+        failed = sum(
+            1
+            for manifest in seen.values()
+            if manifest is not deciding and manifest.action in ("deploy", "destroy") and manifest.status != "success"
+        )
+        return deciding, last_attempt(latest), failed, self._cause(latest)
+
+    def _cause(self, manifest: DeploymentManifestModel) -> str | None:
+        """The `cause` of the explanation `manifest` references, read from beside it; `None` when there is none or
+        it cannot be read (the overview is shown without it)."""
+        if manifest.explanation is None or not RELATIVE_FILE.match(manifest.explanation.path):
+            return None
+        path = next((path for path, parsed in self._parsed.items() if parsed is manifest), None)
+        if path is None:
+            return None
+        try:
+            explanation = FailureExplanationModel.model_validate_json(
+                (path.parent / EXPLAIN_JSON).read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            return None
+        return explanation.cause
 
     def _newest_first(self, deployment: str) -> Iterable[DeploymentManifestModel]:
         if self._everything is not None:

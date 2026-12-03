@@ -2,8 +2,8 @@
 
 - Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction), P4a (the
   integrations), P4 (the AI section) and P4b (the review in the audit record) shipped in 2.15.0, released after
-  this feature; P7 (the deployment README, facts only), P7b (its AI paragraph) and P5 (the explanation of a failed
-  deploy) shipped for the next release
+  this feature; P7 (the deployment README, facts only), P7b (its AI paragraph), P5 (the explanation of a failed
+  deploy) and P8 (the overview page) shipped for the next release
 - Last updated: 2026-12-03
 
 ## Overview
@@ -329,7 +329,8 @@ file next to the timestamp folders. Only deploys of the same deployment write it
 them push at once, which is a problem already. Not the handover document: `spec.documentation` needs an
 `output_store`, so a sink-only consumer gets no step outputs here, only the deployed state and the reviews.
 
-**3. A README for the whole sink: on demand, never from a pipeline.** One file rewritten by every pipeline is what
+**3. A README for the whole sink: on demand, never from a pipeline. Built (P8)** as
+`deploy status --format markdown`. One file rewritten by every pipeline is what
 deployed-state.md rejected as an index: every push would rebase on it. A command renders the fleet view from the
 layout index instead (`deploy status --format markdown`), with an optional AI paragraph ("three customers behind in
 qas, contoso failed twice"); a scheduled pipeline commits it or posts it as a job summary.
@@ -622,10 +623,10 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
 | P7    | ✅ U5: the per-deployment README in the sink, its facts (no AI)                                               | —                     |
 | P7b   | ✅ U5's AI paragraph: what changed since the previous deploy, narrated                                        | —                     |
-| P8    | The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph                    | P4 for the paragraph  |
+| P8    | ✅ The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph (`--ai`)        | —                     |
 
-P1–P3 are built and work without any AI. Every decision is settled (2026-12-03); what is left is P5b, P6 and P8,
-and the real trials (D1's regions and authentication on a first Foundry deployment).
+P1–P3 are built and work without any AI. Every decision is settled (2026-12-03); what is left is P5b and P6, each
+only when a consumer asks, and the real trials (D1's regions and authentication on a first Foundry deployment).
 
 ### P1 — ✅ DONE — The plan as JSON, at plan time (2.15.0)
 
@@ -740,6 +741,40 @@ and the real trials (D1's regions and authentication on a first Foundry deployme
   base64-encoded name; `deploy_run` hands out the values; `deploy plan --summary` with a resolved secret in GitHub
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
+
+### P8 — ✅ DONE — The overview page (next release)
+
+- **Decided (the recommendations):** G1, `deploy status --format markdown`, not a new command (same rows, filters
+  and `--check`; `deploy report --format markdown` is the precedent). G2, printed, `--out FILE` or `--summary`;
+  strata never commits it (a file every pipeline rewrites is the index deployed-state.md D3 rejects). G3,
+  `--ai INTEGRATION` per run: the page spans workspaces, so no workspace setting applies. G4, each row gains the
+  failures since its last deploy and the explanation's cause (P5). G5, no links yet (they resolve only where the
+  page is placed); `--link-base` when asked.
+- **Shipped as:**
+  - `deployed_state.py`: `DeployedStateRow.failed_since` and `explanation_cause`; `_Records.decide()` counts the
+    deploys or destroys newer than the deciding record that did not succeed, and reads the last attempt's
+    `_explain.json` when its manifest references a plain file name; `DeployedState.sink`.
+  - `controllers/deployment_overview.py`: the pure `render_overview()` (header with counts, Needs attention, a
+    table per ring), `overview_input()`, `masked_input()`, `read_overview_answer()` (`OVERVIEW_SCHEMA`; a note
+    about a deployment not on the page, or a second one, is dropped) and `narrate_overview()` (never raises;
+    `deploy_status_ai_unavailable`; the `deployment_overview_ai` log event; credential keys for DEPLOYMENT, else
+    the first deployment). `templates/review/overview_system.md`, `deploy-overview/1`.
+  - `deploy status`: `--format console|markdown`, `--out`, `--summary` (`.strata/deploy-status.md` without
+    `--out`), `--ai`; the three need `--format markdown`; a page not written to `--out` fails the command; JSON
+    `data.markdown` and the rows' two new fields.
+  - Shared, not duplicated: `deployment_records.py` now holds `EXPLAIN_MARKDOWN`, `EXPLAIN_JSON` and
+    `RELATIVE_FILE` (used by the explanation, the README and `deploy status`); `utils/markdown_text.md_when()`
+    replaces the README's own `_when()`.
+  - Fixed with it: `test_references.py` lists `spec.review.explain_integration` (P5's reference field; the P5
+    commit's full check failed on it).
+  - Docs: `deployed-state.md` (D8, the JSON fields, the code table), `how-to/ci-deploy-pipeline.md`, CHANGELOG.
+- **Tests:** 28 in `test_deployment_overview.py`: the page (the header's counts, Needs attention, the ring tables,
+  no rings, everything current, no deployment, unknown and a restricted run, escaping, the AI paragraph and notes);
+  the new facts from records (failures counted without a restricted success, the cause read, no cause without a
+  readable file or with an unsafe path, none when the newest record decides); the AI (the input, invented and
+  repeated notes dropped, off the schema, one call with the frame, an unknown integration, no rows); and the
+  command (printed, `--out`, the GitHub job summary, `--check` with the page, JSON, `--ai`, an unavailable model,
+  the options without `--format markdown`).
 
 ### P5 — ✅ DONE — The explanation of a failed deploy (next release)
 
@@ -1022,6 +1057,8 @@ and the real trials (D1's regions and authentication on a first Foundry deployme
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
+- 2026-12-03: **Shipped P8** (next release): `deploy status --format markdown`, the overview page, with `--out`,
+  `--summary` and `--ai INTEGRATION`; rows gain the failures since the last deploy and the explanation's cause.
 - 2026-12-03: **Shipped P5** (next release): `review.explain_failures` explains a failed deploy from its record,
   with `review.explain_integration` for a reasoning model; kept as `_explain.md`, referenced by the manifest. The
   `deploy explain` command is P5b.

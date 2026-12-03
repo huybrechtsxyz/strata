@@ -45,6 +45,17 @@ It needs one `git` audit sink (`spec.audit.sinks[].git`), and a deployment count
 strata 2.15 or later, which records the pins in the audit record; before that it is `unknown`. `--key` limits the
 check to the deployments that use the pin. See [version.md](../config/version.md), "What runs where".
 
+For people rather than a gate, `--format markdown` renders the same state as a page: what needs attention first
+(behind, never deployed, failed since the last deploy, with the AI's cause when the failure was explained), then
+every deployment by ring. A scheduled pipeline can publish it each morning on the run's summary, with an optional
+AI-written opening paragraph from a `review` integration:
+
+```
+strata deploy status --format markdown --summary --ai claude      # or --out status.md, to commit or post it
+```
+
+strata never commits the page itself: one file rewritten by every pipeline would conflict on every push.
+
 ## 1. The four steps
 
 | Step                    | What it does                                                                                                    | Needs                                                   |

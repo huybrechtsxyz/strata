@@ -26,8 +26,6 @@ from strata.commands.cli import cli
 from strata.commands.exit_codes import EXIT_SUCCESS
 from strata.controllers.audit_push import PushResult
 from strata.controllers.deployment_explain import (
-    EXPLAIN_JSON,
-    EXPLAIN_MARKDOWN,
     EXPLAIN_SCHEMA,
     FRAME,
     PROMPT_VERSION,
@@ -38,6 +36,7 @@ from strata.controllers.deployment_explain import (
     render_explanation,
 )
 from strata.controllers.deployment_readme import render_deployment_readme
+from strata.controllers.deployment_records import EXPLAIN_JSON, EXPLAIN_MARKDOWN
 from strata.controllers.review_engine import system_prompt
 from strata.controllers.review_redaction import RedactionError
 from strata.integrations.errors import ReviewUnavailableError

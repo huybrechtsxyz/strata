@@ -2,7 +2,21 @@
 """Text from a record or a model, written into Markdown strata renders (the deployment README, the failure
 explanation): on one line, and unable to add a heading, a link, a table cell or HTML."""
 
+from datetime import datetime, timezone
+
 _ESCAPED = set("\\`*_[]<>|#")
+
+
+def md_when(value: str) -> str:
+    """`2026-12-02 09:12 UTC` for an ISO-8601 timestamp with an offset, without one as written; the text itself,
+    escaped, when it does not parse."""
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return md_text(value)
+    if moment.tzinfo is None:
+        return moment.strftime("%Y-%m-%d %H:%M")
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def md_text(value: str) -> str:

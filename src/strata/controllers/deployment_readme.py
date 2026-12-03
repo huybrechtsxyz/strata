@@ -11,10 +11,8 @@ It names the step a run failed at, never its error text. Which record decides is
 (`deployment_records.decide()`), so the README and `strata deploy status` agree on what runs.
 """
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from pydantic import ValidationError as PydanticValidationError
@@ -22,6 +20,7 @@ from pydantic import ValidationError as PydanticValidationError
 from strata.controllers.deployment_records import (
     MANIFEST_FILENAME,
     RECORD_FOLDER,
+    RELATIVE_FILE,
     counts,
     decide,
     deployed_pins,
@@ -30,13 +29,11 @@ from strata.controllers.deployment_records import (
 )
 from strata.controllers.plan_review import REVIEW_MARKDOWN
 from strata.models.audit_manifest_model import DeploymentChangesModel, DeploymentManifestModel, ManifestReviewModel
-from strata.utils.markdown_text import md_code, md_text
+from strata.utils.markdown_text import md_code, md_text, md_when
 
 README_FILENAME = "README.md"
 #: A deploy's AI paragraph on what changed since the deploy before it, beside its manifest (P7b).
 CHANGES_FILENAME = "_changes.json"
-#: A file name beside the manifest that is safe to link: no folder, no Markdown or URL syntax.
-RELATIVE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
 #: The history table's length; older records stay reachable through their folders.
 HISTORY_ROWS = 10
 
@@ -143,7 +140,7 @@ def _deployed_section(
     if deciding is None:
         return [*lines, "Nothing: no complete, successful deploy is recorded.", ""]
     folder = folder_of[id(deciding)]
-    when = _when(deciding.completed_at or deciding.started_at)
+    when = md_when(deciding.completed_at or deciding.started_at)
     if deciding.action == "destroy":
         return [*lines, f"**Destroyed** {when} by {_actor(deciding)}. [Record]({folder}/{_MANIFEST})", ""]
 
@@ -183,7 +180,7 @@ def _changes_section(
     if previous_record is None:
         return ["### Changes since the previous deploy", "", "None: this is the first recorded deploy.", ""]
     previous = previous_record.manifest
-    when = _when(previous.completed_at or previous.started_at)
+    when = md_when(previous.completed_at or previous.started_at)
     heading = f"### Changes since the previous deploy ({when})"
     if previous.action == "destroy":
         return [heading, "", "The deployment was destroyed before this deploy: every pin above is new.", ""]
@@ -252,7 +249,7 @@ def _review_section(review: ManifestReviewModel, folder: str) -> list[str]:
 
 
 def _last_attempt_section(latest: DeploymentManifestModel, folder: str) -> list[str]:
-    what = f"{latest.action.capitalize()} **{_result(latest)}**, {_when(latest.started_at)} by {_actor(latest)}"
+    what = f"{latest.action.capitalize()} **{_result(latest)}**, {md_when(latest.started_at)} by {_actor(latest)}"
     links = f"[Record]({folder}/{_MANIFEST})"
     if latest.explanation is not None and RELATIVE_FILE.match(latest.explanation.path):
         links += f" · [Why it failed]({folder}/{latest.explanation.path}) (AI-written)"
@@ -268,7 +265,7 @@ def _history_section(records: Sequence[Record], unreadable: int) -> list[str]:
         for record in records[:HISTORY_ROWS]:
             manifest = record.manifest
             lines.append(
-                f"| {_when(manifest.started_at)} | {manifest.action} | {_result(manifest)} | {_actor(manifest)} | "
+                f"| {md_when(manifest.started_at)} | {manifest.action} | {_result(manifest)} | {_actor(manifest)} | "
                 f"{_review_cell(manifest.review, record.folder)} | [{record.folder}]({record.folder}/{_MANIFEST}) |"
             )
         lines.append("")
@@ -321,14 +318,3 @@ def _run(manifest: DeploymentManifestModel) -> str:
 
 def _actor(manifest: DeploymentManifestModel) -> str:
     return md_text(manifest.deployed_by) if manifest.deployed_by else "an unknown actor"
-
-
-def _when(value: str) -> str:
-    """`2026-12-02 09:12 UTC` for a timestamp with an offset, the text itself when it does not parse."""
-    try:
-        moment = datetime.fromisoformat(value)
-    except ValueError:
-        return md_text(value)
-    if moment.tzinfo is None:
-        return moment.strftime("%Y-%m-%d %H:%M")
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
