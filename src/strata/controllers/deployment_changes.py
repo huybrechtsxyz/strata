@@ -24,31 +24,24 @@ change. Quiet when unavailable: one warning (`audit_readme_ai_skipped`), and the
 import hashlib
 import json
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
 from strata.controllers.deployment_readme import CHANGES_FILENAME, Record, previous_deploy, read_records
 from strata.controllers.deployment_records import decide, deployed_pins, pin_differences
-from strata.controllers.review_engine import ReviewSkippedError, one_paragraph, prepare_call
-from strata.controllers.review_redaction import RedactionError, check_text
+from strata.controllers.review_engine import ask_model, check_answer, one_paragraph
+from strata.controllers.review_redaction import mask_payload
 from strata.controllers.solution_context import SolutionContext
-from strata.integrations.errors import ReviewUnavailableError
-from strata.integrations.review_types import ReviewAnswer, ReviewRequest
-from strata.logging.config import get_logger
+from strata.integrations.review_types import ReviewAnswer
 from strata.models.audit_manifest_model import (
     DeploymentChangesModel,
     DeploymentChangesNoteModel,
     DeploymentManifestModel,
 )
 from strata.models.review_model import ReviewModel
-from strata.utils.ci_output import neutralise
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.secret_values import SecretValues
-
-log = get_logger(__name__)
 
 #: strata's prompt frame for the paragraph. Raise `PROMPT_VERSION` with every change to its meaning.
 FRAME = Path(__file__).resolve().parent.parent / "templates" / "review" / "changes_system.md"
@@ -143,49 +136,18 @@ def _review(manifest: DeploymentManifestModel) -> dict[str, Any] | None:
     }
 
 
-def _texts(payload: dict[str, Any]) -> Iterator[str]:
-    """Every text in the payload that came from configuration or a record. strata's own words (its keys, `added`,
-    `changed`, `removed`) are not searched: a secret equal to one must not stop every paragraph."""
-    yield payload["deployment"]
-    for deploy in (payload["this_deploy"], payload["previous_deploy"]):
-        yield deploy["completed_at"]
-        yield from deploy["versions"]
-    for change in payload["changes"]:
-        yield from (value for value in (change["key"], change["before"], change["after"], change["document"]) if value)
-    review = payload["plan_review"]
-    if review is not None:
-        yield from review.get("reasons", [])
+#: Keys whose values are strata's own words (`added`, `changed`, `removed`, a risk): not masked, not searched.
+_VOCABULARY = frozenset({"change", "ai_risk"})
 
 
 def masked_content(payload: dict[str, Any], secrets: SecretValues) -> str:
     """The payload with every secret value masked and every pipeline command broken in the texts that came from
-    configuration or a record (`_texts()`), checked by the canary, as sent. strata's own words are left as they are.
+    configuration or a record, checked by the canary, as sent. strata's own words are left as they are.
 
     Raises:
         RedactionError: A secret value is still there after masking (JSON-escaped or base64-encoded).
     """
-
-    def clean(value: str | None) -> str | None:
-        return None if value is None else neutralise(secrets.redact(value))
-
-    def deploy(value: dict[str, Any]) -> dict[str, Any]:
-        return {"completed_at": clean(value["completed_at"]), "versions": [clean(v) for v in value["versions"]]}
-
-    review = payload["plan_review"]
-    masked: dict[str, Any] = {
-        **payload,
-        "deployment": clean(payload["deployment"]),
-        "this_deploy": deploy(payload["this_deploy"]),
-        "previous_deploy": deploy(payload["previous_deploy"]),
-        "changes": [
-            {**change, **{field: clean(change[field]) for field in ("key", "before", "after", "document")}}
-            for change in payload["changes"]
-        ],
-        "plan_review": review
-        if review is None or "reasons" not in review
-        else {**review, "reasons": [clean(reason) for reason in review["reasons"]]},
-    }
-    check_text("\n".join(_texts(masked)), secrets, what="changes input")
+    masked = mask_payload(payload, secrets, vocabulary=_VOCABULARY, what="changes input")
     return json.dumps(masked, ensure_ascii=False, sort_keys=True)
 
 
@@ -204,10 +166,7 @@ def read_changes_answer(
     Raises:
         ReviewUnavailableError: `invalid_answer`, naming where it fails, never what it says.
     """
-    errors = sorted(Draft202012Validator(CHANGES_SCHEMA).iter_errors(dict(answer.data)), key=lambda e: list(e.path))
-    if errors:
-        where = "/".join(str(part) for part in errors[0].absolute_path) or "the answer"
-        raise ReviewUnavailableError("invalid_answer", f"the answer does not match the schema at {where}")
+    check_answer(answer, CHANGES_SCHEMA)
     notes: list[DeploymentChangesNoteModel] = []
     dropped = 0
     for item in answer.data["notes"]:
@@ -248,66 +207,35 @@ def narrate_changes(
     """
     diagnostics = Diagnostics()
     name = settings.integration or ""
-    provider = "unknown"
-    started = clock()
-
-    def _heard(value: str) -> None:
-        nonlocal provider
-        provider = value
-
-    try:
-        call = prepare_call(context, deployment, settings, secrets, frame_path=FRAME, on_provider=_heard)
-        content = masked_content(payload, secrets)
-        answer = call.integration.complete(ReviewRequest(system=call.system, content=content, schema=CHANGES_SCHEMA))
-        keys = {change["key"] for change in payload["changes"]}
-        section = read_changes_answer(
+    keys = {change["key"] for change in payload["changes"]}
+    asked = ask_model(
+        context,
+        deployment,
+        settings,
+        secrets,
+        event="deployment_changes_ai",
+        prompt_version=PROMPT_VERSION,
+        frame_path=FRAME,
+        schema=CHANGES_SCHEMA,
+        content=lambda: masked_content(payload, secrets),
+        read=lambda answer, call, content: read_changes_answer(
             answer,
             keys,
             integration=name,
-            provider=provider,
+            provider=call.provider,
             digest=call.instructions_sha256,
             content=content,
             previous=previous,
+        ),
+        clock=clock,
+    )
+    if asked.answer is None:
+        diagnostics.warning(
+            f"No AI paragraph in the deployment README ({asked.reason}): {asked.message}. The README is written "
+            "without it.",
+            code="audit_readme_ai_skipped",
         )
-    except (ReviewSkippedError, ReviewUnavailableError) as exc:
-        return None, _unavailable(diagnostics, name, provider, exc.reason, str(exc), clock() - started)
-    except RedactionError as exc:
-        return None, _unavailable(diagnostics, name, provider, "redaction", str(exc), clock() - started)
-    except Exception as exc:  # advisory: nothing here may stop the record from being pushed
-        log.exception("deployment_changes_ai_error", integration=name, provider=provider)
-        message = f"an unexpected {type(exc).__name__}; the log has the details"
-        return None, _unavailable(diagnostics, name, provider, "error", message, clock() - started)
-    log.info(
-        "deployment_changes_ai",
-        integration=name,
-        provider=provider,
-        model=section.model,
-        prompt_version=PROMPT_VERSION,
-        instructions_sha256=section.instructions_sha256,
-        input_tokens=section.input_tokens,
-        output_tokens=section.output_tokens,
-        duration_seconds=round(clock() - started, 3),
-        dropped=section.dropped,
-    )
-    return section, diagnostics
-
-
-def _unavailable(
-    diagnostics: Diagnostics, integration: str, provider: str, reason: str, message: str, duration: float
-) -> Diagnostics:
-    log.info(
-        "deployment_changes_ai",
-        integration=integration,
-        provider=provider,
-        prompt_version=PROMPT_VERSION,
-        duration_seconds=round(duration, 3),
-        skipped_reason=reason,
-    )
-    diagnostics.warning(
-        f"No AI paragraph in the deployment README ({reason}): {message}. The README is written without it.",
-        code="audit_readme_ai_skipped",
-    )
-    return diagnostics
+    return asked.answer, diagnostics
 
 
 def changes_narrator(

@@ -138,6 +138,42 @@ def check_text(text: str, secrets: SecretValues, *, what: str) -> None:
         raise RedactionError(f"{found} secret value(s) found in the {what}")
 
 
+def mask_payload(payload: Any, secrets: SecretValues, *, vocabulary: frozenset[str], what: str) -> Any:
+    """`payload` (a JSON-shaped value) with every text masked and every pipeline command broken, checked by the
+    canary. A text under a key in `vocabulary` is strata's own word (a state, an action) and is left as it is: a
+    secret equal to one must not stop every call. Shared by the AI uses that send a record's facts
+    (docs/work/ai-output-review.md, P5, P7b, P8).
+
+    Raises:
+        RedactionError: A secret value is still there after masking (as written, JSON-escaped or base64-encoded).
+    """
+    clean = _Cleaner(secrets)
+
+    def walk(value: Any, key: str) -> Any:
+        if isinstance(value, str):
+            return value if key in vocabulary else clean(value)
+        if isinstance(value, list):
+            return [walk(item, key) for item in value]
+        if isinstance(value, dict):
+            return {name: walk(item, name) for name, item in value.items()}
+        return value
+
+    def texts(value: Any, key: str) -> Iterator[str]:
+        if isinstance(value, str):
+            if key not in vocabulary:
+                yield value
+        elif isinstance(value, list):
+            for item in value:
+                yield from texts(item, key)
+        elif isinstance(value, dict):
+            for name, item in value.items():
+                yield from texts(item, name)
+
+    masked = walk(payload, "")
+    check_text("\n".join(texts(masked, "")), secrets, what=what)
+    return masked
+
+
 def _payload_data(payload: dict[str, Any]) -> Iterator[str]:
     """The payload's names from the plans. Its keys, tools, statuses, actions and reason codes are strata's or
     Terraform's own vocabulary and are not searched."""

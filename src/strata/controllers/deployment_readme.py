@@ -162,7 +162,9 @@ def _deployed_section(
         lines += [f"The pins are not known: {md_text(pins)}.", ""]
     elif pins:
         lines += ["| Pin | Value |", "| --- | --- |"]
-        lines += [f"| `{md_code(key)}` | `{md_code(value)}` |" for key, value in sorted(pins.items())]
+        lines += [
+            f"| `{md_code(key, table=True)}` | `{md_code(value, table=True)}` |" for key, value in sorted(pins.items())
+        ]
         lines.append("")
     else:
         lines += ["No pins: this deploy used none.", ""]
@@ -265,7 +267,7 @@ def _history_section(records: Sequence[Record], unreadable: int) -> list[str]:
         for record in records[:HISTORY_ROWS]:
             manifest = record.manifest
             lines.append(
-                f"| {md_when(manifest.started_at)} | {manifest.action} | {_result(manifest)} | {_actor(manifest)} | "
+                f"| {md_when(manifest.started_at)} | {manifest.action} | {_result(manifest, table=True)} | {_actor(manifest)} | "
                 f"{_review_cell(manifest.review, record.folder)} | [{record.folder}]({record.folder}/{_MANIFEST}) |"
             )
         lines.append("")
@@ -279,12 +281,13 @@ def _history_section(records: Sequence[Record], unreadable: int) -> list[str]:
     return lines
 
 
-def _result(manifest: DeploymentManifestModel) -> str:
-    """`success`, `failed at `apply_apps``, `partial at ...`, with a restriction when the run had one."""
+def _result(manifest: DeploymentManifestModel, *, table: bool = False) -> str:
+    """`success`, `failed at `apply_apps``, `partial at ...`, with a restriction when the run had one; `table` for
+    a table cell."""
     result: str = manifest.status
     step = failed_step(manifest)
     if step is not None and manifest.status != "success":
-        result += f" at `{md_code(step)}`"
+        result += f" at `{md_code(step, table=table)}`"
     restricted = manifest.restricted
     if restricted is not None:
         parts = [

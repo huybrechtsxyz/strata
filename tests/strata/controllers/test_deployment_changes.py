@@ -32,6 +32,7 @@ from test_deployment_readme import (
 from test_deployment_readme import _solution as _remote_solution
 from test_review_engine import CLAUDE, _FakeReview
 
+import strata.commands.deploy_command as deploy_command_module
 import strata.controllers.audit_run as audit_run_module
 import strata.controllers.review_engine as engine
 from strata.commands.cli import cli
@@ -512,6 +513,34 @@ def test_a_successful_deploy_hands_the_push_a_narrator(review_root, terraform, m
 
     assert result.exit_code == EXIT_SUCCESS, result.output
     assert len(seen) == 1 and callable(seen[0])
+
+
+def test_the_narrator_masks_with_every_secret_value_the_run_knew(review_root, terraform, monkeypatch):  # noqa: F811
+    """Gate credentials and sensitive outputs too, as the failure explanation masks with: not only the
+    environments' secrets."""
+    _captured_narrator(monkeypatch)
+    masked_with: list[SecretValues] = []
+    real_narrator = audit_run_module.changes_narrator
+
+    def narrator(context, deployment, settings, secrets, diagnostics):
+        masked_with.append(secrets)
+        return real_narrator(context, deployment, settings, secrets, diagnostics)
+
+    real_finalize = deploy_command_module.finalize_and_distribute_deploy_audit
+
+    def finalize(*args, **kwargs):
+        kwargs["run_secrets"].add("gate-credential-0001")  # a value only the run knew
+        return real_finalize(*args, **kwargs)
+
+    monkeypatch.setattr(audit_run_module, "changes_narrator", narrator)
+    monkeypatch.setattr(deploy_command_module, "finalize_and_distribute_deploy_audit", finalize)
+    assert CliRunner().invoke(cli, ["build", "run", "app", "--path", str(review_root)]).exit_code == EXIT_SUCCESS
+
+    result = CliRunner().invoke(cli, ["deploy", "run", "app", "--path", str(review_root)])
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    (secrets,) = masked_with
+    assert "gate-credential-0001" in secrets
 
 
 def test_without_review_readme_the_push_gets_no_narrator(tmp_path, terraform, monkeypatch):  # noqa: F811

@@ -14,6 +14,8 @@ whose explanation could not be written then, or one to explain again with anothe
 - **Which model** (H5): `integration`, else the workspace's `review.explain_integration`, else `review.integration`;
   `review.explain_failures` need not be set.
 - **The same call as P5**: `explain_failure()`, its frame, masking, canary and evidence guard, from the same input.
+  It masks with the deployment's secret values that resolve here (H6) and the integration's own; one that does not
+  resolve is an info, since the record was masked with every value when it was written.
   The failure category comes from the record's `_metrics.json`.
 """
 
@@ -27,6 +29,7 @@ from strata.controllers.deployment_records import METRICS_FILENAME, decide
 from strata.controllers.plan_review import review_settings
 from strata.controllers.sink_records import SinkRecords
 from strata.controllers.solution_context import SolutionContext
+from strata.controllers.value_controller import resolve_secret_values
 from strata.models.audit_manifest_model import DeploymentManifestModel, FailureExplanationModel
 from strata.models.audit_metrics_model import DeploymentMetricsModel
 from strata.models.common_models import PlatformKind
@@ -101,7 +104,13 @@ def explain_on_demand(
             f"the workspace of '{deployment}', or pass --integration."
         )
     explanation, found = explain_failure(
-        context, deployment, settings, record, _category(records, record), SecretValues(), integration=name
+        context,
+        deployment,
+        settings,
+        record,
+        _category(records, record),
+        _secrets(context, deployment, result),
+        integration=name,
     )
     result.diagnostics.extend(found)
     if explanation is not None:
@@ -136,6 +145,19 @@ def _record(
         )
         return None
     return latest
+
+
+def _secrets(context: SolutionContext, deployment: str, result: OnDemandExplanation) -> SecretValues:
+    """The deployment's secret values that resolve here, to mask the input with (H6); the integration's own join
+    them in `prepare_call()`. One that does not resolve is an info: the record was masked when it was written."""
+    secrets, unresolved = resolve_secret_values(context, deployment)
+    if unresolved:
+        result.diagnostics.info(
+            f"{unresolved} secret value(s) of '{deployment}' could not be resolved here, so the input is masked "
+            "without them; the record was masked with every value when it was written.",
+            code="deploy_explain_secrets_unresolved",
+        )
+    return secrets
 
 
 def _category(records: SinkRecords, record: DeploymentManifestModel) -> str | None:

@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import EllipsisType
-from typing import Any, cast
+from typing import Any, Generic, Protocol, TypeVar, cast
 
 from jsonschema import Draft202012Validator
 
@@ -198,6 +198,125 @@ def one_paragraph(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def check_answer(answer: ReviewAnswer, schema: Mapping[str, Any]) -> None:
+    """The answer against its schema again, whatever the provider promised.
+
+    Raises:
+        ReviewUnavailableError: `invalid_answer`, naming where it fails, never what it says.
+    """
+    errors = sorted(Draft202012Validator(schema).iter_errors(dict(answer.data)), key=lambda e: list(e.path))
+    if errors:
+        where = "/".join(str(part) for part in errors[0].absolute_path) or "the answer"
+        raise ReviewUnavailableError("invalid_answer", f"the answer does not match the schema at {where}")
+
+
+class Answered(Protocol):
+    """What every use case's checked answer records, for its log event."""
+
+    @property
+    def model(self) -> str: ...
+    @property
+    def input_tokens(self) -> int | None: ...
+    @property
+    def output_tokens(self) -> int | None: ...
+    @property
+    def dropped(self) -> int: ...
+
+
+A = TypeVar("A", bound=Answered)
+
+
+@dataclass(frozen=True)
+class Asked(Generic[A]):
+    """One call's outcome: the checked answer, or why there is none (`reason`, a stable code, and `message`)."""
+
+    answer: A | None = None
+    reason: str | None = None
+    message: str | None = None
+
+
+def ask_model(
+    context: SolutionContext,
+    deployment: str,
+    settings: ReviewModel,
+    secrets: SecretValues,
+    *,
+    event: str,
+    prompt_version: str,
+    frame_path: Path,
+    schema: Mapping[str, Any],
+    content: Callable[[], str],
+    read: Callable[[ReviewAnswer, PreparedCall, str], A],
+    integration_name: str | None = None,
+    pin: VersionPins = None,
+    log_fields: Callable[[A], Mapping[str, Any]] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> Asked[A]:
+    """One call to a `review` integration, shared by every AI use (docs/work/ai-output-review.md): bind it
+    (`prepare_call()`), build the masked `content` (after the credentials' own secrets joined `secrets`), call it
+    with `schema`, and `read` the answer, which checks it.
+
+    Never raises: anything that goes wrong, an error strata did not foresee included, is an `Asked` with its reason,
+    for the caller's one warning. Every call or skip writes one `event` log event with the integration, provider,
+    prompt version and duration; a call adds the model, the instructions' hash, the tokens and what was dropped, and
+    `log_fields`.
+    """
+    name = integration_name or settings.integration or ""
+    provider = "unknown"
+    started = clock()
+
+    def _heard(value: str) -> None:
+        nonlocal provider
+        provider = value
+
+    def _skipped(reason: str, message: str) -> Asked[A]:
+        log.info(
+            event,
+            integration=name,
+            provider=provider,
+            prompt_version=prompt_version,
+            duration_seconds=round(clock() - started, 3),
+            skipped_reason=reason,
+        )
+        return Asked(reason=reason, message=message)
+
+    try:
+        call = prepare_call(
+            context,
+            deployment,
+            settings,
+            secrets,
+            frame_path=frame_path,
+            integration_name=name,
+            pin=pin,
+            on_provider=_heard,
+        )
+        text = content()
+        reply = call.integration.complete(ReviewRequest(system=call.system, content=text, schema=dict(schema)))
+        answer = read(reply, call, text)
+    except (ReviewSkippedError, ReviewUnavailableError) as exc:
+        return _skipped(exc.reason, str(exc))
+    except RedactionError as exc:
+        return _skipped("redaction", str(exc))
+    except Exception as exc:  # advisory: nothing an AI use does may fail the command that asked
+        log.exception(f"{event}_error", integration=name, provider=provider)
+        return _skipped("error", f"an unexpected {type(exc).__name__}; the log has the details")
+    log.info(
+        event,
+        integration=name,
+        provider=provider,
+        model=answer.model,
+        prompt_version=prompt_version,
+        instructions_sha256=call.instructions_sha256,
+        input_tokens=answer.input_tokens,
+        output_tokens=answer.output_tokens,
+        duration_seconds=round(clock() - started, 3),
+        dropped=answer.dropped,
+        **(log_fields(answer) if log_fields is not None else {}),
+    )
+    return Asked(answer=answer)
+
+
 def read_answer(
     answer: ReviewAnswer, review: PlanReview, *, integration: str, provider: str, digest: str | None
 ) -> AiSection:
@@ -206,10 +325,7 @@ def read_answer(
     Raises:
         ReviewUnavailableError: `invalid_answer`, naming where it fails, never what it says.
     """
-    errors = sorted(Draft202012Validator(ANSWER_SCHEMA).iter_errors(dict(answer.data)), key=lambda e: list(e.path))
-    if errors:
-        where = "/".join(str(part) for part in errors[0].absolute_path) or "the answer"
-        raise ReviewUnavailableError("invalid_answer", f"the answer does not match the schema at {where}")
+    check_answer(answer, ANSWER_SCHEMA)
     data: Mapping[str, Any] = answer.data
     known = {(step.step, change.address) for step in review.steps for change in step.changes}
     notes: list[AiNote] = []
@@ -267,41 +383,26 @@ def add_ai_review(
         return review, diagnostics
     ask = settings.ask_for_person or ReviewAskForPersonModel()
     name = settings.integration
-    provider = "unknown"
-    digest: str | None = None
-    started = clock()
-
-    def _heard(value: str) -> None:
-        nonlocal provider
-        provider = value
-
-    try:
-        call = prepare_call(context, deployment, settings, secrets, pin=pin, on_provider=_heard)
-        digest = call.instructions_sha256
-        content = check_payload(review_payload(review), secrets)
-        answer = call.integration.complete(ReviewRequest(system=call.system, content=content, schema=ANSWER_SCHEMA))
-        section = read_answer(answer, review, integration=name, provider=provider, digest=digest)
-    except (ReviewSkippedError, ReviewUnavailableError) as exc:
-        return _unavailable(review, ask, diagnostics, name, provider, exc.reason, str(exc), clock() - started)
-    except RedactionError as exc:
-        return _unavailable(review, ask, diagnostics, name, provider, "redaction", str(exc), clock() - started)
-    except Exception as exc:  # the AI is advisory: nothing it does may fail a plan that succeeded
-        log.exception("plan_review_ai_error", integration=name, provider=provider)
-        message = f"an unexpected {type(exc).__name__}; the log has the details"
-        return _unavailable(review, ask, diagnostics, name, provider, "error", message, clock() - started)
-    log.info(
-        "plan_review_ai",
-        integration=name,
-        provider=provider,
-        model=section.model,
+    asked = ask_model(
+        context,
+        deployment,
+        settings,
+        secrets,
+        event="plan_review_ai",
         prompt_version=PROMPT_VERSION,
-        instructions_sha256=digest,
-        input_tokens=section.input_tokens,
-        output_tokens=section.output_tokens,
-        duration_seconds=round(clock() - started, 3),
-        risk=section.risk,
-        dropped=section.dropped,
+        frame_path=FRAME,
+        schema=ANSWER_SCHEMA,
+        content=lambda: check_payload(review_payload(review), secrets),
+        read=lambda answer, call, _content: read_answer(
+            answer, review, integration=name, provider=call.provider, digest=call.instructions_sha256
+        ),
+        pin=pin,
+        log_fields=lambda section: {"risk": section.risk},
+        clock=clock,
     )
+    section = asked.answer
+    if section is None:
+        return _unavailable(review, ask, diagnostics, asked.reason or "error", asked.message or "")
     reasons = review.reasons
     added = _risk_reason(section, ask.ai_risk)
     if added is not None:
@@ -313,20 +414,9 @@ def _unavailable(
     review: PlanReview,
     ask: ReviewAskForPersonModel,
     diagnostics: Diagnostics,
-    integration: str,
-    provider: str,
     reason: str,
     message: str,
-    duration: float,
 ) -> tuple[PlanReview, Diagnostics]:
-    log.info(
-        "plan_review_ai",
-        integration=integration,
-        provider=provider,
-        prompt_version=PROMPT_VERSION,
-        duration_seconds=round(duration, 3),
-        skipped_reason=reason,
-    )
     diagnostics.warning(f"No AI plan review ({reason}): {message}", code="plan_review_ai_unavailable")
     reasons = review.reasons
     if ask.when_unavailable == "ask":

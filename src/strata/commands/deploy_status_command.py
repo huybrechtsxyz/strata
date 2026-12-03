@@ -263,19 +263,24 @@ def _to_json(result: DeployedState) -> dict[str, Any]:
                     for d in row.differences
                 ],
                 "failed_since": row.failed_since,
+                "last_failure": _attempt_json(row.last_failure),
                 "explanation_cause": row.explanation_cause,
-                "last_attempt": None
-                if row.last_attempt is None
-                else {
-                    "action": row.last_attempt.action,
-                    "status": row.last_attempt.status,
-                    "started_at": row.last_attempt.started_at,
-                    "failed_step": row.last_attempt.failed_step,
-                    "stages": list(row.last_attempt.stages),
-                    "scopes": list(row.last_attempt.scopes),
-                },
+                "last_attempt": _attempt_json(row.last_attempt),
             }
             for row in result.rows
         ],
         "behind": result.behind,
+    }
+
+
+def _attempt_json(attempt: LastAttempt | None) -> dict[str, Any] | None:
+    if attempt is None:
+        return None
+    return {
+        "action": attempt.action,
+        "status": attempt.status,
+        "started_at": attempt.started_at,
+        "failed_step": attempt.failed_step,
+        "stages": list(attempt.stages),
+        "scopes": list(attempt.scopes),
     }

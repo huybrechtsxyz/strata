@@ -318,6 +318,49 @@ def test_an_on_demand_integration_ignores_explain_failures(explain_shop, fake):
 
 
 # ---------------------------------------------------------------------------
+# Masking (H6)
+# ---------------------------------------------------------------------------
+
+
+def test_the_input_is_masked_with_the_deployment_s_secret_values(explain_shop, sink, fake, monkeypatch):  # noqa: F811
+    secret = "tenant-key-0123456789"
+    stages = [{**STAGES[0], "errors": [f"Step 'apply_infra': login failed for {secret}"]}, *STAGES[1:]]
+    _record(sink, "qas-contoso", FAILED_AT, pins=QAS_CONTOSO, status="failed", stages=stages)
+    asked_for: list[str] = []
+
+    def resolve(context, deployment, *, version_pin=None):
+        asked_for.append(deployment)
+        return SecretValues([secret]), 1
+
+    monkeypatch.setattr(explain_read_module, "resolve_secret_values", resolve)
+
+    result = _explain_cli(explain_shop, "qas-contoso", "--integration", "claude", "--output", "json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert asked_for == ["qas-contoso"]
+    (request,) = fake.requests
+    assert secret not in request.content and "login failed for ***" in request.content
+    assert "deploy_explain_secrets_unresolved" in _codes(result)
+
+
+def test_every_secret_value_resolved_adds_no_finding(explain_shop, sink, fake):  # noqa: F811
+    _failed(sink)
+
+    result = _explain_cli(explain_shop, "qas-contoso", "--integration", "claude", "--output", "json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "deploy_explain_secrets_unresolved" not in _codes(result)
+
+
+def test_a_stored_explanation_resolves_no_secret(explain_shop, sink, fake, monkeypatch):  # noqa: F811
+    _failed(sink)
+    _explain(sink, "qas-contoso", FAILED_AT, "A role assignment is missing.")
+    monkeypatch.setattr(explain_read_module, "resolve_secret_values", lambda *a, **k: pytest.fail("resolved"))
+
+    assert _explain_cli(explain_shop, "qas-contoso").exit_code == EXIT_SUCCESS
+
+
+# ---------------------------------------------------------------------------
 # Delivery and exit codes (H7)
 # ---------------------------------------------------------------------------
 

@@ -35,6 +35,7 @@ from strata.integrations.errors import ReviewUnavailableError
 from strata.integrations.review_types import ReviewAnswer
 
 AT = datetime(2026, 12, 3, 7, 0, tzinfo=timezone.utc)
+_FAILED_STAGES = [{"name": "apply_infra", "provisioner": "terraform", "status": "failed"}]
 FAILED = LastAttempt("deploy", "failed", "2026-12-02T14:03:01+00:00", "apply_infra")
 
 
@@ -56,6 +57,7 @@ BEHIND = _row(
     differences=(PinDifference("assets/contoso-api", "v1.4.2", "v1.5.0"),),
     last_attempt=FAILED,
     failed_since=2,
+    last_failure=FAILED,
     explanation_cause="The pipeline's identity may not create role assignments.",
 )
 ROWS = [
@@ -210,6 +212,22 @@ def test_failures_since_the_last_deploy_are_counted_and_the_last_one_s_cause_rea
 
     assert row.failed_since == 2  # the restricted success is not a failure
     assert row.explanation_cause == "A role assignment is missing."
+
+
+def test_a_restricted_success_after_a_failure_keeps_the_failure_and_its_cause(shop, sink):  # noqa: F811
+    _record(sink, "qas-contoso", "20261128-091240", pins=QAS_CONTOSO)
+    _record(sink, "qas-contoso", "20261202-140301", pins=QAS_CONTOSO, status="failed", stages=_FAILED_STAGES)
+    _explain(sink, "qas-contoso", "20261202-140301", "A role assignment is missing.")
+    _record(sink, "qas-contoso", "20261203-080000", pins=QAS_CONTOSO, restricted={"stages": ["infra"]})
+
+    row = _rows(shop, "qas-contoso")["qas-contoso"]
+    page = _page([row])
+
+    assert row.last_attempt.status == "success" and row.last_attempt.restricted
+    assert (row.failed_since, row.last_failure.started_at) == (1, "2026-12-02T14:03:01+00:00")
+    assert row.explanation_cause == "A role assignment is missing."
+    assert "1 failed attempt since 2026-11-28 09:12 UTC, the last one at `apply_infra` (2026-12-02 14:03 UTC)." in page
+    assert "*AI: A role assignment is missing.*" in page
 
 
 def test_no_cause_without_a_readable_explanation(shop, sink):  # noqa: F811
@@ -378,6 +396,29 @@ def test_cli_summary_goes_to_the_github_job_summary(shop, sink, tmp_path, monkey
     assert result.exit_code == EXIT_SUCCESS, result.output
     assert summary.read_text(encoding="utf-8").startswith("# Deployments of s\n")
     assert (shop / ".strata" / "deploy-status.md").is_file()
+
+
+def test_cli_a_summary_file_strata_cannot_write_is_a_warning(shop, sink, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    (shop / ".strata" / "deploy-status.md").mkdir(parents=True)  # the file's place is taken: it cannot be written
+
+    result = _status(shop, "--format", "markdown", "--summary", "--output", "json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    document = json.loads(result.stdout)
+    assert document["data"]["markdown"].startswith("# Deployments of s\n")
+    (finding,) = [item for item in document["diagnostics"] if item.get("code") == "deploy_status_not_written"]
+    assert finding["severity"] == "warning"
+
+
+def test_cli_an_out_file_that_cannot_be_written_fails(shop, sink, tmp_path):  # noqa: F811
+    (tmp_path / "taken").write_text("a file, not a folder", encoding="utf-8")
+    out = tmp_path / "taken" / "status.md"
+
+    result = _status(shop, "--format", "markdown", "--out", str(out))
+
+    assert result.exit_code != EXIT_SUCCESS
+    assert "deploy_status_not_written" in result.output
 
 
 def test_cli_check_still_gates_with_the_page(shop, sink):  # noqa: F811

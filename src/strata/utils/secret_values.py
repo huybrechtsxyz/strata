@@ -53,6 +53,10 @@ class SecretValues:
     def __len__(self) -> int:
         return len(self._values)
 
+    def __iter__(self) -> Iterator[str]:
+        """The values, longest first: one set joins another with `update()`."""
+        return iter(self._ordered)
+
     def __contains__(self, value: object) -> bool:
         return value in self._values
 

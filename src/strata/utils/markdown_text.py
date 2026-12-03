@@ -25,6 +25,8 @@ def md_text(value: str) -> str:
     return "".join(f"\\{character}" if character in _ESCAPED else character for character in flat)
 
 
-def md_code(value: str) -> str:
-    """`value` for a code span on one line: a backtick or a table's `|` cannot end it."""
-    return " ".join(value.split()).replace("`", "'").replace("|", "\\|")
+def md_code(value: str, *, table: bool = False) -> str:
+    """`value` for a code span on one line: a backtick cannot end it. In a table cell (`table`), a `|` is escaped
+    too, or it would end the cell; anywhere else GitHub and Azure DevOps would show that backslash."""
+    flat = " ".join(value.split()).replace("`", "'")
+    return flat.replace("|", "\\|") if table else flat

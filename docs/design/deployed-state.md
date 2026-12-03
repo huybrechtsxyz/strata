@@ -173,10 +173,11 @@ finding, `deployment_behind` or `deployment_never`, and the run exits 3, as `ver
 also exits 3 (`deploy_status_nothing_checked`): a gate that verified nothing must not pass.
 
 JSON: `deployments: [{deployment, workspace, ring, state, reason, deployed_at, deployed_by, execution_id,
-differences, failed_since, explanation_cause, last_attempt}]` and `behind: [names]`, the list a pipeline
-redeploys, as `promote apply` gives `deployments`. `failed_since` counts the deploys or destroys newer than the
-deciding record that did not succeed; `explanation_cause` is the AI's cause of the last attempt when its record kept
-an explanation (`_explain.json`, see audit-trail.md, "Why a run failed").
+differences, failed_since, last_failure, explanation_cause, last_attempt}]` and `behind: [names]`, the list a
+pipeline redeploys, as `promote apply` gives `deployments`. `failed_since` counts the deploys or destroys newer than
+the deciding record that did not succeed, and `last_failure` is the newest of them: the last attempt, or an older
+record when a `--stage` or `--scope` run succeeded after it. `explanation_cause` is the AI's cause of that failure
+when its record kept an explanation (`_explain.json`, see audit-trail.md, "Why a run failed").
 
 **The name.** `deploy status` compares what is with what should be, as `promote status` and `git status` do, and a
 `--check` gate fits a status. It is not a flag on `deploy list`, which lists definitions and reads nothing remote,

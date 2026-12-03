@@ -62,7 +62,7 @@ from strata.controllers.deployment_report_view import deployment_report
 from strata.controllers.deployment_resolution import deployment_workspace
 from strata.controllers.effective_images import effective_images
 from strata.controllers.integration_resolution import resolve_output_store_integration
-from strata.controllers.plan_review import REVIEW_JSON, REVIEW_MARKDOWN, file_sha256
+from strata.controllers.plan_review import REVIEW_JSON, REVIEW_MARKDOWN, file_sha256, review_settings
 from strata.controllers.policy_results import read_policy_results
 from strata.controllers.sbom_controller import SBOM_FORMAT
 from strata.controllers.security_gate_controller import built_commit_sha
@@ -113,7 +113,6 @@ from strata.models.deployment_model import DeploymentModel, VersionPins, version
 from strata.models.integration_model import Capability, IntegrationModel
 from strata.models.module_model import ModuleModel
 from strata.models.namespace_model import NamespaceModel
-from strata.models.review_model import ReviewModel
 from strata.models.version_model import VersionModel, pin_key
 from strata.services.environment_service import merge_environment_models
 from strata.utils import layout
@@ -418,13 +417,11 @@ def finalize_and_distribute_deploy_audit(
         all_keys = sorted({**variables, **secrets, **features})
         git_sink_values = resolve_values(context, deployment_name, all_keys, version_pin=pin).values
         if manifest.action == "deploy" and counts(manifest):
-            narrate = _readme_narrator(
-                context,
-                deployment,
-                SecretValues(value for key, value in git_sink_values.items() if key in secrets),
-                diagnostics,
-                audit_config.sinks,
-            )
+            # Every value the run knew (gate credentials and sensitive outputs too), as the explanation masks with,
+            # and the environments' secrets.
+            known = SecretValues(value for key, value in git_sink_values.items() if key in secrets)
+            known.update(run_secrets or ())
+            narrate = _readme_narrator(context, deployment, known, diagnostics, audit_config.sinks, pin=pin)
 
     for sink in audit_config.sinks:
         _dispatch_sink(
@@ -467,7 +464,7 @@ def _explain(
     `explained_out` for the command to show. The files written, for the git sinks; none otherwise."""
     if manifest.status not in ("failed", "partial"):
         return {}
-    settings = _review_settings(context, deployment)
+    settings = review_settings(context, deployment.meta.name, pin=pin)
     if settings is None or not settings.explain_failures:
         return {}
     explanation, found = explain_failure(
@@ -495,24 +492,20 @@ def _explain(
     return files
 
 
-def _review_settings(context: SolutionContext, deployment: DeploymentModel) -> ReviewModel | None:
-    """The deployment's workspace's `spec.review`, or `None`."""
-    workspace = deployment_workspace(context.controller.index, deployment)
-    return None if workspace is None else workspace.spec.review
-
-
 def _readme_narrator(
     context: SolutionContext,
     deployment: DeploymentModel,
     secrets: SecretValues,
     diagnostics: Diagnostics,
     sinks: Sequence[AuditSinkModel],
+    *,
+    pin: VersionPins = None,
 ) -> Narrator | None:
     """The README's AI paragraph (docs/work/ai-output-review.md, P7b) for a successful, complete deploy, when a git
     sink keeps a README and the workspace's `review.readme` asks for the paragraph; otherwise `None`."""
     if not any(sink.enabled and sink.git is not None and sink.git.readme for sink in sinks):
         return None
-    settings = _review_settings(context, deployment)
+    settings = review_settings(context, deployment.meta.name, pin=pin)
     if settings is None or not settings.readme or settings.integration is None:
         return None
     return changes_narrator(context, deployment.meta.name, settings, secrets, diagnostics)

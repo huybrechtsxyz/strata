@@ -17,29 +17,22 @@ import hashlib
 import json
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
 from strata.controllers.deployed_state import DeployedStateRow, State
 from strata.controllers.deployment_records import PinDifference
-from strata.controllers.review_engine import ReviewSkippedError, one_paragraph, prepare_call
-from strata.controllers.review_redaction import RedactionError, check_text
+from strata.controllers.review_engine import ask_model, check_answer, one_paragraph
+from strata.controllers.review_redaction import mask_payload
 from strata.controllers.solution_context import SolutionContext
-from strata.integrations.errors import ReviewUnavailableError
-from strata.integrations.review_types import ReviewAnswer, ReviewRequest
-from strata.logging.config import get_logger
+from strata.integrations.review_types import ReviewAnswer
 from strata.models.review_model import ReviewModel
-from strata.utils.ci_output import neutralise
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.markdown_text import md_code, md_text, md_when
 from strata.utils.secret_values import SecretValues
-
-log = get_logger(__name__)
 
 #: strata's prompt frame for the overview's paragraph. Raise `PROMPT_VERSION` with every change to its meaning.
 FRAME = Path(__file__).resolve().parent.parent / "templates" / "review" / "overview_system.md"
@@ -160,7 +153,7 @@ def _attention_line(row: DeployedStateRow, note: str | None) -> str:
     elif row.reason:
         parts[0] += f": {md_text(row.reason)}"
     sentence = parts[0] + "."
-    attempt = row.last_attempt
+    attempt = row.last_failure
     if row.failed_since and attempt is not None:
         since = f" since {md_when(row.deployed_at)}" if row.deployed_at else ""
         where = f", the last one at `{md_code(attempt.failed_step)}`" if attempt.failed_step else ""
@@ -188,7 +181,8 @@ def _table(rows: Sequence[DeployedStateRow]) -> list[str]:
     ]
     for row in rows:
         lines.append(
-            f"| `{md_code(row.deployment)}` | {md_text(row.workspace or '-')} | {_state_words(row.state)} | "
+            f"| `{md_code(row.deployment, table=True)}` | {md_text(row.workspace or '-')} | "
+            f"{_state_words(row.state)} | "
             f"{md_when(row.deployed_at) if row.deployed_at else '-'} | {md_text(row.deployed_by or '-')} | "
             f"{_attempt_cell(row)} |"
         )
@@ -203,7 +197,7 @@ def _attempt_cell(row: DeployedStateRow) -> str:
         return "restricted"
     text = f"{attempt.action} {attempt.status}"
     if attempt.failed_step:
-        text += f" at `{md_code(attempt.failed_step)}`"
+        text += f" at `{md_code(attempt.failed_step, table=True)}`"
     if row.failed_since > 1:
         text += f" ({row.failed_since}×)"
     return text
@@ -244,31 +238,17 @@ def _deployment(row: DeployedStateRow) -> dict[str, Any]:
             **({"failed_step": attempt.failed_step} if attempt.failed_step else {}),
             **({"restricted": [*attempt.stages, *attempt.scopes]} if attempt.restricted else {}),
         }
+    failure = row.last_failure
+    if failure is not None and failure != attempt:
+        item["last_failure"] = {
+            "action": failure.action,
+            "status": failure.status,
+            "started_at": failure.started_at,
+            **({"failed_step": failure.failed_step} if failure.failed_step else {}),
+        }
     if row.explanation_cause:
         item["explained_cause"] = row.explanation_cause
     return item
-
-
-def _walk(value: Any, clean: Callable[[str], str], key: str = "") -> Any:
-    if isinstance(value, str):
-        return value if key in _VOCABULARY else clean(value)
-    if isinstance(value, list):
-        return [_walk(item, clean, key) for item in value]
-    if isinstance(value, dict):
-        return {name: _walk(item, clean, name) for name, item in value.items()}
-    return value
-
-
-def _texts(value: Any, key: str = "") -> Iterator[str]:
-    if isinstance(value, str):
-        if key not in _VOCABULARY:
-            yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from _texts(item, key)
-    elif isinstance(value, dict):
-        for name, item in value.items():
-            yield from _texts(item, name)
 
 
 def masked_input(payload: dict[str, Any], secrets: SecretValues) -> dict[str, Any]:
@@ -277,8 +257,7 @@ def masked_input(payload: dict[str, Any], secrets: SecretValues) -> dict[str, An
     Raises:
         RedactionError: A secret value is still there after masking.
     """
-    masked: dict[str, Any] = _walk(payload, lambda text: neutralise(secrets.redact(text)))
-    check_text("\n".join(_texts(masked)), secrets, what="overview input")
+    masked: dict[str, Any] = mask_payload(payload, secrets, vocabulary=_VOCABULARY, what="overview input")
     return masked
 
 
@@ -290,10 +269,7 @@ def read_overview_answer(
     Raises:
         ReviewUnavailableError: `invalid_answer`, naming where it fails, never what it says.
     """
-    errors = sorted(Draft202012Validator(OVERVIEW_SCHEMA).iter_errors(dict(answer.data)), key=lambda e: list(e.path))
-    if errors:
-        where = "/".join(str(part) for part in errors[0].absolute_path) or "the answer"
-        raise ReviewUnavailableError("invalid_answer", f"the answer does not match the schema at {where}")
+    check_answer(answer, OVERVIEW_SCHEMA)
     notes: list[OverviewNote] = []
     dropped = 0
     for item in answer.data["attention"]:
@@ -331,63 +307,26 @@ def narrate_overview(
     diagnostics = Diagnostics()
     if not rows:
         return None, diagnostics
-    provider = "unknown"
-    started = clock()
     secrets = SecretValues()
-
-    def _heard(value: str) -> None:
-        nonlocal provider
-        provider = value
-
-    try:
-        call = prepare_call(
-            context,
-            deployment or rows[0].deployment,
-            ReviewModel(integration=integration),
-            secrets,
-            frame_path=FRAME,
-            on_provider=_heard,
+    names = {row.deployment for row in rows}
+    asked = ask_model(
+        context,
+        deployment or rows[0].deployment,
+        ReviewModel(integration=integration),
+        secrets,
+        event="deployment_overview_ai",
+        prompt_version=PROMPT_VERSION,
+        frame_path=FRAME,
+        schema=OVERVIEW_SCHEMA,
+        content=lambda: json.dumps(masked_input(overview_input(rows), secrets), ensure_ascii=False, sort_keys=True),
+        read=lambda answer, call, content: read_overview_answer(
+            answer, names, integration=integration, provider=call.provider, content=content
+        ),
+        clock=clock,
+    )
+    if asked.answer is None:
+        diagnostics.warning(
+            f"No AI paragraph in the overview ({asked.reason}): {asked.message}. The page is written without it.",
+            code="deploy_status_ai_unavailable",
         )
-        masked = masked_input(overview_input(rows), secrets)
-        content = json.dumps(masked, ensure_ascii=False, sort_keys=True)
-        answer = call.integration.complete(ReviewRequest(system=call.system, content=content, schema=OVERVIEW_SCHEMA))
-        names = {row.deployment for row in rows}
-        section = read_overview_answer(answer, names, integration=integration, provider=provider, content=content)
-    except (ReviewSkippedError, ReviewUnavailableError) as exc:
-        return None, _unavailable(diagnostics, integration, provider, exc.reason, str(exc), clock() - started)
-    except RedactionError as exc:
-        return None, _unavailable(diagnostics, integration, provider, "redaction", str(exc), clock() - started)
-    except Exception as exc:  # advisory: the page is written without it
-        log.exception("deployment_overview_ai_error", integration=integration, provider=provider)
-        message = f"an unexpected {type(exc).__name__}; the log has the details"
-        return None, _unavailable(diagnostics, integration, provider, "error", message, clock() - started)
-    log.info(
-        "deployment_overview_ai",
-        integration=integration,
-        provider=provider,
-        model=section.model,
-        prompt_version=PROMPT_VERSION,
-        input_tokens=section.input_tokens,
-        output_tokens=section.output_tokens,
-        duration_seconds=round(clock() - started, 3),
-        dropped=section.dropped,
-    )
-    return section, diagnostics
-
-
-def _unavailable(
-    diagnostics: Diagnostics, integration: str, provider: str, reason: str, message: str, duration: float
-) -> Diagnostics:
-    log.info(
-        "deployment_overview_ai",
-        integration=integration,
-        provider=provider,
-        prompt_version=PROMPT_VERSION,
-        duration_seconds=round(duration, 3),
-        skipped_reason=reason,
-    )
-    diagnostics.warning(
-        f"No AI paragraph in the overview ({reason}): {message}. The page is written without it.",
-        code="deploy_status_ai_unavailable",
-    )
-    return diagnostics
+    return asked.answer, diagnostics

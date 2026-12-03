@@ -31,6 +31,7 @@ class SinkRecords:
         self._diagnostics = diagnostics
         self._full_read_code = full_read_code
         self._parsed: dict[Path, DeploymentManifestModel | None] = {}  # a fallback re-reads none of these
+        self._folder: dict[int, Path] = {}  # id() of a parsed manifest -> its folder; each is held in `_parsed`
         self._folders: dict[str, list[Path]] = {}
         self._everything: dict[str, list[DeploymentManifestModel]] | None = None
         self._root = root
@@ -74,7 +75,7 @@ class SinkRecords:
 
     def folder_of(self, manifest: DeploymentManifestModel) -> Path | None:
         """The folder `manifest` was read from: its record's other files sit beside it."""
-        return next((path.parent for path, parsed in self._parsed.items() if parsed is manifest), None)
+        return self._folder.get(id(manifest))
 
     def explanation_of(self, manifest: DeploymentManifestModel) -> FailureExplanationModel | None:
         """The AI's explanation `manifest` references, read from beside it (docs/work/ai-output-review.md, P5);
@@ -108,5 +109,8 @@ class SinkRecords:
 
     def _parse(self, path: Path) -> DeploymentManifestModel | None:
         if path not in self._parsed:
-            self._parsed[path] = read_manifest(path, self._diagnostics)
+            manifest = read_manifest(path, self._diagnostics)
+            self._parsed[path] = manifest
+            if manifest is not None:
+                self._folder[id(manifest)] = path.parent
         return self._parsed[path]

@@ -1,9 +1,9 @@
 # AI Review of Command Output — Work
 
 - Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction), P4a (the
-  integrations), P4 (the AI section) and P4b (the review in the audit record) shipped in 2.15.0, released after
-  this feature; P7 (the deployment README, facts only), P7b (its AI paragraph), P5 (the explanation of a failed
-  deploy) and P8 (the overview page) shipped for the next release
+  integrations), P4 (the AI section), P4b (the review in the audit record), P7 (the deployment README, facts
+  only), P7b (its AI paragraph), P5 and P5b (the explanation of a failed deploy, at the failure and on demand)
+  and P8 (the overview page) ship in 2.15.0, released after this feature; P6 is open
 - Last updated: 2026-12-03
 
 ## Overview
@@ -742,7 +742,7 @@ consumer asks, and the real trials (D1's regions and authentication on a first F
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
 
-### P5b — ✅ DONE — The explanation of a failed deploy, on demand (next release)
+### P5b — ✅ DONE — The explanation of a failed deploy, on demand (2.15.0)
 
 - **Decided (the recommendations):** H1, `deploy explain`, beside `deploy status`, which links the explanations.
   H2, the newest deploy or destroy when it failed or was partial; a newer success leaves nothing to explain (exit
@@ -774,7 +774,7 @@ consumer asks, and the real trials (D1's regions and authentication on a first F
   `--integration` over it, no integration, an unknown integration or deployment before the sink is read; the
   on-demand integration in `explain_failure()`; no answer (exit 1), `--out`, the GitHub job summary, JSON.
 
-### P8 — ✅ DONE — The overview page (next release)
+### P8 — ✅ DONE — The overview page (2.15.0)
 
 - **Decided (the recommendations):** G1, `deploy status --format markdown`, not a new command (same rows, filters
   and `--check`; `deploy report --format markdown` is the precedent). G2, printed, `--out FILE` or `--summary`;
@@ -808,7 +808,7 @@ consumer asks, and the real trials (D1's regions and authentication on a first F
   command (printed, `--out`, the GitHub job summary, `--check` with the page, JSON, `--ai`, an unavailable model,
   the options without `--format markdown`).
 
-### P5 — ✅ DONE — The explanation of a failed deploy (next release)
+### P5 — ✅ DONE — The explanation of a failed deploy (2.15.0)
 
 - **Decided (the recommendations):** F1, at the failure itself, opt-in with `review.explain_failures`; a
   `deploy explain` command that reads a record back is P5b, only on demand. F2, the run's own record only (no
@@ -845,7 +845,7 @@ consumer asks, and the real trials (D1's regions and authentication on a first F
   refuses; and through the CLI: a failed `deploy run` (record, hash, console), `--output json`, the GitHub Actions
   job summary, a failed `deploy apply`, a success, the git sink's files, an unavailable model.
 
-### P7b — ✅ DONE — The README's AI paragraph (next release)
+### P7b — ✅ DONE — The README's AI paragraph (2.15.0)
 
 - **Decided (the recommendations):** E1, D4 extended to pin keys, values and documents (they are in the manifest
   and the README already), masked and checked, plan values still out; E2, switched on in the workspace,
@@ -881,7 +881,7 @@ consumer asks, and the real trials (D1's regions and authentication on a first F
   another previous deploy, escaped, an invented key not shown, an unreadable file); a real git push of two deploys;
   and `deploy run` handing the push a narrator only with `review.readme`.
 
-### P7 — ✅ DONE — The deployment README, facts only (next release)
+### P7 — ✅ DONE — The deployment README, facts only (2.15.0)
 
 - **Decided (the recommendations):** facts now, the AI paragraph later as P7b (a second model call at the end of
   every apply, and its input would hold pin values, which D4's names-only rule does not cover); opt-in per git sink
@@ -1089,21 +1089,30 @@ consumer asks, and the real trials (D1's regions and authentication on a first F
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
-- 2026-12-03: **Shipped P5b** (next release): `deploy explain DEPLOYMENT`, the explanation of a failed deploy
+- 2026-12-03: **Code review of the branch, fixed.** `deploy explain` masks with the deployment's secret values that
+  resolve here (`value_controller.resolve_secret_values()`; H6 as decided), and the README paragraph with every
+  value the run knew, as the explanation does. `deploy status` rows gain `last_failure`: a `--stage` run that
+  succeeded after a failure no longer hides it or its cause. A `--summary` file strata cannot write is a warning;
+  only `--out` fails the command. `md_code()` escapes `|` only in a table cell. Shared, not duplicated: the call
+  (`review_engine.ask_model()`, `check_answer()`; the overview now logs the instructions' hash too), the masking
+  (`review_redaction.mask_payload()`), the pipeline handoff (`markdown_delivery.publish()`), the workspace's
+  `review` with `--pin` (`plan_review.review_settings()`), and the record-to-folder index of `SinkRecords`.
+  Not changed: `<step>.plan.json` stays written for every saved plan, as decided for P1.
+- 2026-12-03: **Shipped P5b** (2.15.0): `deploy explain DEPLOYMENT`, the explanation of a failed deploy
   afterwards, from its record in the git sink; a stored explanation without a call, `--again`, nothing written
   back. The sink's layout index is shared as `sink_records.SinkRecords`.
-- 2026-12-03: **Shipped P8** (next release): `deploy status --format markdown`, the overview page, with `--out`,
+- 2026-12-03: **Shipped P8** (2.15.0): `deploy status --format markdown`, the overview page, with `--out`,
   `--summary` and `--ai INTEGRATION`; rows gain the failures since the last deploy and the explanation's cause.
-- 2026-12-03: **Shipped P5** (next release): `review.explain_failures` explains a failed deploy from its record,
+- 2026-12-03: **Shipped P5** (2.15.0): `review.explain_failures` explains a failed deploy from its record,
   with `review.explain_integration` for a reasoning model; kept as `_explain.md`, referenced by the manifest. The
   `deploy explain` command is P5b.
 - 2026-12-03: **Decided D2, D3, D6 and D10**: the owner is the using project's; never a secret, anything the
   audit record holds may be sent, trusting the model is the user's; the model stays required (Haiku class
   suggested in `config/integration.md`); the saved plan is handed from `deploy plan` to `deploy apply`, which
   closes P2b without `--compare-to`.
-- 2026-12-03: **Shipped P7b** (next release): `review.readme: true` adds the AI paragraph on what changed to the
+- 2026-12-03: **Shipped P7b** (2.15.0): `review.readme: true` adds the AI paragraph on what changed to the
   deployment README, kept as `_changes.json`; D4 extended to pin values; `review_engine.prepare_call()` shared.
-- 2026-12-02: **Shipped P7** (next release): `readme: true` on a git sink keeps a README per deployment, facts
+- 2026-12-02: **Shipped P7** (2.15.0): `readme: true` on a git sink keeps a README per deployment, facts
   from the records only; `deployment_records.py` shared with `deploy status`. The AI paragraph is P7b.
 - 2026-12-02: **Shipped P4b** (2.15.0): `deploy apply` keeps the plan review in the deploy's audit record, the
   manifest's `review`, linked to the applied plans by hash (`plan_matches`).

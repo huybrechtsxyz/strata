@@ -35,6 +35,7 @@ from strata.commands.deploy_report_command import deploy_report_command
 from strata.commands.deploy_status_command import deploy_status_command
 from strata.commands.deploy_steps_command import deploy_steps_command
 from strata.commands.json_output import JsonReporter
+from strata.commands.markdown_delivery import publish
 from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
 from strata.commands.run import CommandRun, command_run
 from strata.commands.solution_open import open_valid
@@ -49,7 +50,6 @@ from strata.controllers.review_redaction import safe_review
 from strata.controllers.solution_context import SolutionContext
 from strata.models.audit_manifest_model import ManifestProviderModel
 from strata.models.deployment_model import VersionPins
-from strata.utils.ci_output import publish_to_pipeline
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.layout import build_dir
@@ -643,17 +643,14 @@ def _publish_plan_review(
         )
         markdown_path = None
 
-    # Under --output json stdout holds one JSON document, so Azure Pipelines' logging commands go to stderr.
-    def emit(line: str) -> None:
-        click.echo(line, err=output == "json")
-
-    try:
-        system = publish_to_pipeline(safe.outputs, markdown_path, emit=emit)
-    except OSError as exc:
-        diagnostics.warning(
-            f"The plan review could not be handed to the pipeline: {exc}", code="plan_review_not_published"
-        )
-        system = None
+    system = publish(
+        safe.outputs,
+        markdown_path,
+        output=output,
+        findings=diagnostics,
+        what="plan review",
+        code="plan_review_not_published",
+    )
     if system is not None:
         run.step(f"plan review: required={'true' if review.required else 'false'} ({system})")
     if isinstance(run.reporter, JsonReporter):
@@ -668,18 +665,14 @@ def _publish_explanation(run: CommandRun, explained: list[Explained], *, output:
     if not explained:
         return
     item = explained[0]
-
-    # Under --output json stdout holds one JSON document, so Azure Pipelines' logging commands go to stderr.
-    def emit(line: str) -> None:
-        click.echo(line, err=output == "json")
-
-    try:
-        publish_to_pipeline({}, item.path, emit=emit)
-    except OSError as exc:
-        diagnostics.warning(
-            f"The AI explanation of the failure could not be handed to the pipeline: {exc}",
-            code="deploy_explain_not_published",
-        )
+    publish(
+        {},
+        item.path,
+        output=output,
+        findings=diagnostics,
+        what="AI explanation of the failure",
+        code="deploy_explain_not_published",
+    )
     if isinstance(run.reporter, JsonReporter):
         run.reporter.data["explanation"] = item.explanation.model_dump(exclude_none=True)
     else:

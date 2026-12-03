@@ -22,20 +22,16 @@ Advisory only: it never changes how the run ended or its exit code. Quiet when u
 import hashlib
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-
 from strata.controllers.deployment_records import EXPLAIN_JSON, EXPLAIN_MARKDOWN
-from strata.controllers.review_engine import ReviewSkippedError, one_paragraph, prepare_call
-from strata.controllers.review_redaction import RedactionError, check_text
+from strata.controllers.review_engine import ask_model, check_answer, one_paragraph
+from strata.controllers.review_redaction import mask_payload
 from strata.controllers.solution_context import SolutionContext
-from strata.integrations.errors import ReviewUnavailableError
-from strata.integrations.review_types import ReviewAnswer, ReviewRequest
-from strata.logging.config import get_logger
+from strata.integrations.review_types import ReviewAnswer
 from strata.models.audit_manifest_model import (
     DeploymentManifestModel,
     FailureEvidenceModel,
@@ -43,12 +39,9 @@ from strata.models.audit_manifest_model import (
     ManifestExplanationModel,
 )
 from strata.models.review_model import ReviewModel
-from strata.utils.ci_output import neutralise
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.markdown_text import md_code, md_text
 from strata.utils.secret_values import SecretValues
-
-log = get_logger(__name__)
 
 #: strata's prompt frame for the explanation. Raise `PROMPT_VERSION` with every change to its meaning.
 FRAME = Path(__file__).resolve().parent.parent / "templates" / "review" / "explain_system.md"
@@ -150,38 +143,13 @@ def _check(check: Any) -> dict[str, Any]:
     return item
 
 
-def _walk(value: Any, clean: Callable[[str], str], key: str = "") -> Any:
-    """`value` with every text `clean`ed, except strata's own words (`_VOCABULARY`)."""
-    if isinstance(value, str):
-        return value if key in _VOCABULARY else clean(value)
-    if isinstance(value, list):
-        return [_walk(item, clean, key) for item in value]
-    if isinstance(value, dict):
-        return {name: _walk(item, clean, name) for name, item in value.items()}
-    return value
-
-
-def _texts(value: Any, key: str = "") -> Iterator[str]:
-    """Every text in the payload that came from a tool, a record or configuration."""
-    if isinstance(value, str):
-        if key not in _VOCABULARY:
-            yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from _texts(item, key)
-    elif isinstance(value, dict):
-        for name, item in value.items():
-            yield from _texts(item, name)
-
-
 def masked_input(payload: dict[str, Any], secrets: SecretValues) -> dict[str, Any]:
     """The payload with every secret value masked and every pipeline command broken, checked by the canary.
 
     Raises:
         RedactionError: A secret value is still there after masking (JSON-escaped or base64-encoded).
     """
-    masked: dict[str, Any] = _walk(payload, lambda text: neutralise(secrets.redact(text)))
-    check_text("\n".join(_texts(masked)), secrets, what="failure input")
+    masked: dict[str, Any] = mask_payload(payload, secrets, vocabulary=_VOCABULARY, what="failure input")
     return masked
 
 
@@ -215,10 +183,7 @@ def read_explain_answer(
     Raises:
         ReviewUnavailableError: `invalid_answer`, naming where it fails, never what it says.
     """
-    errors = sorted(Draft202012Validator(EXPLAIN_SCHEMA).iter_errors(dict(answer.data)), key=lambda e: list(e.path))
-    if errors:
-        where = "/".join(str(part) for part in errors[0].absolute_path) or "the answer"
-        raise ReviewUnavailableError("invalid_answer", f"the answer does not match the schema at {where}")
+    check_answer(answer, EXPLAIN_SCHEMA)
     recorded = _recorded_lines(masked)
     evidence: list[FailureEvidenceModel] = []
     dropped = 0
@@ -269,62 +234,34 @@ def explain_failure(
     if payload is None or (integration is None and not settings.explain_failures):
         return None, diagnostics
     name = integration or settings.explain_integration or settings.integration or ""
-    provider = "unknown"
-    started = clock()
-
-    def _heard(value: str) -> None:
-        nonlocal provider
-        provider = value
-
-    try:
-        call = prepare_call(
-            context, deployment, settings, secrets, frame_path=FRAME, integration_name=name, on_provider=_heard
-        )
-        masked = masked_input(payload, secrets)
-        content = json.dumps(masked, ensure_ascii=False, sort_keys=True)
-        answer = call.integration.complete(ReviewRequest(system=call.system, content=content, schema=EXPLAIN_SCHEMA))
-        explanation = read_explain_answer(
-            answer, masked, integration=name, provider=provider, digest=call.instructions_sha256, content=content
-        )
-    except (ReviewSkippedError, ReviewUnavailableError) as exc:
-        return None, _unavailable(diagnostics, name, provider, exc.reason, str(exc), clock() - started)
-    except RedactionError as exc:
-        return None, _unavailable(diagnostics, name, provider, "redaction", str(exc), clock() - started)
-    except Exception as exc:  # advisory: nothing here may stop the run's record from being written
-        log.exception("deployment_explain_ai_error", integration=name, provider=provider)
-        message = f"an unexpected {type(exc).__name__}; the log has the details"
-        return None, _unavailable(diagnostics, name, provider, "error", message, clock() - started)
-    log.info(
-        "deployment_explain_ai",
-        integration=name,
-        provider=provider,
-        model=explanation.model,
+    asked = ask_model(
+        context,
+        deployment,
+        settings,
+        secrets,
+        event="deployment_explain_ai",
         prompt_version=PROMPT_VERSION,
-        instructions_sha256=explanation.instructions_sha256,
-        input_tokens=explanation.input_tokens,
-        output_tokens=explanation.output_tokens,
-        duration_seconds=round(clock() - started, 3),
-        dropped=explanation.dropped,
+        frame_path=FRAME,
+        schema=EXPLAIN_SCHEMA,
+        content=lambda: json.dumps(masked_input(payload, secrets), ensure_ascii=False, sort_keys=True),
+        read=lambda answer, call, content: read_explain_answer(
+            answer,
+            json.loads(content),
+            integration=name,
+            provider=call.provider,
+            digest=call.instructions_sha256,
+            content=content,
+        ),
+        integration_name=name,
+        clock=clock,
     )
-    return explanation, diagnostics
-
-
-def _unavailable(
-    diagnostics: Diagnostics, integration: str, provider: str, reason: str, message: str, duration: float
-) -> Diagnostics:
-    log.info(
-        "deployment_explain_ai",
-        integration=integration,
-        provider=provider,
-        prompt_version=PROMPT_VERSION,
-        duration_seconds=round(duration, 3),
-        skipped_reason=reason,
-    )
-    diagnostics.warning(
-        f"No AI explanation of the failure ({reason}): {message}. The run's own errors above are unchanged.",
-        code="deploy_explain_unavailable",
-    )
-    return diagnostics
+    if asked.answer is None:
+        diagnostics.warning(
+            f"No AI explanation of the failure ({asked.reason}): {asked.message}. The run's own errors above are "
+            "unchanged.",
+            code="deploy_explain_unavailable",
+        )
+    return asked.answer, diagnostics
 
 
 def render_explanation(deployment: str, action: str, explanation: FailureExplanationModel) -> str:

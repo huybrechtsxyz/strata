@@ -18,6 +18,7 @@ deploy (its manifest's `pins`, recorded since strata 2.15) with the pins it has 
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
 
 from strata.controllers.audit_read import read_sink_checkout, readable_sink
@@ -65,7 +66,9 @@ class DeployedStateRow:
     used: frozenset[str] = frozenset()
     #: Deploys or destroys newer than the deciding record that did not succeed (P8 of ai-output-review.md).
     failed_since: int = 0
-    #: The AI's probable cause of the last attempt, when its record kept an explanation (`_explain.json`, P5).
+    #: The newest of those: the last attempt, or older than it when a restricted run succeeded after it.
+    last_failure: LastAttempt | None = None
+    #: The AI's probable cause of `last_failure`, when its record kept an explanation (`_explain.json`, P5).
     explanation_cause: str | None = None
 
 
@@ -196,7 +199,8 @@ def _row(
     keys: Sequence[str],
     records: SinkRecords,
 ) -> DeployedStateRow:
-    deciding, last_attempt, failed_since, cause = _decide(records, name)
+    decision = _decide(records, name)
+    deciding = decision.deciding
 
     def row(
         state: State,
@@ -215,11 +219,12 @@ def _row(
             deployed_by=deciding.deployed_by if deciding is not None else None,
             execution_id=deciding.execution_id if deciding is not None else None,
             differences=differences,
-            last_attempt=last_attempt,
+            last_attempt=decision.last_attempt,
             deployed=deployed,
             used=used,
-            failed_since=failed_since,
-            explanation_cause=cause,
+            failed_since=decision.failed_since,
+            last_failure=decision.last_failure,
+            explanation_cause=decision.cause,
         )
 
     if deciding is None:
@@ -265,12 +270,22 @@ def _pinned_now(
     }
 
 
-def _decide(
-    records: SinkRecords, deployment: str
-) -> tuple[DeploymentManifestModel | None, LastAttempt | None, int, str | None]:
+@dataclass(frozen=True)
+class _Decision:
+    """What a deployment's records say: the record that decides, the newer last attempt, and the failures since."""
+
+    deciding: DeploymentManifestModel | None
+    last_attempt: LastAttempt | None = None
+    failed_since: int = 0
+    last_failure: LastAttempt | None = None
+    cause: str | None = None
+
+
+def _decide(records: SinkRecords, deployment: str) -> _Decision:
     """The record that decides `deployment`'s state, the newer last attempt if any, how many deploys or destroys newer
-    than the deciding record failed, and the AI's cause of the last attempt when its record explains it. Only deploy
-    and destroy records count: a record of another action says nothing about what runs."""
+    than the deciding record failed, the newest of those, and the AI's cause of it when its record explains it. The
+    newest failure is not always the last attempt: a `--stage` run that succeeded may follow it. Only deploy and
+    destroy records count: a record of another action says nothing about what runs."""
     seen: dict[int, DeploymentManifestModel] = {}
 
     def newest_first() -> Iterator[DeploymentManifestModel]:
@@ -280,11 +295,20 @@ def _decide(
 
     deciding, latest = decide(newest_first())
     if latest is None or latest is deciding:
-        return deciding, None, 0, None
-    failed = sum(
-        1
+        return _Decision(deciding)
+    failures = [
+        manifest
         for manifest in seen.values()
         if manifest is not deciding and manifest.action in ("deploy", "destroy") and manifest.status != "success"
+    ]
+    if not failures:
+        return _Decision(deciding, last_attempt(latest))
+    newest = max(failures, key=lambda manifest: datetime.fromisoformat(manifest.started_at))
+    explanation = records.explanation_of(newest)
+    return _Decision(
+        deciding,
+        last_attempt(latest),
+        len(failures),
+        last_attempt(newest),
+        None if explanation is None else explanation.cause,
     )
-    explanation = records.explanation_of(latest)
-    return deciding, last_attempt(latest), failed, None if explanation is None else explanation.cause
