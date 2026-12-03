@@ -55,6 +55,7 @@ from strata.controllers.build_controller import (
 from strata.controllers.checkout_state import checkout_state
 from strata.controllers.deployment_changes import changes_narrator
 from strata.controllers.deployment_document import render_document
+from strata.controllers.deployment_explain import Explained, explain_failure, write_explanation
 from strata.controllers.deployment_records import MANIFEST_FILENAME, counts
 from strata.controllers.deployment_report_store import DeploymentReportStore
 from strata.controllers.deployment_report_view import deployment_report
@@ -99,6 +100,7 @@ from strata.models.audit_manifest_model import (
 )
 from strata.models.audit_metrics_model import (
     DeploymentMetricsModel,
+    ErrorCategory,
     MetricsDimensionsModel,
     MetricsMeasuresModel,
     verification_state,
@@ -111,6 +113,7 @@ from strata.models.deployment_model import DeploymentModel, VersionPins, version
 from strata.models.integration_model import Capability, IntegrationModel
 from strata.models.module_model import ModuleModel
 from strata.models.namespace_model import NamespaceModel
+from strata.models.review_model import ReviewModel
 from strata.models.version_model import VersionModel, pin_key
 from strata.services.environment_service import merge_environment_models
 from strata.utils import layout
@@ -154,6 +157,8 @@ def finalize_and_distribute_deploy_audit(
     verified: bool | None = None,
     selected_stages: Sequence[str] = (),
     selected_scopes: Sequence[str] = (),
+    run_secrets: SecretValues | None = None,
+    explained_out: list[Explained] | None = None,
 ) -> Diagnostics:
     """Finalize the manifest + metrics for a `deploy run` invocation, write
     them locally, then distribute to every configured sink.
@@ -212,6 +217,10 @@ def finalize_and_distribute_deploy_audit(
         selected_stages: The run's `--stage` names. With `selected_scopes`, recorded as `restricted`: a run narrowed
             to some steps never counts as deploying its pins (docs/design/deployed-state.md, D1).
         selected_scopes: The run's `--scope` labels.
+        run_secrets: The secret values the run knew (`deploy_run(secret_values_out=...)`): the AI explanation of a
+            failed run masks with them (docs/work/ai-output-review.md, P5).
+        explained_out: Receives the AI explanation of a failed run when one was written, for the command to show
+            and hand to the job summary.
 
     Returns:
         Findings from finalizing/writing/distributing only — never
@@ -320,6 +329,7 @@ def finalize_and_distribute_deploy_audit(
         messages=run_diagnostics.messages(Severity.INFO) or None,
     )
     all_checks = [*(check for stage in stages for check in stage.checks or []), *checks]
+    category = error_category(run_diagnostics, policy_results)
     metrics = DeploymentMetricsModel(
         execution_id=execution_id,
         deployment=deployment_name,
@@ -346,12 +356,17 @@ def finalize_and_distribute_deploy_audit(
             checks_total=len(all_checks) or None,
             checks_failed=sum(check.answer not in ("pass", "warn") for check in all_checks) if all_checks else None,
         ),
-        error_category=error_category(run_diagnostics, policy_results),
+        error_category=category,
     )
 
     relative_path = resolve_audit_relative_path(deployment, configuration, started_at.isoformat())
     local_dir = layout.audit_dir(context.root) / relative_path
     local_dir.mkdir(parents=True, exist_ok=True)
+    # The AI's explanation of a failed run (docs/work/ai-output-review.md, P5): written before the manifest, so the
+    # manifest references it by hash, and pushed with it to every git sink.
+    explain_paths = _explain(
+        context, deployment, manifest, category, run_secrets, local_dir, diagnostics, explained_out, pin=pin
+    )
     manifest_path = local_dir / MANIFEST_FILENAME
     metrics_path = local_dir / _METRICS_FILENAME
     manifest_path.write_text(manifest.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
@@ -371,6 +386,7 @@ def finalize_and_distribute_deploy_audit(
     for name, data in review_files.items():
         review_paths[name] = local_dir / name
         review_paths[name].write_bytes(data)
+    review_paths.update(explain_paths)
     if action == "deploy" and status == "success":
         _record_last_deploy(context, deployment, manifest, diagnostics)
     handover_path = (
@@ -435,6 +451,57 @@ def finalize_and_distribute_deploy_audit(
     return diagnostics
 
 
+def _explain(
+    context: SolutionContext,
+    deployment: DeploymentModel,
+    manifest: DeploymentManifestModel,
+    category: ErrorCategory | None,
+    secrets: SecretValues | None,
+    directory: Path,
+    diagnostics: Diagnostics,
+    explained_out: list[Explained] | None,
+    *,
+    pin: VersionPins = None,
+) -> dict[str, Path]:
+    """For a failed or partial run whose workspace sets `review.explain_failures`: ask for the explanation, write
+    `_explain.md` and `_explain.json` into `directory`, set `manifest.explanation`, and hand the explanation to
+    `explained_out` for the command to show. The files written, for the git sinks; none otherwise."""
+    if manifest.status not in ("failed", "partial"):
+        return {}
+    settings = _review_settings(context, deployment)
+    if settings is None or not settings.explain_failures:
+        return {}
+    explanation, found = explain_failure(
+        context,
+        deployment.meta.name,
+        settings,
+        manifest,
+        None if category is None else category.value,
+        secrets if secrets is not None else SecretValues(),
+    )
+    diagnostics.extend(found)
+    if explanation is None:
+        return {}
+    try:
+        explained, reference, files = write_explanation(directory, deployment.meta.name, manifest.action, explanation)
+    except OSError as exc:
+        diagnostics.warning(
+            f"The AI explanation of the failure could not be written to '{directory}': {exc}",
+            code="deploy_explain_not_written",
+        )
+        return {}
+    manifest.explanation = reference
+    if explained_out is not None:
+        explained_out.append(explained)
+    return files
+
+
+def _review_settings(context: SolutionContext, deployment: DeploymentModel) -> ReviewModel | None:
+    """The deployment's workspace's `spec.review`, or `None`."""
+    workspace = deployment_workspace(context.controller.index, deployment)
+    return None if workspace is None else workspace.spec.review
+
+
 def _readme_narrator(
     context: SolutionContext,
     deployment: DeploymentModel,
@@ -446,8 +513,7 @@ def _readme_narrator(
     sink keeps a README and the workspace's `review.readme` asks for the paragraph; otherwise `None`."""
     if not any(sink.enabled and sink.git is not None and sink.git.readme for sink in sinks):
         return None
-    workspace = deployment_workspace(context.controller.index, deployment)
-    settings = None if workspace is None else workspace.spec.review
+    settings = _review_settings(context, deployment)
     if settings is None or not settings.readme or settings.integration is None:
         return None
     return changes_narrator(context, deployment.meta.name, settings, secrets, diagnostics)

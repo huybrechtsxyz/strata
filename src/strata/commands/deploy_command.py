@@ -40,6 +40,7 @@ from strata.commands.solution_open import open_valid
 from strata.controllers.audit_run import finalize_and_distribute_deploy_audit
 from strata.controllers.deploy_controller import deploy_run, deploy_verify
 from strata.controllers.deploy_stage_log import StageLog
+from strata.controllers.deployment_explain import Explained
 from strata.controllers.integration_readiness import IntegrationReadiness
 from strata.controllers.plan_review import PlannedStep, review_plans, review_settings, write_review
 from strata.controllers.review_engine import add_ai_review
@@ -525,6 +526,7 @@ def deploy_run_command(
         stage_log = StageLog()
         planned: list[PlannedStep] = []
         secrets = SecretValues()
+        explained: list[Explained] = []
 
         diagnostics = deploy_run(
             context,
@@ -589,8 +591,11 @@ def deploy_run_command(
             stages=stage_log.stages(diagnostics),
             checks=stage_log.deployment_checks(),
             verified=stage_log.verified(),
+            run_secrets=secrets,
+            explained_out=explained,
         )
         diagnostics.extend(audit_diagnostics)
+        _publish_explanation(run, explained, output=output, diagnostics=diagnostics)
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok
@@ -653,6 +658,30 @@ def _publish_plan_review(
         run.reporter.data["review"] = review.to_dict()
     else:
         click.echo(markdown)
+
+
+def _publish_explanation(run: CommandRun, explained: list[Explained], *, output: str, diagnostics: Diagnostics) -> None:
+    """The AI explanation of a failed run (docs/work/ai-output-review.md, P5), when one was written: on the console
+    (or in the JSON document), and on the pipeline's job summary. Publishing it can only add a warning."""
+    if not explained:
+        return
+    item = explained[0]
+
+    # Under --output json stdout holds one JSON document, so Azure Pipelines' logging commands go to stderr.
+    def emit(line: str) -> None:
+        click.echo(line, err=output == "json")
+
+    try:
+        publish_to_pipeline({}, item.path, emit=emit)
+    except OSError as exc:
+        diagnostics.warning(
+            f"The AI explanation of the failure could not be handed to the pipeline: {exc}",
+            code="deploy_explain_not_published",
+        )
+    if isinstance(run.reporter, JsonReporter):
+        run.reporter.data["explanation"] = item.explanation.model_dump(exclude_none=True)
+    else:
+        click.echo(item.markdown)
 
 
 def _run_partial_deploy(
@@ -941,6 +970,8 @@ def deploy_apply_command(
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
         stage_log = StageLog()
+        secrets = SecretValues()
+        explained: list[Explained] = []
 
         diagnostics = deploy_run(
             context,
@@ -948,6 +979,7 @@ def deploy_apply_command(
             target,
             force=force,
             use_saved_plan=True,
+            secret_values_out=secrets,
             stages=stage,
             scopes=scope,
             on_step=on_step,
@@ -990,8 +1022,11 @@ def deploy_apply_command(
             stages=stage_log.stages(diagnostics),
             checks=stage_log.deployment_checks(),
             verified=stage_log.verified(),
+            run_secrets=secrets,
+            explained_out=explained,
         )
         diagnostics.extend(audit_diagnostics)
+        _publish_explanation(run, explained, output=output, diagnostics=diagnostics)
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok
@@ -1115,6 +1150,8 @@ def deploy_destroy_command(
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
         stage_log = StageLog()
+        secrets = SecretValues()
+        explained: list[Explained] = []
 
         diagnostics = deploy_run(
             context,
@@ -1122,6 +1159,7 @@ def deploy_destroy_command(
             target,
             destroy=True,
             force=force,
+            secret_values_out=secrets,
             dry_run=dry_run,
             smoke_test=smoke_test,
             verify=not no_verify,
@@ -1163,8 +1201,11 @@ def deploy_destroy_command(
                 stages=stage_log.stages(diagnostics),
                 checks=stage_log.deployment_checks(),
                 verified=stage_log.verified(),
+                run_secrets=secrets,
+                explained_out=explained,
             )
             diagnostics.extend(audit_diagnostics)
+            _publish_explanation(run, explained, output=output, diagnostics=diagnostics)
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok

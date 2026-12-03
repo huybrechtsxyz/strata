@@ -166,6 +166,26 @@ by signals strata produces itself, or a tool message that does not change betwee
 output. `integration_unreachable` and `integration_credentials_rejected` come only from `strata integration test`,
 and `helm_release_conflict` from `validate`. A new deploy code that names a cause is added to the table in step 3.
 
+**The AI's explanation.** Reading tool output is where a model helps and a fixed table does not. With
+`review.explain_failures: true` on the workspace, a failed or partial `deploy run`, `deploy apply` or
+`deploy destroy` asks the workspace's `review` integration, or `review.explain_integration` (a reasoning model, for
+example), why it failed ([deployment_explain.py](../../src/strata/controllers/deployment_explain.py)):
+
+- **It reads the record only**, taken from the manifest before it is written: each step's provisioner, how it
+  ended and which phase failed, its recorded errors (how the tool ended and the last lines of its stderr and stdout,
+  masked when recorded) and warnings, the verify checks that did not pass, the run's own errors, how the run was
+  narrowed, `error_category`, and for `deploy apply` the plan review's reasons. Masked again with the run's secret
+  values and checked before the call.
+- **It answers** with a probable cause, at most three recorded lines that show it (each with its step), and at most
+  five things to check. An evidence line the run never recorded, in the step named, is dropped: the model quotes,
+  it cannot invent. Its own prompt frame: `templates/review/explain_system.md`, `deploy-explain/1`.
+- **It is kept** as `_explain.md` and `_explain.json` beside the manifest, whose `explanation` holds the Markdown's
+  hash, the integration, provider, model and prompt version; a git sink pushes both with the record, and the
+  deployment README's "Last attempt" links it. The command shows it after the run and hands it to the job summary
+  (`--output json`: `data.explanation`).
+- **It is advice.** `status`, `error_category` and the exit code are strata's and never change; when the model gives
+  no answer, the warning `deploy_explain_unavailable`, and nothing else differs.
+
 ### Stages
 
 A stage is one provisioning step the run selected (after `--stage` and `--scope`), in run order; a deploy stops
@@ -285,6 +305,7 @@ The files are copied to `<path>/<relative path>/` in the repository, committed a
 | `sbom.json`      | the manifest references an SBOM, whatever the sink's events                                    |
 | `_handover.md`   | a successful deploy wrote it ([deployment-documentation.md](deployment-documentation.md))      |
 | `_review.md`, `_review.json` | `deploy apply` found the plan review in the build path (see "The audit files")     |
+| `_explain.md`, `_explain.json` | a failed run was explained (`review.explain_failures`; see "Why a run failed") |
 | `README.md`, one folder up | the sink sets `readme: true` (see "The deployment README")                         |
 
 Git stores identical content once, so redeploying the same build adds almost nothing for these two files. An

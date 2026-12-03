@@ -27,8 +27,10 @@ real integration (Infisical, Azure Key Vault, Azure App Configuration).
   `review` (a model's advisory review of command output) is provided by `type: claude` (the Claude API, or
   Claude on Microsoft Foundry; needs `pip install 'xyz-strata[ai]'`) and `type: copilot` (GitHub Copilot's
   models, through GitHub Models). Both need `configuration.model`, with no default: on Foundry it is the name
-  of your own deployment. Start with a small, fast model (Haiku class); the inputs are short and the answers a
-  few sentences, so a larger model is worth it only if its summaries prove too thin. `claude` takes `platform`
+  of your own deployment. For summaries (the plan review, the README paragraph) start with a small, fast model
+  (Haiku class): the inputs are short and the answers a few sentences. Explaining a failed deploy means reading a
+  tool's error output and reasoning about the cause; give it a reasoning model (Opus class, `effort: high`) in a
+  second document, named by the workspace's `review.explain_integration`. `claude` takes `platform`
   (`api` or `foundry`), `resource` (Foundry), `effort`, `http_timeout` and `max_retries`, and authenticates with
   `api_key`, or on Foundry with Entra ID (`managed_identity`, `cli`); without an `authentication` block the
   SDK reads its own environment variables. `copilot` takes `organization` (to bill an organization),

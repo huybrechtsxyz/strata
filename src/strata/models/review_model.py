@@ -54,7 +54,10 @@ class ReviewModel(PlatformBaseModel):
     docs/work/ai-output-review.md. Omitted, `--summary` uses the defaults below, without AI.
     """
 
-    schema_rules: ClassVar[tuple[str, ...]] = ("`readme: true` needs `integration`.",)
+    schema_rules: ClassVar[tuple[str, ...]] = (
+        "`readme: true` needs `integration`.",
+        "`explain_failures: true` needs `integration` or `explain_integration`.",
+    )
 
     ask_for_person: ReviewAskForPersonModel | None = Field(
         default=None, description="When the summary asks for a person. Omitted: every destroy and every replace."
@@ -80,8 +83,25 @@ class ReviewModel(PlatformBaseModel):
         "between the two deploys; kept in the deploy's record as `_changes.json`.",
     )
 
+    explain_failures: bool = Field(
+        default=False,
+        description="A failed or partial `deploy run`, `deploy apply` or `deploy destroy` gets an AI explanation: the "
+        "probable cause, the recorded error lines that show it, and what to check. Read from the run's audit record "
+        "only (the failed steps' errors, with the end of the tool's output, secrets masked); shown on the console "
+        "and the job summary, and kept in the record as `_explain.md`. One call per failed run; never changes the "
+        "exit code.",
+    )
+    explain_integration: Annotated[PlatformName, References(PlatformKind.INTEGRATION)] | None = Field(
+        default=None,
+        description="With `explain_failures`: the `review` integration that explains failures, when it should not "
+        "be `integration`; for example a reasoning model (Opus, `effort: high`) here and a fast one for summaries. "
+        "Omitted: `integration`.",
+    )
+
     @model_validator(mode="after")
-    def _readme_needs_integration(self) -> "ReviewModel":
+    def _ai_needs_integration(self) -> "ReviewModel":
         if self.readme and self.integration is None:
             raise ValueError("review.readme needs review.integration: the paragraph is written by that integration")
+        if self.explain_failures and self.integration is None and self.explain_integration is None:
+            raise ValueError("review.explain_failures needs review.integration or review.explain_integration")
         return self

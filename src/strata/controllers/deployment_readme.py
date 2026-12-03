@@ -11,6 +11,7 @@ It names the step a run failed at, never its error text. Which record decides is
 (`deployment_records.decide()`), so the README and `strata deploy status` agree on what runs.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,15 +30,17 @@ from strata.controllers.deployment_records import (
 )
 from strata.controllers.plan_review import REVIEW_MARKDOWN
 from strata.models.audit_manifest_model import DeploymentChangesModel, DeploymentManifestModel, ManifestReviewModel
+from strata.utils.markdown_text import md_code, md_text
 
 README_FILENAME = "README.md"
 #: A deploy's AI paragraph on what changed since the deploy before it, beside its manifest (P7b).
 CHANGES_FILENAME = "_changes.json"
+#: A file name beside the manifest that is safe to link: no folder, no Markdown or URL syntax.
+RELATIVE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
 #: The history table's length; older records stay reachable through their folders.
 HISTORY_ROWS = 10
 
 _MANIFEST, _REVIEW = MANIFEST_FILENAME, REVIEW_MARKDOWN  # the links to a record and to its review
-_ESCAPED = set("\\`*_[]<>|#")
 
 
 @dataclass(frozen=True)
@@ -111,7 +114,7 @@ def write_deployment_readme(deployment_dir: Path, deployment: str) -> Path:
 
 def render_deployment_readme(deployment: str, records: Sequence[Record], *, unreadable: int = 0) -> str:
     """The README for `deployment`, from its `records`, newest first."""
-    lines = [f"# {_text(deployment)}", ""]
+    lines = [f"# {md_text(deployment)}", ""]
     lines += [
         "<!-- Written by strata with every audit record of this deployment; edits are overwritten. "
         "The records in the folders beside this file are the source. -->",
@@ -119,9 +122,9 @@ def render_deployment_readme(deployment: str, records: Sequence[Record], *, unre
     ]
     if records:
         newest = records[0].manifest
-        about = [f"Workspace `{_code(newest.workspace)}`"]
+        about = [f"Workspace `{md_code(newest.workspace)}`"]
         if newest.environment:
-            about.append(f"environment `{_code(newest.environment)}`")
+            about.append(f"environment `{md_code(newest.environment)}`")
         lines += [" · ".join(about), ""]
 
     deciding, latest = decide(record.manifest for record in records)
@@ -144,7 +147,7 @@ def _deployed_section(
     if deciding.action == "destroy":
         return [*lines, f"**Destroyed** {when} by {_actor(deciding)}. [Record]({folder}/{_MANIFEST})", ""]
 
-    what = ", ".join(f"`{_code(name)}`" for name in deciding.versions) if deciding.versions else "No version document"
+    what = ", ".join(f"`{md_code(name)}`" for name in deciding.versions) if deciding.versions else "No version document"
     if deciding.versions and deciding.pinned_by == "--pin":
         what += " (given with `--pin`)"
     facts = [f"deployed {when} by {_actor(deciding)}"]
@@ -152,17 +155,17 @@ def _deployed_section(
         facts.append(_run(deciding))
     if deciding.commit_sha:
         dirty = " (uncommitted changes)" if deciding.commit_dirty else ""
-        facts.append(f"commit `{_code(deciding.commit_sha[:12])}`{dirty}")
+        facts.append(f"commit `{md_code(deciding.commit_sha[:12])}`{dirty}")
     if deciding.verified is not None:
         facts.append("verified" if deciding.verified else "**verification failed**")
     lines += [f"**{what}**, {', '.join(facts)}. [Record]({folder}/{_MANIFEST})", ""]
 
     pins = deployed_pins(deciding)
     if isinstance(pins, str):
-        lines += [f"The pins are not known: {_text(pins)}.", ""]
+        lines += [f"The pins are not known: {md_text(pins)}.", ""]
     elif pins:
         lines += ["| Pin | Value |", "| --- | --- |"]
-        lines += [f"| `{_code(key)}` | `{_code(value)}` |" for key, value in sorted(pins.items())]
+        lines += [f"| `{md_code(key)}` | `{md_code(value)}` |" for key, value in sorted(pins.items())]
         lines.append("")
     else:
         lines += ["No pins: this deploy used none.", ""]
@@ -186,7 +189,7 @@ def _changes_section(
         return [heading, "", "The deployment was destroyed before this deploy: every pin above is new.", ""]
     before = deployed_pins(previous)
     if isinstance(before, str):
-        return [heading, "", f"Not known: the previous deploy's pins are not recorded ({_text(before)}).", ""]
+        return [heading, "", f"Not known: the previous deploy's pins are not recorded ({md_text(before)}).", ""]
     if isinstance(pins, str):
         return [heading, "", "Not known: this deploy's pins are not recorded.", ""]
     differences = pin_differences(before, pins)
@@ -195,13 +198,13 @@ def _changes_section(
     lines = [heading, ""]
     for difference in differences:
         if difference.mark == "+":
-            lines.append(f"- `+` `{_code(difference.key)}`: `{_code(difference.pinned or '')}`")
+            lines.append(f"- `+` `{md_code(difference.key)}`: `{md_code(difference.pinned or '')}`")
         elif difference.mark == "-":
-            lines.append(f"- `-` `{_code(difference.key)}`: was `{_code(difference.deployed or '')}`")
+            lines.append(f"- `-` `{md_code(difference.key)}`: was `{md_code(difference.deployed or '')}`")
         else:
             lines.append(
-                f"- `~` `{_code(difference.key)}`: `{_code(difference.deployed or '')}` → "
-                f"`{_code(difference.pinned or '')}`"
+                f"- `~` `{md_code(difference.key)}`: `{md_code(difference.deployed or '')}` → "
+                f"`{md_code(difference.pinned or '')}`"
             )
     lines.append("")
     deciding_record = next(record for record in records if record.manifest is deciding)
@@ -213,9 +216,9 @@ def _changes_section(
 
 def _narrative(changes: DeploymentChangesModel, keys: set[str]) -> list[str]:
     """The AI paragraph (P7b), labelled with who wrote it; a note about a pin that did not change is not shown."""
-    label = f"*AI-written* (`{_code(changes.provider)}`, `{_code(changes.model)}`)"
-    lines = [f"{label}: {_text(changes.summary)}", ""]
-    notes = [f"- `{_code(note.key)}`: {_text(note.note)}" for note in changes.notes if note.key in keys]
+    label = f"*AI-written* (`{md_code(changes.provider)}`, `{md_code(changes.model)}`)"
+    lines = [f"{label}: {md_text(changes.summary)}", ""]
+    notes = [f"- `{md_code(note.key)}`: {md_text(note.note)}" for note in changes.notes if note.key in keys]
     if notes:
         lines += [*notes, ""]
     return lines
@@ -232,13 +235,13 @@ def _review_section(review: ManifestReviewModel, folder: str) -> list[str]:
         first = f"No approval was asked for. {link}"
     lines = ["### Plan review", "", first, ""]
     if review.reasons and not review.withheld:
-        lines += [f"- {_text(reason)}" for reason in review.reasons]
+        lines += [f"- {md_text(reason)}" for reason in review.reasons]
         lines.append("")
     notes: list[str] = []
     if review.ai is not None:
-        notes.append(f"AI risk: **{review.ai.risk}** (`{_code(review.ai.provider)}`, `{_code(review.ai.model)}`).")
+        notes.append(f"AI risk: **{review.ai.risk}** (`{md_code(review.ai.provider)}`, `{md_code(review.ai.model)}`).")
     elif review.ai_skipped:
-        notes.append(f"No AI section: {_text(review.ai_skipped)}.")
+        notes.append(f"No AI section: {md_text(review.ai_skipped)}.")
     if review.plan_matches is True:
         notes.append("The plan applied is the plan reviewed.")
     elif review.plan_matches is False:
@@ -250,7 +253,10 @@ def _review_section(review: ManifestReviewModel, folder: str) -> list[str]:
 
 def _last_attempt_section(latest: DeploymentManifestModel, folder: str) -> list[str]:
     what = f"{latest.action.capitalize()} **{_result(latest)}**, {_when(latest.started_at)} by {_actor(latest)}"
-    return ["## Last attempt", "", f"{what}. [Record]({folder}/{_MANIFEST})", ""]
+    links = f"[Record]({folder}/{_MANIFEST})"
+    if latest.explanation is not None and RELATIVE_FILE.match(latest.explanation.path):
+        links += f" · [Why it failed]({folder}/{latest.explanation.path}) (AI-written)"
+    return ["## Last attempt", "", f"{what}. {links}", ""]
 
 
 def _history_section(records: Sequence[Record], unreadable: int) -> list[str]:
@@ -281,7 +287,7 @@ def _result(manifest: DeploymentManifestModel) -> str:
     result: str = manifest.status
     step = failed_step(manifest)
     if step is not None and manifest.status != "success":
-        result += f" at `{_code(step)}`"
+        result += f" at `{md_code(step)}`"
     restricted = manifest.restricted
     if restricted is not None:
         parts = [
@@ -289,7 +295,7 @@ def _result(manifest: DeploymentManifestModel) -> str:
             for kind, names in (("stage", restricted.stages), ("scope", restricted.scopes))
             if names
         ]
-        result += f" (restricted to {_text('; '.join(parts))})"
+        result += f" (restricted to {md_text('; '.join(parts))})"
     if manifest.dry_run:
         result += " (dry run)"
     return result
@@ -306,7 +312,7 @@ def _run(manifest: DeploymentManifestModel) -> str:
     """The pipeline run, linked when its URL is a plain https URL."""
     pipeline = manifest.pipeline
     assert pipeline is not None
-    label = f"run {_text(pipeline.run_number or pipeline.run_id)}"
+    label = f"run {md_text(pipeline.run_number or pipeline.run_id)}"
     url = pipeline.url or ""
     if url.startswith("https://") and not any(character in url for character in " ()<>\n"):
         return f"[{label}]({url})"
@@ -314,7 +320,7 @@ def _run(manifest: DeploymentManifestModel) -> str:
 
 
 def _actor(manifest: DeploymentManifestModel) -> str:
-    return _text(manifest.deployed_by) if manifest.deployed_by else "an unknown actor"
+    return md_text(manifest.deployed_by) if manifest.deployed_by else "an unknown actor"
 
 
 def _when(value: str) -> str:
@@ -322,18 +328,7 @@ def _when(value: str) -> str:
     try:
         moment = datetime.fromisoformat(value)
     except ValueError:
-        return _text(value)
+        return md_text(value)
     if moment.tzinfo is None:
         return moment.strftime("%Y-%m-%d %H:%M")
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
-
-def _text(value: str) -> str:
-    """`value` as literal Markdown on one line: punctuation that Markdown or a table reads is escaped."""
-    flat = " ".join(value.split())
-    return "".join(f"\\{character}" if character in _ESCAPED else character for character in flat)
-
-
-def _code(value: str) -> str:
-    """`value` for a code span on one line: a backtick or a table's `|` cannot end it."""
-    return " ".join(value.split()).replace("`", "'").replace("|", "\\|")

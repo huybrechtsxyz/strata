@@ -272,6 +272,48 @@ class ManifestReviewModel(PlatformBaseModel):
     )
 
 
+class FailureEvidenceModel(PlatformBaseModel):
+    """One recorded error line that shows the cause, quoted from a failed step's errors (or the run's)."""
+
+    stage: str = Field(description="The step whose recorded errors hold the line; `run` for a run-level error")
+    line: str = Field(description="The line, as recorded (secrets masked)")
+
+
+class FailureExplanationModel(PlatformBaseModel):
+    """`_explain.json`, beside the manifest of a failed or partial run: the AI's explanation of the failure
+    (docs/work/ai-output-review.md, P5), read from the run's record only. `_explain.md` is its rendering."""
+
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deploy-explain/1'")
+    instructions_sha256: str | None = Field(
+        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
+    )
+    input_sha256: str = Field(description="SHA-256 of the input the model read, as sent")
+    cause: str = Field(description="The probable cause, at most a few sentences")
+    evidence: list[FailureEvidenceModel] = Field(
+        default_factory=list, description="Recorded lines that show it; a line the run never recorded is dropped"
+    )
+    checks: list[str] = Field(default_factory=list, description="What to check first")
+    input_tokens: int = Field(default=0, description="Tokens read, as the provider counts them")
+    output_tokens: int = Field(default=0, description="Tokens written")
+    dropped: int = Field(default=0, description="Evidence lines left out because the run never recorded them")
+
+
+class ManifestExplanationModel(PlatformBaseModel):
+    """The AI's explanation of this failed run, kept beside the manifest (`review.explain_failures`, P5)."""
+
+    path: str = Field(
+        description="Relative path to the explanation's Markdown, `_explain.md`; `_explain.json` beside it"
+    )
+    sha256: str = Field(description="SHA-256 of `_explain.md` as kept")
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deploy-explain/1'")
+
+
 class DeploymentChangesNoteModel(PlatformBaseModel):
     """One sentence about one changed pin."""
 
@@ -454,6 +496,11 @@ class DeploymentManifestModel(PlatformBaseModel):
         default=None,
         description="The plan review the applied plan was approved on, with `_review.md` and `_review.json` kept "
         "beside the manifest; left out when the build path holds no review",
+    )
+    explanation: ManifestExplanationModel | None = Field(
+        default=None,
+        description="The AI's explanation of a failed or partial run (`review.explain_failures`), with `_explain.md` "
+        "and `_explain.json` kept beside the manifest; left out when none was written",
     )
     policy_results: list[ManifestPolicyResultModel] | None = Field(
         default=None, description="Policy evaluation results from all phases run during this deployment"

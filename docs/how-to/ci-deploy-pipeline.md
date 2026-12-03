@@ -381,6 +381,30 @@ Run `strata integration check claude` first to prove the credential and the mode
 access to the Foundry endpoint. Have your data-protection review confirm that plan metadata (names, not values) may
 go to the provider before you turn it on for customer environments.
 
+**When a deploy fails, an explanation.** With `explain_failures: true`, a failed `deploy run`, `deploy apply` or
+`deploy destroy` adds an AI-written section after its errors and to the job summary: the probable cause, the recorded
+error lines that show it, and what to check first. It reads only what the run's audit record holds (the failed
+steps' errors with the end of the tool's output, secrets masked), quotes only lines the run recorded, and never
+changes the exit code. It is kept beside the manifest as `_explain.md`. Reading error output rewards a stronger
+model, so it can use its own integration:
+
+```yaml
+kind: integration
+meta: { name: claude-reasoning }
+spec:
+  type: claude
+  capabilities: [review]
+  authentication: { method: managed_identity, managed_identity: {} }
+  configuration: { platform: foundry, resource: <your Foundry resource>, model: <a deployed Opus model>, effort: high }
+---
+# in the workspace
+spec:
+  review:
+    integration: claude                      # plan review: a fast model
+    explain_failures: true
+    explain_integration: claude-reasoning    # failures: a reasoning model; left out, `integration`
+```
+
 **GitHub Actions**: choose the apply job's environment from `required`, so only a risky plan waits for the
 environment's required reviewers:
 

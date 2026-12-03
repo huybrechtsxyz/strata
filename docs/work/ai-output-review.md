@@ -2,7 +2,8 @@
 
 - Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction), P4a (the
   integrations), P4 (the AI section) and P4b (the review in the audit record) shipped in 2.15.0, released after
-  this feature; P7 (the deployment README, facts only) and P7b (its AI paragraph) shipped for the next release
+  this feature; P7 (the deployment README, facts only), P7b (its AI paragraph) and P5 (the explanation of a failed
+  deploy) shipped for the next release
 - Last updated: 2026-12-03
 
 ## Overview
@@ -172,7 +173,7 @@ manifest from the git audit sink as `deploy status` does.
 ```text
 strata deploy plan DEPLOYMENT --summary            # U1: plan, then summarize (built, P2)
 strata plan summarize <step.plan.json>             # U1: summarize a plan written earlier (open, D5)
-strata deploy explain DEPLOYMENT [--execution-id]  # U2, later
+strata deploy explain DEPLOYMENT [--execution-id]  # U2 on demand, P5b; at the failure itself: built (P5)
 ```
 
 `--summary` is built (P2, P3); whether a separate reader is wanted too is still D5. The steps, with what is
@@ -582,6 +583,9 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
   `configuration.model` is required on the integration document. A recommendation follows a measurement.
   **Decided (2026-12-03): required, no default** (on Foundry it is the project's own deployment name); the
   integration docs suggest a small, fast Haiku-class model to start with. A measurement is each project's own.
+  **Refined (2026-12-03, P5):** a use case that reasons may use its own integration, so its own model:
+  `review.explain_integration` (an Opus-class model at `effort: high`) for failures, `review.integration` for the
+  summaries.
 - **D7 — Provider scope. Decided (2026-12-02): Claude and GitHub Copilot**, behind one interface. Not v1's
   list (OpenAI, Ollama): its breadth was never used. A third provider is added only when a consumer asks.
 - **D8 — Configuration. Decided (2026-12-02, P4): an integration document** (`type: claude` or `copilot`,
@@ -613,13 +617,14 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P4a   | ✅ The integrations: capability `review`, `ReviewIntegration`, `claude` and `copilot`, the `ai` extra, `strata integration check` | — |
 | P4    | ✅ The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
 | P4b   | ✅ The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)          | P4                    |
-| P5    | U2 deploy failure triage, from the manifest's failed step                                                     | P4                    |
+| P5    | ✅ U2 the explanation of a failed deploy, from its record, at the failure (`review.explain_failures`)          | —                     |
+| P5b   | U2 on demand: `deploy explain DEPLOYMENT [--execution-id]`, reading a record back from the sink                | P5, a consumer asking |
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
 | P7    | ✅ U5: the per-deployment README in the sink, its facts (no AI)                                               | —                     |
 | P7b   | ✅ U5's AI paragraph: what changed since the previous deploy, narrated                                        | —                     |
 | P8    | The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph                    | P4 for the paragraph  |
 
-P1–P3 are built and work without any AI. Every decision is settled (2026-12-03); what is left is P5, P6 and P8,
+P1–P3 are built and work without any AI. Every decision is settled (2026-12-03); what is left is P5b, P6 and P8,
 and the real trials (D1's regions and authentication on a first Foundry deployment).
 
 ### P1 — ✅ DONE — The plan as JSON, at plan time (2.15.0)
@@ -735,6 +740,43 @@ and the real trials (D1's regions and authentication on a first Foundry deployme
   base64-encoded name; `deploy_run` hands out the values; `deploy plan --summary` with a resolved secret in GitHub
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
+
+### P5 — ✅ DONE — The explanation of a failed deploy (next release)
+
+- **Decided (the recommendations):** F1, at the failure itself, opt-in with `review.explain_failures`; a
+  `deploy explain` command that reads a record back is P5b, only on demand. F2, the run's own record only (no
+  comparison with the last good deploy). F3, the recorded tail stays 10 lines per stream; revisit after the Foundry
+  trial. F4, kept in the record, referenced by the manifest by hash, linked from the README. F5, its own optional
+  integration, `review.explain_integration`, falling back to `review.integration`: a reasoning model (Opus class,
+  `effort: high`) for failures, a fast one for summaries.
+- **Shipped as:**
+  - `controllers/deployment_explain.py`: `failure_input()` (from the manifest before it is written: each step's
+    provisioner, status, failed phase, errors, warnings and failed checks; the run's own errors not already a
+    step's; the deployment's failed checks; `restricted`; `error_category`; the plan review's reasons unless
+    withheld), `masked_input()` (masks every text but strata's own words, then the canary), `read_explain_answer()`
+    (`EXPLAIN_SCHEMA`; an evidence line not recorded in the step named, whitespace aside, is dropped, at most three;
+    at most five checks; one paragraph each), `explain_failure()` (never raises; `deploy_explain_unavailable`; the
+    `deployment_explain_ai` log event), `render_explanation()` and `write_explanation()`.
+  - `templates/review/explain_system.md`, `deploy-explain/1`.
+  - `audit_run._explain()`: before the manifest is written, for a failed or partial run whose workspace sets it;
+    writes `_explain.md` and `_explain.json`, sets `manifest.explanation`, pushes both with the record.
+    `finalize_and_distribute_deploy_audit(run_secrets=, explained_out=)`.
+  - `deploy run`, `deploy apply`, `deploy destroy` pass the run's secret values (apply and destroy now collect them)
+    and show the explanation: on the console, in the JSON document (`data.explanation`) and on the job summary.
+  - `review_engine.prepare_call(integration_name=)`; `utils/markdown_text.py` (`md_text()`, `md_code()`), moved out
+    of `deployment_readme.py` and shared with the explanation; the README's "Last attempt" links `_explain.md` when
+    its path is a plain file name.
+  - `models`: `ReviewModel.explain_failures` and `explain_integration` (with the validator), `FailureExplanationModel`,
+    `FailureEvidenceModel`, `ManifestExplanationModel`, the manifest's `explanation`.
+  - Docs: `audit-trail.md` ("Why a run failed", the git sink's table), `config/workspace.md`,
+    `config/integration.md` (a reasoning model for failures), `how-to/ci-deploy-pipeline.md`, CHANGELOG.
+- **Tests:** 28 in `test_deployment_explain.py`: the input (steps, failed phase, run errors not repeated, failed
+  checks, a restriction, the plan review, a withheld one, a success); masking (a secret, strata's own words, a
+  base64 secret); the answer (invented, wrong-step and surplus evidence dropped, spacing tolerated, five checks, off
+  the schema); the Markdown (labelled, escaped, no evidence); the call (the frame and schema, `explain_integration`
+  used, an unknown one, unavailable, no call when off or on success); the validator; the README link and a path it
+  refuses; and through the CLI: a failed `deploy run` (record, hash, console), `--output json`, the GitHub Actions
+  job summary, a failed `deploy apply`, a success, the git sink's files, an unavailable model.
 
 ### P7b — ✅ DONE — The README's AI paragraph (next release)
 
@@ -980,6 +1022,9 @@ and the real trials (D1's regions and authentication on a first Foundry deployme
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
+- 2026-12-03: **Shipped P5** (next release): `review.explain_failures` explains a failed deploy from its record,
+  with `review.explain_integration` for a reasoning model; kept as `_explain.md`, referenced by the manifest. The
+  `deploy explain` command is P5b.
 - 2026-12-03: **Decided D2, D3, D6 and D10**: the owner is the using project's; never a secret, anything the
   audit record holds may be sent, trusting the model is the user's; the model stays required (Haiku class
   suggested in `config/integration.md`); the saved plan is handed from `deploy plan` to `deploy apply`, which

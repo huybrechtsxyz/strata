@@ -87,7 +87,12 @@ parameters.
   solution (at most 8 KB) with your team's guidance, added to strata's own prompt and hashed into the review.
   `review.readme: true` (with `integration`) adds an AI paragraph on what changed to the deployment README a git audit
   sink keeps; it sends the changed pins' values (see
-  [configuration.md](configuration.md#a-readme-per-deployment-in-the-audit-repository)). See
+  [configuration.md](configuration.md#a-readme-per-deployment-in-the-audit-repository)).
+  `review.explain_failures: true` explains a failed or partial `deploy run`, `deploy apply` or `deploy destroy`: the
+  probable cause, the recorded error lines that show it and what to check, from the run's audit record only, on the
+  console and the job summary and kept in the record as `_explain.md`; it never changes the exit code.
+  `review.explain_integration` names the integration for it when it should not be `integration`, for example a
+  reasoning model for failures and a fast one for summaries. See
   [Ask for an approval only when the plan needs one](../how-to/ci-deploy-pipeline.md#ask-for-an-approval-only-when-the-plan-needs-one).
 
   Every policy has `enforcement` (`deny` | `warn`). The CVE, Checkov and gate policies also have

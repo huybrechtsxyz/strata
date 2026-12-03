@@ -143,11 +143,13 @@ def prepare_call(
     secrets: SecretValues,
     *,
     frame_path: Path = FRAME,
+    integration_name: str | None = None,
     pin: VersionPins = None,
     on_provider: Callable[[str], None] | None = None,
 ) -> PreparedCall:
-    """The workspace's `review.integration` with its credentials bound (each secret it resolves joins `secrets`),
-    and the system prompt from `frame_path` plus `review.instructions`, checked by the canary.
+    """The workspace's `review.integration` (or `integration_name`, a use case's own, such as
+    `review.explain_integration`) with its credentials bound (each secret it resolves joins `secrets`), and the
+    system prompt from `frame_path` plus `review.instructions`, checked by the canary.
 
     `on_provider` hears the integration's type as soon as it is known, so a skip after that can name it.
 
@@ -155,8 +157,9 @@ def prepare_call(
         ReviewSkippedError: No usable integration, its credentials or the instructions file.
         RedactionError: The instructions hold a secret value.
     """
-    assert settings.integration is not None
-    integration, provider = _integration(context, settings.integration)
+    name = integration_name or settings.integration
+    assert name is not None
+    integration, provider = _integration(context, name)
     if on_provider is not None:
         on_provider(provider)
     bound = bind_resolved_credentials(context, integration, None, deployment, version_pin=pin, on_secret=secrets.add)
