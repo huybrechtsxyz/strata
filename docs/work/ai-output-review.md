@@ -173,7 +173,7 @@ manifest from the git audit sink as `deploy status` does.
 ```text
 strata deploy plan DEPLOYMENT --summary            # U1: plan, then summarize (built, P2)
 strata plan summarize <step.plan.json>             # U1: summarize a plan written earlier (open, D5)
-strata deploy explain DEPLOYMENT [--execution-id]  # U2 on demand, P5b; at the failure itself: built (P5)
+strata deploy explain DEPLOYMENT [--execution-id]  # U2 on demand: built (P5b); at the failure itself: built (P5)
 ```
 
 `--summary` is built (P2, P3); whether a separate reader is wanted too is still D5. The steps, with what is
@@ -619,14 +619,14 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P4    | ✅ The engine: `review_engine.py`, `review.integration`, U1 plan summary through either integration, off by default; the AI threshold joins `required` | P2, P3, P4a, D1–D5, D9 |
 | P4b   | ✅ The review in the deploy's record: `_review.md` and the manifest's `review` field (no new AI work)          | P4                    |
 | P5    | ✅ U2 the explanation of a failed deploy, from its record, at the failure (`review.explain_failures`)          | —                     |
-| P5b   | U2 on demand: `deploy explain DEPLOYMENT [--execution-id]`, reading a record back from the sink                | P5, a consumer asking |
+| P5b   | ✅ U2 on demand: `deploy explain DEPLOYMENT [--execution-id]`, reading a record back from the sink              | —                     |
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
 | P7    | ✅ U5: the per-deployment README in the sink, its facts (no AI)                                               | —                     |
 | P7b   | ✅ U5's AI paragraph: what changed since the previous deploy, narrated                                        | —                     |
 | P8    | ✅ The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph (`--ai`)        | —                     |
 
-P1–P3 are built and work without any AI. Every decision is settled (2026-12-03); what is left is P5b and P6, each
-only when a consumer asks, and the real trials (D1's regions and authentication on a first Foundry deployment).
+P1–P3 are built and work without any AI. Every decision is settled (2026-12-03); what is left is P6, only when a
+consumer asks, and the real trials (D1's regions and authentication on a first Foundry deployment).
 
 ### P1 — ✅ DONE — The plan as JSON, at plan time (2.15.0)
 
@@ -741,6 +741,38 @@ only when a consumer asks, and the real trials (D1's regions and authentication 
   base64-encoded name; `deploy_run` hands out the values; `deploy plan --summary` with a resolved secret in GitHub
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
+
+### P5b — ✅ DONE — The explanation of a failed deploy, on demand (next release)
+
+- **Decided (the recommendations):** H1, `deploy explain`, beside `deploy status`, which links the explanations.
+  H2, the newest deploy or destroy when it failed or was partial; a newer success leaves nothing to explain (exit
+  0); `--execution-id` picks any failed record, and an unknown one or a run that did not fail is exit 2. H3, a
+  record's own `_explain.json` is shown without a call; `--again` asks anew. H4, nothing is written back: a pushed
+  record is evidence; printed, `--out FILE` or `--summary`. H5, `--integration`, else `review.explain_integration`,
+  else `review.integration`; `explain_failures` need not be set; none is exit 2. H6, P5's masking with the secret
+  values the integration's credentials resolve now, and the canary: the record was safe to send when written (D3).
+  H7, exit 1 when the model gives no answer, the command's only job.
+- **Shipped as:**
+  - `controllers/deployment_explain_read.py`: `explain_on_demand()` (the record, H2; the stored explanation, H3;
+    the integration, H5; `error_category` from the record's `_metrics.json`) and `OnDemandExplanation`.
+  - `deployment_explain.explain_failure(..., integration=)`: an on-demand integration asks whatever
+    `explain_failures` says. The call, frame (`deploy-explain/1`), masking and evidence guard are P5's, unchanged.
+  - `commands/deploy_explain_command.py`: `deploy explain DEPLOYMENT [--execution-id] [--again] [--integration]
+    [--out] [--summary]`; JSON `data.record`, `stored`, `explanation`, `markdown`, `note`; infos
+    `deploy_explain_nothing_to_explain` and `deploy_explain_stored`.
+  - Shared, not duplicated: `controllers/sink_records.SinkRecords`, the layout index and its fallback, taken out of
+    `deployed_state.py` (`_Records`), which keeps only the decision (`_decide()`); `explanation_of()` replaces its
+    `_cause()`. `commands/markdown_delivery.deliver_markdown()`, the print, `--out` and `--summary` of
+    `deploy status --format markdown`, used by both commands. `deployment_records.METRICS_FILENAME` replaces
+    `audit_run._METRICS_FILENAME`.
+  - Docs: `audit-trail.md` ("The AI's explanation"), `how-to/ci-deploy-pipeline.md`, `config/workspace.md`,
+    `deployed-state.md` (the module table), CHANGELOG.
+- **Tests:** 20 in `test_deployment_explain_read.py`: the newest failure with one call and the category from
+  `_metrics.json`; a newer success and no record leave nothing to explain; `--execution-id` for an earlier failure,
+  an unknown one and a success; the fallback for a folder not named by its timestamp; a stored explanation without a
+  call, `--again`; nothing written back; the workspace's `explain_integration` without `explain_failures`,
+  `--integration` over it, no integration, an unknown integration or deployment before the sink is read; the
+  on-demand integration in `explain_failure()`; no answer (exit 1), `--out`, the GitHub job summary, JSON.
 
 ### P8 — ✅ DONE — The overview page (next release)
 
@@ -1057,6 +1089,9 @@ only when a consumer asks, and the real trials (D1's regions and authentication 
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
+- 2026-12-03: **Shipped P5b** (next release): `deploy explain DEPLOYMENT`, the explanation of a failed deploy
+  afterwards, from its record in the git sink; a stored explanation without a call, `--again`, nothing written
+  back. The sink's layout index is shared as `sink_records.SinkRecords`.
 - 2026-12-03: **Shipped P8** (next release): `deploy status --format markdown`, the overview page, with `--out`,
   `--summary` and `--ai INTEGRATION`; rows gain the failures since the last deploy and the explanation's cause.
 - 2026-12-03: **Shipped P5** (next release): `review.explain_failures` explains a failed deploy from its record,

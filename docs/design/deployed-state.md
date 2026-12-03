@@ -314,7 +314,7 @@ in two rings. Best of three:
 | Step                                                     | Time   |
 | -------------------------------------------------------- | ------ |
 | Listing the 15,000 record folders (`os.walk`)            | 0.87 s |
-| The layout index (`_Records`: list and group)            | 1.05 s |
+| The layout index (`SinkRecords`: list and group)        | 1.05 s |
 | `deploy status --ring qas`, indexed: 300 parsed          | 2.12 s |
 | The same with the full-read fallback: 15,000 parsed      | 286 s  |
 
@@ -334,7 +334,7 @@ deploys at 300 deployments. The slow test asserts the parse count (300, each dep
 | `controllers/audit_run.py`                      | `_built_pins()`; `finalize_and_distribute_deploy_audit(..., selected_stages, selected_scopes)` |
 | `controllers/audit_read.py`                     | `readable_sink()`, `read_sink_checkout()`, shared by the three readers                     |
 | `controllers/git_checkout.py`                   | `ensure_synced_checkout(shallow=True)`, `_sync_shallow()`                                  |
-| `controllers/deployed_state.py`                 | `deployed_state()`, `DeployedStateRow`, `PinDifference`, `LastAttempt`, `_Records`, `count_deployed()` |
+| `controllers/deployed_state.py`                 | `deployed_state()`, `DeployedStateRow`, `PinDifference`, `LastAttempt`, `count_deployed()`; the layout index is `sink_records.SinkRecords` |
 | `commands/deploy_status_command.py`             | `strata deploy status`, console and JSON, `--check`, `--format markdown` (D8)              |
 | `controllers/deployment_overview.py`            | `render_overview()`, `narrate_overview()`: the page and its AI paragraph (D8)              |
 | `commands/promote_command.py`                   | `promote status --deployed`                                                                |

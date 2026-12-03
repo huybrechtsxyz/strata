@@ -56,7 +56,7 @@ from strata.controllers.checkout_state import checkout_state
 from strata.controllers.deployment_changes import changes_narrator
 from strata.controllers.deployment_document import render_document
 from strata.controllers.deployment_explain import Explained, explain_failure, write_explanation
-from strata.controllers.deployment_records import MANIFEST_FILENAME, counts
+from strata.controllers.deployment_records import MANIFEST_FILENAME, METRICS_FILENAME, counts
 from strata.controllers.deployment_report_store import DeploymentReportStore
 from strata.controllers.deployment_report_view import deployment_report
 from strata.controllers.deployment_resolution import deployment_workspace
@@ -124,7 +124,6 @@ from strata.utils.errors import StrataError
 from strata.utils.sbom_file import SBOM_FILENAME, parse_sbom
 from strata.utils.secret_values import SecretValues
 
-_METRICS_FILENAME = "_metrics.json"
 #: The handover document `spec.documentation` writes next to the manifest (docs/design/deployment-documentation.md).
 HANDOVER_FILENAME = "_handover.md"
 #: The build's record (`build_controller.write_resolved_manifest()`), which `artifacts.platform` references.
@@ -368,7 +367,7 @@ def finalize_and_distribute_deploy_audit(
         context, deployment, manifest, category, run_secrets, local_dir, diagnostics, explained_out, pin=pin
     )
     manifest_path = local_dir / MANIFEST_FILENAME
-    metrics_path = local_dir / _METRICS_FILENAME
+    metrics_path = local_dir / METRICS_FILENAME
     manifest_path.write_text(manifest.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
     metrics_path.write_text(metrics.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
     # The very bytes `manifest.sbom` hashed, under the name its `path` gives, so the reference resolves in the
@@ -636,7 +635,7 @@ def _dispatch_sink(
     assert sink.git is not None  # AuditSinkModel's own exactly-one-arm validator guarantees this
     files = {MANIFEST_FILENAME: manifest_path}
     if "deployment.measured" in sink_events:
-        files[_METRICS_FILENAME] = metrics_path
+        files[METRICS_FILENAME] = metrics_path
     if handover_path is not None:
         files[HANDOVER_FILENAME] = handover_path
     if sbom_path is not None:
@@ -755,7 +754,7 @@ def _dispatch_integration_sink(
         if event_type == "deployment.measured":
             event = render_metrics_event(
                 metrics,
-                relative_path=(relative_path / _METRICS_FILENAME).as_posix(),
+                relative_path=(relative_path / METRICS_FILENAME).as_posix(),
                 file_sha256=_sha256_of(metrics_path),
                 api_version=api_version,
             )

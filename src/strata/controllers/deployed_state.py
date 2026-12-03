@@ -16,19 +16,12 @@ deploy (its manifest's `pins`, recorded since strata 2.15) with the pins it has 
   deploy uses. Either way limited to the targets the deployment uses, the set `version.yaml` holds.
 """
 
-import os
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
-from pathlib import Path
 from typing import Literal
 
-from strata.controllers.audit_read import read_manifest, read_sink_checkout, readable_sink
+from strata.controllers.audit_read import read_sink_checkout, readable_sink
 from strata.controllers.deployment_records import (
-    EXPLAIN_JSON,
-    MANIFEST_FILENAME,
-    RECORD_FOLDER,
-    RELATIVE_FILE,
     LastAttempt,
     PinDifference,
     decide,
@@ -39,9 +32,10 @@ from strata.controllers.deployment_records import (
 from strata.controllers.deployment_resolution import deployment_of, list_deployments, resolve_deployment_chains
 from strata.controllers.pinnable_targets import TargetCache, pinnable_targets
 from strata.controllers.promotion_controller import check_key_patterns, select_keys
+from strata.controllers.sink_records import SinkRecords
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.version_composition import compose_versions, deployment_version
-from strata.models.audit_manifest_model import DeploymentManifestModel, FailureExplanationModel
+from strata.models.audit_manifest_model import DeploymentManifestModel
 from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import DeploymentModel
 from strata.models.version_model import pin_key
@@ -177,13 +171,18 @@ def deployed_state(
 
     result = DeployedState(rows=[], sink=f"{sink.remote} ({sink.branch})")
     checkout = read_sink_checkout(context, sink, deployment, result.diagnostics)
-    records = _Records(checkout / sink.path if checkout is not None else None, result)
+    records = SinkRecords(
+        checkout / sink.path if checkout is not None else None,
+        result.diagnostics,
+        full_read_code="deploy_status_full_read",
+    )
     indexed = not records.full_read
     result.rows = [_row(context, *item, keys, records) for item in selected]
     if indexed and records.full_read:
         # A manifest in another deployment's folder was found part-way: the rows decided before it trusted a layout
         # that does not hold, so every row is decided again from the full read.
         result.rows = [_row(context, *item, keys, records) for item in selected]
+    result.parsed = records.parsed
     return result
 
 
@@ -195,9 +194,9 @@ def _row(
     model: DeploymentModel,
     used: frozenset[str],
     keys: Sequence[str],
-    records: "_Records",
+    records: SinkRecords,
 ) -> DeployedStateRow:
-    deciding, last_attempt, failed_since, cause = records.decide(name)
+    deciding, last_attempt, failed_since, cause = _decide(records, name)
 
     def row(
         state: State,
@@ -266,114 +265,26 @@ def _pinned_now(
     }
 
 
-class _Records:
-    """The sink's records, read newest first per deployment through the folder layout (D3)."""
+def _decide(
+    records: SinkRecords, deployment: str
+) -> tuple[DeploymentManifestModel | None, LastAttempt | None, int, str | None]:
+    """The record that decides `deployment`'s state, the newer last attempt if any, how many deploys or destroys newer
+    than the deciding record failed, and the AI's cause of the last attempt when its record explains it. Only deploy
+    and destroy records count: a record of another action says nothing about what runs."""
+    seen: dict[int, DeploymentManifestModel] = {}
 
-    def __init__(self, root: Path | None, result: DeployedState) -> None:
-        self._result = result
-        self._parsed: dict[Path, DeploymentManifestModel | None] = {}  # a fallback re-reads none of these
-        self._folders: dict[str, list[Path]] = {}
-        self._everything: dict[str, list[DeploymentManifestModel]] | None = None
-        if root is None or not root.is_dir():
-            self._everything = {}  # nothing pushed yet: every deployment is `never`
-            return
-        trusted = True
-        for directory, _subdirs, files in os.walk(root):
-            if MANIFEST_FILENAME not in files:
-                continue
-            folder = Path(directory)
-            if not RECORD_FOLDER.match(folder.name):
-                trusted = False
-                break
-            self._folders.setdefault(folder.parent.name, []).append(folder)
-        if not trusted:
-            self._read_everything(root, "a record's folder is not named <deployment>/<yyyymmdd-hhmmss>")
-        else:
-            self._root = root
-
-    @property
-    def full_read(self) -> bool:
-        """Whether every manifest has been read: the layout could not be trusted, or nothing was pushed yet."""
-        return self._everything is not None
-
-    def decide(self, deployment: str) -> tuple[DeploymentManifestModel | None, LastAttempt | None, int, str | None]:
-        """The record that decides `deployment`'s state, the newer last attempt if any, how many deploys or destroys
-        newer than the deciding record failed, and the AI's cause of the last attempt when its record explains it.
-        Only deploy and destroy records count: a record of another action says nothing about what runs."""
-        seen: dict[int, DeploymentManifestModel] = {}
-
-        def newest_first() -> Iterator[DeploymentManifestModel]:
-            for manifest in self._newest_first(deployment):
-                seen.setdefault(id(manifest), manifest)  # a fallback to the full read yields a record again
-                yield manifest
-
-        deciding, latest = decide(newest_first())
-        if latest is None or latest is deciding:
-            return deciding, None, 0, None
-        failed = sum(
-            1
-            for manifest in seen.values()
-            if manifest is not deciding and manifest.action in ("deploy", "destroy") and manifest.status != "success"
-        )
-        return deciding, last_attempt(latest), failed, self._cause(latest)
-
-    def _cause(self, manifest: DeploymentManifestModel) -> str | None:
-        """The `cause` of the explanation `manifest` references, read from beside it; `None` when there is none or
-        it cannot be read (the overview is shown without it)."""
-        if manifest.explanation is None or not RELATIVE_FILE.match(manifest.explanation.path):
-            return None
-        path = next((path for path, parsed in self._parsed.items() if parsed is manifest), None)
-        if path is None:
-            return None
-        try:
-            explanation = FailureExplanationModel.model_validate_json(
-                (path.parent / EXPLAIN_JSON).read_text(encoding="utf-8")
-            )
-        except (OSError, ValueError):
-            return None
-        return explanation.cause
-
-    def _newest_first(self, deployment: str) -> Iterable[DeploymentManifestModel]:
-        if self._everything is not None:
-            yield from self._everything.get(deployment, [])
-            return
-        for folder in sorted(self._folders.get(deployment, []), key=lambda path: path.name, reverse=True):
-            manifest = self._parse(folder / MANIFEST_FILENAME)
-            if manifest is None:
-                continue
-            if manifest.deployment != deployment:
-                self._read_everything(
-                    self._root, f"{folder / MANIFEST_FILENAME} records deployment '{manifest.deployment}'"
-                )
-                yield from self._everything_for(deployment)
-                return
+    def newest_first() -> Iterator[DeploymentManifestModel]:
+        for manifest in records.newest_first(deployment):
+            seen.setdefault(id(manifest), manifest)  # a fallback to the full read yields a record again
             yield manifest
 
-    def _everything_for(self, deployment: str) -> list[DeploymentManifestModel]:
-        assert self._everything is not None
-        return self._everything.get(deployment, [])
-
-    def _read_everything(self, root: Path, why: str) -> None:
-        """Parse every manifest, as `audit status` does, and group them per deployment, newest first."""
-        if self._everything is not None:
-            return
-        self._result.diagnostics.info(
-            f"The audit sink's layout could not be used as an index ({why}); every record was read instead.",
-            code="deploy_status_full_read",
-        )
-        grouped: dict[str, list[DeploymentManifestModel]] = {}
-        for path in sorted(root.rglob(MANIFEST_FILENAME)):
-            manifest = self._parse(path)
-            if manifest is not None:
-                grouped.setdefault(manifest.deployment, []).append(manifest)
-        for manifests in grouped.values():
-            manifests.sort(key=lambda m: datetime.fromisoformat(m.started_at), reverse=True)
-        self._everything = grouped
-
-    def _parse(self, path: Path) -> DeploymentManifestModel | None:
-        """Parse `path` once, as `audit status` does: a full read after an indexed start neither parses a record again
-        nor warns about an unreadable one twice."""
-        if path not in self._parsed:
-            self._result.parsed += 1
-            self._parsed[path] = read_manifest(path, self._result.diagnostics)
-        return self._parsed[path]
+    deciding, latest = decide(newest_first())
+    if latest is None or latest is deciding:
+        return deciding, None, 0, None
+    failed = sum(
+        1
+        for manifest in seen.values()
+        if manifest is not deciding and manifest.action in ("deploy", "destroy") and manifest.status != "success"
+    )
+    explanation = records.explanation_of(latest)
+    return deciding, last_attempt(latest), failed, None if explanation is None else explanation.cause

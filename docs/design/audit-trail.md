@@ -185,6 +185,14 @@ example), why it failed ([deployment_explain.py](../../src/strata/controllers/de
   (`--output json`: `data.explanation`).
 - **It is advice.** `status`, `error_category` and the exit code are strata's and never change; when the model gives
   no answer, the warning `deploy_explain_unavailable`, and nothing else differs.
+- **Afterwards, on demand**, `strata deploy explain DEPLOYMENT` reads the newest failed deploy or destroy back from
+  the git sink (or the one `--execution-id` names) and asks the same question from the same input, with
+  `error_category` from the record's `_metrics.json`
+  ([deployment_explain_read.py](../../src/strata/controllers/deployment_explain_read.py)). It needs no
+  `explain_failures`, only an integration (`--integration`, else `explain_integration`, else `integration`). A
+  record already explained shows its own `_explain.json` without a call; `--again` asks anew. Nothing is written
+  back: a pushed record is evidence, so the answer is printed, written with `--out` or shown with `--summary`. Exit 1
+  when the model gives no answer, since that is the command's only job.
 
 ### Stages
 

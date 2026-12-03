@@ -254,19 +254,21 @@ def explain_failure(
     category: str | None,
     secrets: SecretValues,
     *,
+    integration: str | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[FailureExplanationModel | None, Diagnostics]:
     """The explanation of the failed run `manifest` records, or `None`: the run did not fail, or the model gave no
     answer (one warning). Never raises: the run has ended, and its record must still be written.
 
-    Uses `review.explain_integration`, else `review.integration`. Every call or skip writes one
-    `deployment_explain_ai` log event.
+    Uses `review.explain_integration`, else `review.integration`, when `review.explain_failures` asks for it. An
+    `integration` asks on demand (`deploy explain`, P5b), whatever `explain_failures` says. Every call or skip writes
+    one `deployment_explain_ai` log event.
     """
     diagnostics = Diagnostics()
     payload = failure_input(manifest, category)
-    if payload is None or not settings.explain_failures:
+    if payload is None or (integration is None and not settings.explain_failures):
         return None, diagnostics
-    name = settings.explain_integration or settings.integration or ""
+    name = integration or settings.explain_integration or settings.integration or ""
     provider = "unknown"
     started = clock()
 

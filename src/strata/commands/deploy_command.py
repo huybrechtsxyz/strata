@@ -27,6 +27,7 @@ from typing import Literal, TypeVar
 
 import click
 
+from strata.commands.deploy_explain_command import deploy_explain_command
 from strata.commands.deploy_images_command import deploy_images_command
 from strata.commands.deploy_list_command import deploy_list_command
 from strata.commands.deploy_output_command import deploy_output_command
@@ -72,6 +73,7 @@ def deploy_command() -> None:
     """List deployments and their images, or execute a deployment's workspace provisioners."""
 
 
+deploy_command.add_command(deploy_explain_command)
 deploy_command.add_command(deploy_list_command)
 deploy_command.add_command(deploy_images_command)
 deploy_command.add_command(deploy_output_command)

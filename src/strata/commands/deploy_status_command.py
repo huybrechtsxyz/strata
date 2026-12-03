@@ -12,6 +12,7 @@ from typing import Any
 import click
 
 from strata.commands.json_output import JsonReporter
+from strata.commands.markdown_delivery import deliver_markdown
 from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
 from strata.commands.solution_open import open_valid
@@ -19,8 +20,6 @@ from strata.controllers.deployed_state import DeployedState, DeployedStateRow, d
 from strata.controllers.deployment_overview import narrate_overview, render_overview
 from strata.controllers.deployment_records import LastAttempt, PinDifference
 from strata.controllers.solution_context import SolutionContext
-from strata.utils import layout
-from strata.utils.ci_output import publish_to_pipeline
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 
@@ -147,7 +146,17 @@ def deploy_status_command(
         delivered = True
         if page_format == "markdown":
             page = _overview(context, result, solution_name, deployment, ai_integration, findings)
-            delivered = _deliver(page, context.root, out=out, summary=summary, output=output, findings=findings)
+            delivered = deliver_markdown(
+                page,
+                context.root,
+                out=out,
+                summary=summary,
+                output=output,
+                findings=findings,
+                summary_filename=OVERVIEW_FILENAME,
+                what="overview",
+                code_prefix="deploy_status",
+            )
         elif output == "console":
             _print_rows(result.rows)
         if check and not result.rows:
@@ -193,34 +202,6 @@ def _overview(
     return render_overview(
         result.rows, solution=solution, sink=result.sink, generated_at=datetime.now(timezone.utc), ai=ai
     )
-
-
-def _deliver(page: str, root: Path, *, out: Path | None, summary: bool, output: str, findings: Diagnostics) -> bool:
-    """Print the page (console output, no --out), write it to --out, and hand it to the run's summary. False when
-    the page could not be written: the command then fails, since the file it was asked for is missing."""
-    target = out if out is not None else (layout.strata_dir(root) / OVERVIEW_FILENAME if summary else None)
-    written = True
-    if target is not None:
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(page, encoding="utf-8")
-        except OSError as exc:
-            findings.error(f"The overview could not be written to '{target}': {exc}", code="deploy_status_not_written")
-            target, written = None, False
-    if summary and target is not None:
-        # Under --output json stdout holds one JSON document, so Azure Pipelines' logging commands go to stderr.
-        def emit(line: str) -> None:
-            click.echo(line, err=output == "json")
-
-        try:
-            publish_to_pipeline({}, target, emit=emit)
-        except OSError as exc:
-            findings.warning(
-                f"The overview could not be handed to the pipeline: {exc}", code="deploy_status_not_published"
-            )
-    if out is None and output == "console":
-        click.echo(page)
-    return written
 
 
 def _difference_text(difference: PinDifference) -> str:

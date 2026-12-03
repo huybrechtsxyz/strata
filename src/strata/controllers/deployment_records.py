@@ -23,6 +23,8 @@ from strata.models.audit_manifest_model import DeploymentManifestModel
 #: A run's record in a sink or `.strata/audit`: `<prefix>/<deployment>/<yyyymmdd-hhmmss>/_manifest.json`
 #: (docs/design/audit-trail.md, "Path resolution"). Written by `audit_run.py`, read back by every reader of the sink.
 MANIFEST_FILENAME = "_manifest.json"
+#: The run's metrics beside its manifest (`audit_metrics_model.py`): its `error_category` among them.
+METRICS_FILENAME = "_metrics.json"
 #: The name of a record's folder, which the layout index (deployed-state.md, D3) and the deployment README list.
 RECORD_FOLDER = re.compile(r"^\d{8}-\d{6}$")
 #: The AI's explanation of a failed run, beside its manifest (docs/work/ai-output-review.md, P5).

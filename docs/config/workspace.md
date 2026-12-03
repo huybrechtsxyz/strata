@@ -91,6 +91,8 @@ parameters.
   `review.explain_failures: true` explains a failed or partial `deploy run`, `deploy apply` or `deploy destroy`: the
   probable cause, the recorded error lines that show it and what to check, from the run's audit record only, on the
   console and the job summary and kept in the record as `_explain.md`; it never changes the exit code.
+  `strata deploy explain DEPLOYMENT` explains a failed run afterwards, from its record in the git audit sink, with
+  these integrations and without `explain_failures`.
   `review.explain_integration` names the integration for it when it should not be `integration`, for example a
   reasoning model for failures and a fast one for summaries. See
   [Ask for an approval only when the plan needs one](../how-to/ci-deploy-pipeline.md#ask-for-an-approval-only-when-the-plan-needs-one).

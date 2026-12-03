@@ -416,6 +416,20 @@ spec:
     explain_integration: claude-reasoning    # failures: a reasoning model; left out, `integration`
 ```
 
+**A failure from before, explained afterwards.** `strata deploy explain` reads a failed run back from the git audit
+sink and explains it then: one from before `explain_failures` was set, one whose explanation could not be written,
+or one to ask a stronger model about. It takes the newest deploy or destroy of the deployment (when that succeeded,
+there is nothing to explain), or the run `--execution-id` names, as `strata audit changes` lists it. A record already
+explained shows its own explanation without asking the model; `--again` asks anew. Nothing is written back to the
+sink:
+
+```bash
+strata deploy explain qas-contoso                                   # print it
+strata deploy explain qas-contoso --execution-id <id> --integration claude-reasoning --summary
+```
+
+It exits 1 when the model gives no answer and 2 when there is no integration to ask.
+
 **GitHub Actions**: choose the apply job's environment from `required`, so only a risky plan waits for the
 environment's required reviewers:
 
