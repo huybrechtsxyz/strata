@@ -272,6 +272,36 @@ class ManifestReviewModel(PlatformBaseModel):
     )
 
 
+class DeploymentChangesNoteModel(PlatformBaseModel):
+    """One sentence about one changed pin."""
+
+    key: str = Field(description="The pin's key, as the deploy's `pins` has it")
+    note: str = Field(description="The sentence, one paragraph")
+
+
+class DeploymentChangesModel(PlatformBaseModel):
+    """`_changes.json`, beside the manifest of a deploy that changed a pin: the AI paragraph the deployment README
+    shows under "Changes since the previous deploy" (docs/work/ai-output-review.md, P7b). Written once, when the deploy
+    is recorded; the README reads it again on every later rewrite, so it never changes and nothing calls a model
+    twice. Not in the manifest: the manifest is sealed before the sink is read, and the paragraph needs the previous
+    deploy, which only the sink holds."""
+
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deployment-changes/1'")
+    instructions_sha256: str | None = Field(
+        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
+    )
+    input_sha256: str = Field(description="SHA-256 of the input the model read, as sent")
+    previous: str = Field(description="The record folder of the deploy the changes are counted from")
+    summary: str = Field(description="The paragraph")
+    notes: list[DeploymentChangesNoteModel] = Field(default_factory=list, description="A sentence per pin, if any")
+    input_tokens: int = Field(default=0, description="Tokens read, as the provider counts them")
+    output_tokens: int = Field(default=0, description="Tokens written")
+    dropped: int = Field(default=0, description="Notes left out because they named a pin that did not change")
+
+
 class ManifestPolicyResultModel(PlatformBaseModel):
     """Result of a single policy evaluation recorded in the manifest."""
 

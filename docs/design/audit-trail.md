@@ -311,7 +311,7 @@ shows it when the folder is opened, so the deployment's state is readable withou
 ```text
 <path>/<prefix>/qas-contoso/
   README.md            what runs, the pin changes, the plan review, the last attempt, the last 10 runs
-  20261202-091240/     _manifest.json, _review.md, ...
+  20261202-091240/     _manifest.json, _review.md, _changes.json (the AI paragraph, when asked for), ...
   20261128-150311/
 ```
 
@@ -339,8 +339,30 @@ URL is linked only when it is a plain `https` URL.
 - **No new conflict between deployments:** only runs of the same deployment write its README. Two of them pushing
   at once already conflict on the branch; for a `path` remote the rebase then stops on the README.
 - **The layout index is unchanged:** `deploy status` counts only folders that hold a `_manifest.json`.
-- **Opt-in**, so existing audit repositories gain no file unasked. No AI: a paragraph on what changed is a later
-  step, since its input would hold pin values, which the plan review's names-only rule does not cover.
+- **Opt-in**, so existing audit repositories gain no file unasked.
+
+**The AI paragraph.** With `review.integration` and `review.readme: true` on the workspace, a deploy that changes a
+pin adds one paragraph under "Changes since the previous deploy", labelled as AI-written with its provider and model
+([deployment_changes.py](../../src/strata/controllers/deployment_changes.py)). It is written by the workspace's
+`review` integration, as the plan review's AI section is, with its own prompt frame
+(`templates/review/changes_system.md`, `deployment-changes/1`) and the team's `review.instructions`.
+
+- **What the model reads**, from the records only: the pins that changed (key, value before and after, version
+  document), when the two deploys completed and their version documents, how many deploys or destroys failed or
+  were restricted between them, and the deploy's plan review (whether a person was asked, the reasons, the AI's
+  risk; nothing of a withheld review). Pin values are sent: the manifest and the README show them already. Every
+  text is masked against the run's secret values, and the canary searches what is sent before the call.
+- **When:** once, at the push, in the checkout that holds the previous records, and only when the run is the record
+  that now decides what runs and a pin changed. A first deploy, a redeploy of the same pins, the first deploy after
+  a destroy and a failed or restricted run make no call. Two git sinks with the same history share one answer.
+- **Kept as `_changes.json`** beside the run's manifest, committed with it: the paragraph, a sentence per pin, the
+  provider, model, prompt version, the instructions' SHA-256 and the input's. Not in the manifest, which is sealed
+  before the sink is read. Every later rewrite of the README reads it from there, so it never changes and no other
+  run calls a model for it. It is shown only while the deploy it was compared with is still the previous one.
+- **The model's words are guarded:** an answer off the schema counts as unavailable; a note about a pin that did not
+  change is dropped; the text is one paragraph, clipped, and escaped like any recorded text. strata writes the list
+  of changes itself, whatever the model says.
+- **Quiet when unavailable:** one warning, `audit_readme_ai_skipped`, and the README is written without it.
 
 ### When delivery fails
 

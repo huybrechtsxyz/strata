@@ -2,8 +2,8 @@
 
 - Status: in-progress — P1 (the plan as JSON), P2 (the plan review, no AI), P3 (its redaction), P4a (the
   integrations), P4 (the AI section) and P4b (the review in the audit record) shipped in 2.15.0, released after
-  this feature; P7 (the deployment README, facts only) shipped for the next release
-- Last updated: 2026-12-02
+  this feature; P7 (the deployment README, facts only) and P7b (its AI paragraph) shipped for the next release
+- Last updated: 2026-12-03
 
 ## Overview
 
@@ -313,13 +313,15 @@ The record then answers what it could not before: what the approver saw before a
 review records no `review` field and no file. Each step of the review names its saved plan by hash, so the record
 also says whether the applied plan is the reviewed one (`plan_matches`).
 
-**2. A README per deployment (U5). Facts built (P7); the AI section is P7b.** `<prefix>/<deployment>/README.md`,
-rewritten with every record pushed when the git sink sets `readme: true`:
+**2. A README per deployment (U5). Built: the facts (P7) and the AI paragraph (P7b).**
+`<prefix>/<deployment>/README.md`, rewritten with every record pushed when the git sink sets `readme: true`:
 
 - **Facts, from strata:** what runs (the manifest's pins, as `deploy status` reads them), the last deploy (who,
   when), the last failed attempt, and links to the record folders. Written even with no AI configured.
-- **The AI section:** "what changed since the previous deploy". strata computes the pin differences between this
-  manifest and the previous deployed one; the model narrates them, with this deploy's review.
+- **The AI paragraph** (`review.readme: true` on the workspace): "what changed since the previous deploy". strata
+  computes the pin differences between this deploy and the previous one; the model narrates them with this deploy's
+  review and the failed attempts between the two. Called once, at the push, for the deploy that changed a pin, and
+  kept beside its manifest as `_changes.json`.
 
 It does not disturb the layout index: the walk counts only folders holding a `_manifest.json`, and the README is a
 file next to the timestamp folders. Only deploys of the same deployment write it, so it conflicts only when two of
@@ -563,7 +565,9 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
   it, and Foundry's own data terms).
 - **D4 — What may be sent.** Attribute names only (the default), or changed values too, after redaction? Are
   resource names and tags themselves sensitive for some consumers? **Decided (2026-12-02): names only.** There
-  is no `send` setting; values mode is added only if names prove too vague.
+  is no `send` setting; values mode is added only if names prove too vague. **Extended (2026-12-03, P7b):** the
+  README's paragraph sends pin keys, values and version documents, which the manifest and the README already show,
+  masked and checked like the plan's names; plan values stay out. It is its own switch, `review.readme`.
 - **D5 — Command shape.** `deploy plan --summary` (and on `deploy run --dry-run`), a separate `plan summarize`
   that reads a written plan, or both? A new top-level `plan` group sits awkwardly next to `build plan` and
   `deploy plan`. **`--summary` decided and built (P2)**; a separate reader only if a consumer needs one.
@@ -599,7 +603,7 @@ Token use is logged with the run (the `*_tokens` keys are already exempt from re
 | P5    | U2 deploy failure triage, from the manifest's failed step                                                     | P4                    |
 | P6    | U3 / U4 if P4–P5 prove useful                                                                                 | P5                    |
 | P7    | ✅ U5: the per-deployment README in the sink, its facts (no AI)                                               | —                     |
-| P7b   | U5's AI section: what changed since the previous deploy, narrated                                            | P7, P4, pin values (D4) |
+| P7b   | ✅ U5's AI paragraph: what changed since the previous deploy, narrated                                        | —                     |
 | P8    | The sink-wide overview on demand: `deploy status --format markdown`, optional AI paragraph                    | P4 for the paragraph  |
 
 P1–P3 are built and work without any AI. What is left needs decisions: P2b needs D10, P4 needs D1–D4 and the AI
@@ -718,6 +722,42 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   base64-encoded name; `deploy_run` hands out the values; `deploy plan --summary` with a resolved secret in GitHub
   Actions: not in the output, `_review.json`, `_review.md`, `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`); 6 in
   `test_secret_values.py`.
+
+### P7b — ✅ DONE — The README's AI paragraph (next release)
+
+- **Decided (the recommendations):** E1, D4 extended to pin keys, values and documents (they are in the manifest
+  and the README already), masked and checked, plan values still out; E2, switched on in the workspace,
+  `review.readme: true` (needs `integration`, a model validator), while the sink's `readme: true` stays facts only;
+  E3, kept beside the record as `_changes.json`, outside the sealed manifest; E4, no commit subjects as input (a
+  shallow pipeline clone, free text), a P7c if the paragraph proves too thin.
+- **Shipped as:**
+  - `controllers/deployment_changes.py`: `changes_input()` (only for the deploy that now decides, with a pin
+    changed, against a previous deploy whose pins are known), `masked_content()` (masks and runs the canary over the
+    texts from configuration and records, never strata's own words), `read_changes_answer()` (`CHANGES_SCHEMA`, a
+    note about a pin that did not change or a second note about one is dropped, one paragraph, clipped),
+    `narrate_changes()` (never raises; `audit_readme_ai_skipped`; the `deployment_changes_ai` log event) and
+    `changes_narrator()` (the callable the push gets; one call per run, shared by two sinks with the same history).
+  - `templates/review/changes_system.md`, `deployment-changes/1`.
+  - `review_engine.prepare_call()`: the integration, its credentials, the instructions and the canary over them,
+    shared by the plan review and the paragraph (moved out of `add_ai_review()`); `system_prompt()` takes the frame;
+    `_plain()` is the public `one_paragraph()`.
+  - `deployment_readme.py`: `Record.changes`, read from `_changes.json` (unreadable: no paragraph);
+    `previous_deploy()` shared by the renderer and the input; the paragraph is shown, labelled with provider and
+    model and escaped, only while the deploy it was compared with is still the previous one.
+  - `audit_push`: a `Narrator` called before the README is rendered, in both push paths; its file is committed with
+    the record. `audit_run._readme_narrator()` builds it for a complete, successful deploy when a git sink keeps a
+    README and `review.readme` is set, with the run's secret values.
+  - `models`: `ReviewModel.readme`, `DeploymentChangesModel` and `DeploymentChangesNoteModel`.
+  - Docs: `audit-trail.md` ("The AI paragraph"), `config/configuration.md`, `config/workspace.md`, CHANGELOG
+    `[Unreleased]`.
+- **Tests:** 31 in `test_deployment_changes.py`: the input (the changes, the deploys, the attempts between, a
+  withheld review, six cases with nothing to narrate, a run no longer deciding); masking (a secret pin value, a
+  base64 secret the mask cannot reach, a secret equal to strata's own words); the answer (an invented or repeated
+  key dropped, off the schema, clipped); the call through a fake provider (the frame, the schema, the masked input;
+  unavailable; an unexpected error); the validator; the narrator (writes `_changes.json`, one call for two sinks,
+  nothing to narrate); the README (labelled after the list, kept while a later attempt fails, hidden against
+  another previous deploy, escaped, an invented key not shown, an unreadable file); a real git push of two deploys;
+  and `deploy run` handing the push a narrator only with `review.readme`.
 
 ### P7 — ✅ DONE — The deployment README, facts only (next release)
 
@@ -927,6 +967,8 @@ part of D9 (D5, D7 and strata's part of D9 are settled; D8 and D11 are proposed)
   helpers `claude` and `copilot` duplicated (the model and its "no model" error, `http_timeout`, `max_retries`, the
   bound credentials, reading the answer as a JSON object) moved to `integrations/model_review.py`:
   `ModelReviewIntegration`, the base of both, and `parse_answer_object()`.
+- 2026-12-03: **Shipped P7b** (next release): `review.readme: true` adds the AI paragraph on what changed to the
+  deployment README, kept as `_changes.json`; D4 extended to pin values; `review_engine.prepare_call()` shared.
 - 2026-12-02: **Shipped P7** (next release): `readme: true` on a git sink keeps a README per deployment, facts
   from the records only; `deployment_records.py` shared with `deploy status`. The AI paragraph is P7b.
 - 2026-12-02: **Shipped P4b** (2.15.0): `deploy apply` keeps the plan review in the deploy's audit record, the

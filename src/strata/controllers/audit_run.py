@@ -46,15 +46,16 @@ from strata import __version__
 from strata.controllers.audit_error_category import error_category
 from strata.controllers.audit_event_rendering import render_manifest_event, render_metrics_event
 from strata.controllers.audit_path_resolution import resolve_audit_relative_path
-from strata.controllers.audit_push import push_audit_files
+from strata.controllers.audit_push import Narrator, push_audit_files
 from strata.controllers.build_controller import (
     EFFECTIVE_VERSION_FILE,
     ENVIRONMENT_STORES,
     apply_remote_version_pins,
 )
 from strata.controllers.checkout_state import checkout_state
+from strata.controllers.deployment_changes import changes_narrator
 from strata.controllers.deployment_document import render_document
-from strata.controllers.deployment_records import MANIFEST_FILENAME
+from strata.controllers.deployment_records import MANIFEST_FILENAME, counts
 from strata.controllers.deployment_report_store import DeploymentReportStore
 from strata.controllers.deployment_report_view import deployment_report
 from strata.controllers.deployment_resolution import deployment_workspace
@@ -118,6 +119,7 @@ from strata.utils.ci_run import resolve_pipeline_run
 from strata.utils.diagnostics import Diagnostics, Severity
 from strata.utils.errors import StrataError
 from strata.utils.sbom_file import SBOM_FILENAME, parse_sbom
+from strata.utils.secret_values import SecretValues
 
 _METRICS_FILENAME = "_metrics.json"
 #: The handover document `spec.documentation` writes next to the manifest (docs/design/deployment-documentation.md).
@@ -394,11 +396,20 @@ def finalize_and_distribute_deploy_audit(
     # free (it runs every `${value:...}` cross-document reference and store
     # resolution in the whole solution).
     git_sink_values: Mapping[str, str] | None = None
+    narrate: Narrator | None = None
     if any(sink.enabled and sink.git is not None for sink in audit_config.sinks):
         environments = reachable_environments(context, deployment)
         variables, secrets, features = merge_environment_models(environments)
         all_keys = sorted({**variables, **secrets, **features})
         git_sink_values = resolve_values(context, deployment_name, all_keys, version_pin=pin).values
+        if manifest.action == "deploy" and counts(manifest):
+            narrate = _readme_narrator(
+                context,
+                deployment,
+                SecretValues(value for key, value in git_sink_values.items() if key in secrets),
+                diagnostics,
+                audit_config.sinks,
+            )
 
     for sink in audit_config.sinks:
         _dispatch_sink(
@@ -418,9 +429,28 @@ def finalize_and_distribute_deploy_audit(
             sbom_path=sbom_path,
             resolved_path=resolved_path,
             review_paths=review_paths,
+            narrate=narrate,
         )
 
     return diagnostics
+
+
+def _readme_narrator(
+    context: SolutionContext,
+    deployment: DeploymentModel,
+    secrets: SecretValues,
+    diagnostics: Diagnostics,
+    sinks: Sequence[AuditSinkModel],
+) -> Narrator | None:
+    """The README's AI paragraph (docs/work/ai-output-review.md, P7b) for a successful, complete deploy, when a git
+    sink keeps a README and the workspace's `review.readme` asks for the paragraph; otherwise `None`."""
+    if not any(sink.enabled and sink.git is not None and sink.git.readme for sink in sinks):
+        return None
+    workspace = deployment_workspace(context.controller.index, deployment)
+    settings = None if workspace is None else workspace.spec.review
+    if settings is None or not settings.readme or settings.integration is None:
+        return None
+    return changes_narrator(context, deployment.meta.name, settings, secrets, diagnostics)
 
 
 def audit_summary(manifest: DeploymentManifestModel) -> dict[str, str | None]:
@@ -511,6 +541,7 @@ def _dispatch_sink(
     sbom_path: Path | None = None,
     resolved_path: Path | None = None,
     review_paths: Mapping[str, Path] | None = None,
+    narrate: Narrator | None = None,
 ) -> None:
     """Admission + dispatch for one sink — appends findings to `diagnostics` in place. A git sink also pushes
     the handover document, when `spec.documentation` wrote one, and the files the manifest references by hash
@@ -558,6 +589,7 @@ def _dispatch_sink(
         actor,
         auth=auth,
         resolved_values=git_sink_values,
+        narrate=narrate,
     )
     if result.readme_problem is not None:
         diagnostics.warning(

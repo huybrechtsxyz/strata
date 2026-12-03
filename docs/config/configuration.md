@@ -240,6 +240,23 @@ It holds only what the records hold, and names a failed step, never its error te
 is the warning `audit_readme_failed`; the record is pushed without it. Edits to the file are overwritten by the next
 run. A deployment gets its README with its next recorded run.
 
+**An AI paragraph on what changed.** When the workspace has a `review` integration (see
+[workspace.md](workspace.md)), `readme: true` under `spec.review` adds one labelled, AI-written paragraph under the
+pin changes of a deploy that changed a pin:
+
+```yaml
+# workspace
+spec:
+  review:
+    integration: claude
+    readme: true                   # off by default; needs integration
+```
+
+The model reads the changed pins with their values, when the two deploys ran, the failed attempts between them and
+the plan review's reasons and risk, after every secret value the run knows is masked. One call per successful deploy
+that changes a pin; the answer is kept beside the record as `_changes.json` and shown by every later README. When the
+model gives no answer, the warning `audit_readme_ai_skipped`, and the README is written without the paragraph.
+
 ## Notes
 
 - `providers`/`topologies` are plain document names (ADR-0015), resolved by discovery — not

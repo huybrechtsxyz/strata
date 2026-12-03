@@ -21,15 +21,18 @@ from pydantic import ValidationError as PydanticValidationError
 from strata.controllers.deployment_records import (
     MANIFEST_FILENAME,
     RECORD_FOLDER,
+    counts,
     decide,
     deployed_pins,
     failed_step,
     pin_differences,
 )
 from strata.controllers.plan_review import REVIEW_MARKDOWN
-from strata.models.audit_manifest_model import DeploymentManifestModel, ManifestReviewModel
+from strata.models.audit_manifest_model import DeploymentChangesModel, DeploymentManifestModel, ManifestReviewModel
 
 README_FILENAME = "README.md"
+#: A deploy's AI paragraph on what changed since the deploy before it, beside its manifest (P7b).
+CHANGES_FILENAME = "_changes.json"
 #: The history table's length; older records stay reachable through their folders.
 HISTORY_ROWS = 10
 
@@ -39,16 +42,32 @@ _ESCAPED = set("\\`*_[]<>|#")
 
 @dataclass(frozen=True)
 class Record:
-    """One run's record: its folder's name (`yyyymmdd-hhmmss`) and its manifest."""
+    """One run's record: its folder's name (`yyyymmdd-hhmmss`), its manifest, and its AI paragraph on what changed
+    (`_changes.json`, P7b) when it has a readable one."""
 
     folder: str
     manifest: DeploymentManifestModel
+    changes: DeploymentChangesModel | None = None
+
+
+def previous_deploy(records: Sequence[Record], deciding: DeploymentManifestModel) -> tuple[Record | None, int]:
+    """The record that decided before `deciding` (one of `records`, newest first), and how many deploys or destroys
+    were attempted between the two without deciding (failed, partial or restricted)."""
+    index = next(i for i, record in enumerate(records) if record.manifest is deciding)
+    between = 0
+    for record in records[index + 1 :]:
+        if record.manifest.action not in ("deploy", "destroy"):
+            continue
+        if counts(record.manifest):
+            return record, between
+        between += 1
+    return None, between
 
 
 def read_records(deployment_dir: Path, deployment: str) -> tuple[list[Record], int]:
     """The records in `deployment_dir`'s timestamp folders that belong to `deployment`, newest first, and how many
     could not be read. A folder whose name is not a timestamp, or a manifest of another deployment, is not one of
-    them."""
+    them. An unreadable `_changes.json` only leaves the record without its paragraph."""
     records: list[Record] = []
     unreadable = 0
     folders = (
@@ -66,8 +85,17 @@ def read_records(deployment_dir: Path, deployment: str) -> tuple[list[Record], i
             unreadable += 1
             continue
         if manifest.deployment == deployment:
-            records.append(Record(folder.name, manifest))
+            records.append(Record(folder.name, manifest, _read_changes(folder / CHANGES_FILENAME)))
     return records, unreadable
+
+
+def _read_changes(path: Path) -> DeploymentChangesModel | None:
+    if not path.is_file():
+        return None
+    try:
+        return DeploymentChangesModel.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, PydanticValidationError, ValueError):
+        return None
 
 
 def write_deployment_readme(deployment_dir: Path, deployment: str) -> Path:
@@ -148,11 +176,10 @@ def _deployed_section(
 def _changes_section(
     records: Sequence[Record], deciding: DeploymentManifestModel, pins: dict[str, str] | str
 ) -> list[str]:
-    older = [record.manifest for record in records]
-    older = older[next(i for i, manifest in enumerate(older) if manifest is deciding) + 1 :]
-    previous, _ = decide(older)
-    if previous is None:
+    previous_record, _ = previous_deploy(records, deciding)
+    if previous_record is None:
         return ["### Changes since the previous deploy", "", "None: this is the first recorded deploy.", ""]
+    previous = previous_record.manifest
     when = _when(previous.completed_at or previous.started_at)
     heading = f"### Changes since the previous deploy ({when})"
     if previous.action == "destroy":
@@ -176,7 +203,22 @@ def _changes_section(
                 f"- `~` `{_code(difference.key)}`: `{_code(difference.deployed or '')}` → "
                 f"`{_code(difference.pinned or '')}`"
             )
-    return [*lines, ""]
+    lines.append("")
+    deciding_record = next(record for record in records if record.manifest is deciding)
+    narrative = deciding_record.changes
+    if narrative is not None and narrative.previous == previous_record.folder:
+        lines += _narrative(narrative, {difference.key for difference in differences})
+    return lines
+
+
+def _narrative(changes: DeploymentChangesModel, keys: set[str]) -> list[str]:
+    """The AI paragraph (P7b), labelled with who wrote it; a note about a pin that did not change is not shown."""
+    label = f"*AI-written* (`{_code(changes.provider)}`, `{_code(changes.model)}`)"
+    lines = [f"{label}: {_text(changes.summary)}", ""]
+    notes = [f"- `{_code(note.key)}`: {_text(note.note)}" for note in changes.notes if note.key in keys]
+    if notes:
+        lines += [*notes, ""]
+    return lines
 
 
 def _review_section(review: ManifestReviewModel, folder: str) -> list[str]:

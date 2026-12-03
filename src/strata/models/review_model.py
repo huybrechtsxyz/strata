@@ -5,9 +5,9 @@
 at a plan before it is applied, and the pipeline turns that into an approval.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from strata.models.common_models import PlatformBaseModel, PlatformKind, PlatformName
 from strata.models.reference_fields import References
@@ -54,6 +54,8 @@ class ReviewModel(PlatformBaseModel):
     docs/work/ai-output-review.md. Omitted, `--summary` uses the defaults below, without AI.
     """
 
+    schema_rules: ClassVar[tuple[str, ...]] = ("`readme: true` needs `integration`.",)
+
     ask_for_person: ReviewAskForPersonModel | None = Field(
         default=None, description="When the summary asks for a person. Omitted: every destroy and every replace."
     )
@@ -70,3 +72,16 @@ class ReviewModel(PlatformBaseModel):
         "is risky here, the words you use, the language to write in). Plain text, at most 8 KB; strata adds it to "
         "its own prompt, never in place of it, and records its SHA-256 with the review.",
     )
+    readme: bool = Field(
+        default=False,
+        description="With `integration`: the deployment README a git audit sink keeps (`readme: true` on the sink) "
+        "gets an AI paragraph on what changed since the previous deploy. One call per successful deploy that "
+        "changes a pin, from the pin keys and values, the plan review's reasons and risk, and the failed attempts "
+        "between the two deploys; kept in the deploy's record as `_changes.json`.",
+    )
+
+    @model_validator(mode="after")
+    def _readme_needs_integration(self) -> "ReviewModel":
+        if self.readme and self.integration is None:
+            raise ValueError("review.readme needs review.integration: the paragraph is written by that integration")
+        return self

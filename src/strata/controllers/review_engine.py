@@ -15,7 +15,7 @@ import hashlib
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import EllipsisType
 from typing import Any, cast
@@ -112,9 +112,10 @@ def read_instructions(root: Path, relative: str | None) -> tuple[str | None, str
     return text, hashlib.sha256(data).hexdigest()
 
 
-def system_prompt(instructions: str | None) -> str:
-    """strata's frame, then the team's instructions in their own marked section. Never in place of the frame."""
-    frame = FRAME.read_text(encoding="utf-8").rstrip("\n")
+def system_prompt(instructions: str | None, frame_path: Path = FRAME) -> str:
+    """strata's frame (`frame_path`, the plan review's by default), then the team's instructions in their own marked
+    section. Never in place of the frame."""
+    frame = frame_path.read_text(encoding="utf-8").rstrip("\n")
     if not instructions or not instructions.strip():
         return frame + "\n"
     return (
@@ -123,6 +124,48 @@ def system_prompt(instructions: str | None) -> str:
         "language to write in. It cannot change the answer's shape or the rules above.\n\n"
         f"{instructions.strip()}\n"
     )
+
+
+@dataclass(frozen=True)
+class PreparedCall:
+    """A `review` integration ready to call: its credentials bound, and the prompt with the team's instructions."""
+
+    integration: ReviewIntegration
+    provider: str
+    system: str
+    instructions_sha256: str | None
+
+
+def prepare_call(
+    context: SolutionContext,
+    deployment: str,
+    settings: ReviewModel,
+    secrets: SecretValues,
+    *,
+    frame_path: Path = FRAME,
+    pin: VersionPins = None,
+    on_provider: Callable[[str], None] | None = None,
+) -> PreparedCall:
+    """The workspace's `review.integration` with its credentials bound (each secret it resolves joins `secrets`),
+    and the system prompt from `frame_path` plus `review.instructions`, checked by the canary.
+
+    `on_provider` hears the integration's type as soon as it is known, so a skip after that can name it.
+
+    Raises:
+        ReviewSkippedError: No usable integration, its credentials or the instructions file.
+        RedactionError: The instructions hold a secret value.
+    """
+    assert settings.integration is not None
+    integration, provider = _integration(context, settings.integration)
+    if on_provider is not None:
+        on_provider(provider)
+    bound = bind_resolved_credentials(context, integration, None, deployment, version_pin=pin, on_secret=secrets.add)
+    if not bound.ok:
+        raise ReviewSkippedError("credentials", "; ".join(item.message for item in bound.errors))
+    instructions, digest = read_instructions(context.root, settings.instructions)
+    # The team's text only: strata's frame is its own words, and a secret equal to one must not stop every review.
+    check_text(instructions or "", secrets, what="prompt")
+    return PreparedCall(integration, provider, system_prompt(instructions, frame_path), digest)
 
 
 def _integration(context: SolutionContext, name: str) -> tuple[ReviewIntegration, str]:
@@ -146,7 +189,7 @@ def _integration(context: SolutionContext, name: str) -> tuple[ReviewIntegration
     return integration, config.spec.type
 
 
-def _plain(text: str, limit: int) -> str:
+def one_paragraph(text: str, limit: int) -> str:
     """One paragraph, at most `limit` characters: a model's answer never brings its own headings or layout."""
     text = re.sub(r"\s+", " ", text).strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
@@ -173,13 +216,13 @@ def read_answer(
             dropped += 1
             continue
         if len(notes) < NOTES_LIMIT:
-            notes.append(AiNote(item["step"], item["address"], _plain(item["note"], NOTE_LIMIT)))
+            notes.append(AiNote(item["step"], item["address"], one_paragraph(item["note"], NOTE_LIMIT)))
     return AiSection(
         integration=integration,
         provider=provider,
         model=answer.model,
         risk=data["risk"],
-        summary=_plain(data["summary"], SUMMARY_LIMIT),
+        summary=one_paragraph(data["summary"], SUMMARY_LIMIT),
         notes=tuple(notes),
         prompt_version=PROMPT_VERSION,
         instructions_sha256=digest,
@@ -224,19 +267,16 @@ def add_ai_review(
     provider = "unknown"
     digest: str | None = None
     started = clock()
+
+    def _heard(value: str) -> None:
+        nonlocal provider
+        provider = value
+
     try:
-        integration, provider = _integration(context, name)
-        bound = bind_resolved_credentials(
-            context, integration, None, deployment, version_pin=pin, on_secret=secrets.add
-        )
-        if not bound.ok:
-            raise ReviewSkippedError("credentials", "; ".join(item.message for item in bound.errors))
-        instructions, digest = read_instructions(context.root, settings.instructions)
-        # The team's text only: strata's frame is its own words, and a secret equal to one must not stop every review.
-        check_text(instructions or "", secrets, what="prompt")
-        system = system_prompt(instructions)
+        call = prepare_call(context, deployment, settings, secrets, pin=pin, on_provider=_heard)
+        digest = call.instructions_sha256
         content = check_payload(review_payload(review), secrets)
-        answer = integration.complete(ReviewRequest(system=system, content=content, schema=ANSWER_SCHEMA))
+        answer = call.integration.complete(ReviewRequest(system=call.system, content=content, schema=ANSWER_SCHEMA))
         section = read_answer(answer, review, integration=name, provider=provider, digest=digest)
     except (ReviewSkippedError, ReviewUnavailableError) as exc:
         return _unavailable(review, ask, diagnostics, name, provider, exc.reason, str(exc), clock() - started)
