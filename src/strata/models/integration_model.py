@@ -134,6 +134,9 @@ class Capability(StrEnum):
     RELEASE_GATE = "release_gate"  #: Pass/fail verdict for a repository at a commit
     # Same design, same "not scanner" reasoning: a lookup of a remote service's open issues.
     IMAGE_FINDINGS = "image_findings"  #: Open security issues for a container image
+    # docs/design/ai-output-review.md: one call to a model for an advisory review of a command's output. The answer
+    # never decides anything; the provider (Claude, GitHub Copilot) is the integration's type.
+    REVIEW = "review"  #: A model's advisory review of command output, as JSON matching a given schema
 
 
 #: Capability vocabulary v2 currently has real consumers for. Closed/curated
@@ -190,6 +193,8 @@ class IntegrationSpecModel(PlatformBaseModel):
         "- `otel`: audit. Sends audit events as OpenTelemetry logs.\n"
         "- `sentinel`: audit. Sends audit events to Microsoft Sentinel.\n"
         "- `aikido`: release_gate, image_findings. The Aikido security platform.\n"
+        "- `claude`: review. Claude, through the Claude API or Microsoft Foundry.\n"
+        "- `copilot`: review. GitHub Copilot's models, through GitHub Models.\n"
         "- `trivy`: scanner. CVE scanner.\n"
         "- `grype`: scanner. CVE scanner.\n"
         "- `checkov`: scanner. Static IaC security scanner.\n\n"
@@ -206,7 +211,8 @@ class IntegrationSpecModel(PlatformBaseModel):
         "terraform), `container` (Compose and Helm), `sources` (credentials for git, "
         "OCI and Helm remotes), `audit` (audit event destinations), `scanner` "
         "(security scanners), `release_gate` (pass/fail verdict for a repository at a "
-        "commit) and `image_findings` (open issues for container images). A name "
+        "commit), `image_findings` (open issues for container images) and `review` (a model's "
+        "advisory review of command output). A name "
         "starting with `x-` is a custom capability that strata does not dispatch on.\n\n"
         "Design notes: Capabilities this integration provides — core (see "
         "VALID_INTEGRATION_CAPABILITIES) or an 'x-'-prefixed extension strata does not "
@@ -274,7 +280,8 @@ class IntegrationSpecModel(PlatformBaseModel):
         "keys: `webhook`: `headers`, `token_env_var`, `auth_scheme`; `otel`: "
         "`resource_attributes`; `sentinel`: `data_collection_rule_id`, `stream_name`; "
         "`infisical`: `project_id`, `environment`; `aikido`: `region`, `release_gate`, "
-        "`images`. Add an `attributeconfig` with `target.kind: integration` and "
+        "`images`; `claude`: `model`, `platform`, `resource`, `effort`, `http_timeout`, `max_retries`; "
+        "`copilot`: `model`, `organization`, `http_timeout`, `max_retries`. Add an `attributeconfig` with `target.kind: integration` and "
         "`target.block: configuration` to validate them.\n\n"
         "Design notes: Raw passthrough configuration for this integration (e.g. "
         "SDK-specific setup not otherwise modeled). Not validated by strata, passed "

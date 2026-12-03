@@ -125,6 +125,8 @@ def terraform(monkeypatch):
 
     def _run(args, *, cwd=None, env=None, timeout=60, input=None, line_callback=None):
         calls.append(list(args))
+        if args[1] == "show":  # the saved plan as JSON (never streamed)
+            return CommandResult(returncode=0, stdout='{"format_version": "1.2"}', stderr="")
         if line_callback is not None:
             line_callback("stdout", f"token is {TOKEN}")
         return CommandResult(returncode=0, stdout=f"token is {TOKEN}", stderr="")
@@ -168,7 +170,7 @@ def test_a_passed_gate_lets_the_deploy_run_and_is_recorded(tmp_path, gate, terra
     diagnostics = deploy_run(_context(root), "app", build_path, force=True)
 
     assert diagnostics.ok, diagnostics.messages()
-    assert [call[1] for call in terraform] == ["init", "validate", "plan", "apply", "output"]
+    assert [call[1] for call in terraform] == ["init", "validate", "plan", "show", "apply", "output"]
     results = read_policy_results(build_path)
     assert [(r.policy_name, r.policy_type, r.phase, r.passed) for r in results] == [
         ("cve_policy", "cve_max_severity", "build", True),

@@ -237,6 +237,113 @@ class ManifestSbomReferenceModel(PlatformBaseModel):
     component_count: int | None = Field(default=None, description="Number of components in the SBOM")
 
 
+class ManifestReviewAiModel(PlatformBaseModel):
+    """The AI section of the plan review: who wrote it and what risk it gave. Its text is in the review file."""
+
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    risk: Literal["low", "medium", "high"] = Field(description="The AI's risk for the plan as a whole")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'plan-review/1'")
+    instructions_sha256: str | None = Field(
+        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
+    )
+
+
+class ManifestReviewModel(PlatformBaseModel):
+    """The plan review the applied plan was approved on (`deploy plan --summary`): its verdict, and a reference to
+    the review files kept beside the manifest. Written only by `deploy apply`, which applies the reviewed plan."""
+
+    path: str = Field(description="Relative path to the review's Markdown, `_review.md`; `_review.json` is beside it")
+    sha256: str = Field(description="SHA-256 of `_review.md` as kept")
+    required: bool = Field(description="Whether the review asked for a person's approval")
+    reasons: list[str] | None = Field(default=None, description="Why it asked, one line per cause")
+    withheld: bool = Field(
+        default=False, description="The review held a secret value and was replaced by one that only asks for a person"
+    )
+    plan_matches: bool | None = Field(
+        default=None,
+        description="Whether every applied step's saved plan is the one the review read (by SHA-256); left out when "
+        "no applied step has a saved plan to compare",
+    )
+    ai: ManifestReviewAiModel | None = Field(default=None, description="The AI section, when one was written")
+    ai_skipped: str | None = Field(
+        default=None, description="Why there is no AI section although the workspace names a `review` integration"
+    )
+
+
+class FailureEvidenceModel(PlatformBaseModel):
+    """One recorded error line that shows the cause, quoted from a failed step's errors (or the run's)."""
+
+    stage: str = Field(description="The step whose recorded errors hold the line; `run` for a run-level error")
+    line: str = Field(description="The line, as recorded (secrets masked)")
+
+
+class FailureExplanationModel(PlatformBaseModel):
+    """`_explain.json`, beside the manifest of a failed or partial run: the AI's explanation of the failure
+    (docs/design/ai-output-review.md, P5), read from the run's record only. `_explain.md` is its rendering."""
+
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deploy-explain/1'")
+    instructions_sha256: str | None = Field(
+        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
+    )
+    input_sha256: str = Field(description="SHA-256 of the input the model read, as sent")
+    cause: str = Field(description="The probable cause, at most a few sentences")
+    evidence: list[FailureEvidenceModel] = Field(
+        default_factory=list, description="Recorded lines that show it; a line the run never recorded is dropped"
+    )
+    checks: list[str] = Field(default_factory=list, description="What to check first")
+    input_tokens: int = Field(default=0, description="Tokens read, as the provider counts them")
+    output_tokens: int = Field(default=0, description="Tokens written")
+    dropped: int = Field(default=0, description="Evidence lines left out because the run never recorded them")
+
+
+class ManifestExplanationModel(PlatformBaseModel):
+    """The AI's explanation of this failed run, kept beside the manifest (`review.explain_failures`, P5)."""
+
+    path: str = Field(
+        description="Relative path to the explanation's Markdown, `_explain.md`; `_explain.json` beside it"
+    )
+    sha256: str = Field(description="SHA-256 of `_explain.md` as kept")
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deploy-explain/1'")
+
+
+class DeploymentChangesNoteModel(PlatformBaseModel):
+    """One sentence about one changed pin."""
+
+    key: str = Field(description="The pin's key, as the deploy's `pins` has it")
+    note: str = Field(description="The sentence, one paragraph")
+
+
+class DeploymentChangesModel(PlatformBaseModel):
+    """`_changes.json`, beside the manifest of a deploy that changed a pin: the AI paragraph the deployment README
+    shows under "Changes since the previous deploy" (docs/design/ai-output-review.md, P7b). Written once, when the deploy
+    is recorded; the README reads it again on every later rewrite, so it never changes and nothing calls a model
+    twice. Not in the manifest: the manifest is sealed before the sink is read, and the paragraph needs the previous
+    deploy, which only the sink holds."""
+
+    integration: str = Field(description="The `review` integration document that wrote it")
+    provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
+    model: str = Field(description="The model that answered, as the provider names it")
+    prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deployment-changes/1'")
+    instructions_sha256: str | None = Field(
+        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
+    )
+    input_sha256: str = Field(description="SHA-256 of the input the model read, as sent")
+    previous: str = Field(description="The record folder of the deploy the changes are counted from")
+    summary: str = Field(description="The paragraph")
+    notes: list[DeploymentChangesNoteModel] = Field(default_factory=list, description="A sentence per pin, if any")
+    input_tokens: int = Field(default=0, description="Tokens read, as the provider counts them")
+    output_tokens: int = Field(default=0, description="Tokens written")
+    dropped: int = Field(default=0, description="Notes left out because they named a pin that did not change")
+
+
 class ManifestPolicyResultModel(PlatformBaseModel):
     """Result of a single policy evaluation recorded in the manifest."""
 
@@ -385,6 +492,16 @@ class DeploymentManifestModel(PlatformBaseModel):
     # Satellite references — reference-only pattern, applied consistently
     # No `outputs` (step outputs go to the workspace's output store, not a file) and no `signatures` (nothing signs).
     sbom: ManifestSbomReferenceModel | None = Field(default=None, description="Reference to the generated SBOM")
+    review: ManifestReviewModel | None = Field(
+        default=None,
+        description="The plan review the applied plan was approved on, with `_review.md` and `_review.json` kept "
+        "beside the manifest; left out when the build path holds no review",
+    )
+    explanation: ManifestExplanationModel | None = Field(
+        default=None,
+        description="The AI's explanation of a failed or partial run (`review.explain_failures`), with `_explain.md` "
+        "and `_explain.json` kept beside the manifest; left out when none was written",
+    )
     policy_results: list[ManifestPolicyResultModel] | None = Field(
         default=None, description="Policy evaluation results from all phases run during this deployment"
     )

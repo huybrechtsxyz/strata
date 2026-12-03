@@ -247,10 +247,76 @@ complete guarantee):
 
 Terraform's `plan_or_warn(..., out_file=f"{step.name}.tfplan", ...)` call
 writes a real `.tfplan` file under `--dry-run` for free — the same
-convention the real-apply path already uses. A future `strata deploy
-plan` (an offline saved-plan reader, `terraform show -json <plan>`,
-matching v1's own precedent) could read this back directly; not built
-here, but this artifact naming means that follow-on needs no rename.
+convention the real-apply path already uses. Since 2.15.0 every saved
+plan also gets `<step>.plan.json` beside it: `terraform show -json
+<step>.tfplan` (or `tofu`), run straight after the plan, while the
+directory is initialised (`InfraIntegration.plan_document()`; `None` for
+a tool with no JSON plan). It is the input of the plan review
+([ai-output-review.md](ai-output-review.md), "The plan as JSON"). It holds every value in clear
+text, as the `.tfplan` does, so it is never streamed and never
+published; a failing `show` is a warning (`plan_document_unavailable`),
+never a failed deploy. Planning again removes the old document first,
+and `deploy apply` and `deploy destroy` leave it alone. v1's offline
+reader (its `deploy plan`) is not ported: the name `strata deploy plan`
+belongs to the pipeline stage command
+([deploy-pipeline-stage-commands.md](deploy-pipeline-stage-commands.md)),
+which computes the plan and saves it for `deploy apply`.
+
+### The plan review (`--summary`)
+
+`deploy plan --summary` and `deploy run --dry-run --summary` (2.15.0)
+read every step's `<step>.plan.json` once all steps planned
+(`deploy_run(on_plan=...)` reports each planned step; the review is
+`controllers/plan_review.py`, pure, no AI). It reduces
+`resource_changes` by allow-list to names only (address, type, action,
+`action_reason`, `replace_paths`, changed attribute names), counts
+create / update / replace / destroy, and applies strata's rule from
+`workspace.spec.review.ask_for_person`: a destroy, a replace, or a
+change matching a pattern sets `required`, one reason per change; a
+Terraform step whose document is missing or unreadable always does.
+The result goes to `_review.json` and `_review.md` in the build path,
+to the pipeline (`utils/ci_output.py`: `##vso` logging commands, or
+`$GITHUB_OUTPUT` and `$GITHUB_STEP_SUMMARY`), and to the console or
+`data.review`. It never changes the exit code. A failed plan writes no
+review, and every run that plans removes the previous one first, so a
+review never describes plans it did not read.
+
+Some names come from data (a `for_each` key, a map key in a replace
+path), so before anything leaves the run the review is masked with the
+run's own secret values (`deploy_run(secret_values_out=...)`, the
+`SecretValues` set that masks streamed lines), every pipeline command in
+it is broken (`ci_output.neutralise()`: `##vso[`, `##[`, `::` at a line's
+start, so a name or a model's answer can never set `required`), and it is
+checked
+(`controllers/review_redaction.py`, `safe_review()`): every text that came
+from the plans, a tool or a model is searched for each value as written,
+JSON-escaped and base64-encoded. strata's own words (headings, keys,
+actions) are not searched, so a secret equal to `update` cannot withhold
+every review. A hit withholds the review and puts in
+its place one with no step, `required` true and a reason that names no
+value, with a warning (`plan_review_withheld`): a missing `required`
+would read as "no approval". `review_payload()` is the allow-list a
+model receives. The redaction test reads a real recorded plan
+(`tests/strata/fixtures/plans/secrets/`).
+
+With `workspace.spec.review.integration`, `controllers/review_engine.py`
+adds an AI section (`add_ai_review()`): one `ReviewIntegration.complete()`
+call with strata's versioned frame (`templates/review/plan_system.md`,
+`PROMPT_VERSION`) plus the team's `review.instructions` in a marked
+section, the redacted payload, and `ANSWER_SCHEMA` (`risk`, `summary`,
+`notes`), validated again by strata. Notes about an address the plan does
+not hold are dropped; the text is flattened to one paragraph and capped.
+The AI's risk at or above `ask_for_person.ai_risk` adds a reason; it never
+removes one. Anything that prevents a review (credentials, instructions,
+the canary over the prompt and payload, the provider's own failures) is a
+`plan_review_ai_unavailable` warning and an `ai_skipped` line, and with
+`when_unavailable: ask` a reason. The combined review goes through
+`safe_review()` again before it is published. Each call or skip logs one
+`plan_review_ai` event: integration, provider, model, prompt version,
+instructions' SHA-256, tokens, duration, risk or the reason it was
+skipped. The CI how-to shows the
+approval stage that consumes `required`
+([ci-deploy-pipeline.md](../how-to/ci-deploy-pipeline.md#ask-for-an-approval-only-when-the-plan-needs-one)).
 
 ### Audit/manifest treatment
 
@@ -262,7 +328,9 @@ dry_run or smoke_test`.
 
 ## Not Built Here (deliberately out of scope)
 
-- `strata deploy plan` — the offline saved-plan reader described above.
+- An offline saved-plan reader (v1's `deploy plan`), described above. The
+  name `strata deploy plan` now belongs to the pipeline stage command, and
+  `<step>.plan.json` is written at plan time instead.
 - Infracost-style cost-diff-after-plan (v1 precedent) — no cost estimator
   integration exists in v2 yet.
 - A `repo sync`-style structured "data" NDJSON event shape (for commands

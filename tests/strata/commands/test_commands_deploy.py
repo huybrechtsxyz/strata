@@ -204,7 +204,7 @@ def test_dry_run_calls_plan_but_not_apply(runner, solution, _stub_terraform):
     result = _deploy(runner, "app", "--path", solution, "--dry-run")
     assert result.exit_code == EXIT_SUCCESS, result.output
     commands = [call[1] for call in _stub_terraform]
-    assert commands == ["init", "validate", "plan"]
+    assert commands == ["init", "validate", "plan", "show"]
 
 
 def test_smoke_test_never_calls_run_command(runner, solution, _stub_terraform):
@@ -764,7 +764,7 @@ def test_deploy_plan_calls_init_validate_plan_but_not_apply(runner, solution, _s
     result = runner.invoke(cli, ["deploy", "plan", "app", "--path", str(solution)])
     assert result.exit_code == EXIT_SUCCESS, result.output
     commands = [call[1] for call in _stub_terraform]
-    assert commands == ["init", "validate", "plan"]
+    assert commands == ["init", "validate", "plan", "show"]
 
 
 @pytest.mark.slow

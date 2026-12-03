@@ -5,23 +5,26 @@ The command layer over `controllers/deployed_state.py`. Reads the solution's git
 status`; every error it can raise is a `StrataError`, which `command_run()` maps to its exit code.
 """
 
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import click
 
 from strata.commands.json_output import JsonReporter
+from strata.commands.markdown_delivery import deliver_markdown
 from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
 from strata.commands.solution_open import open_valid
-from strata.controllers.deployed_state import (
-    DeployedState,
-    DeployedStateRow,
-    LastAttempt,
-    PinDifference,
-    deployed_state,
-)
+from strata.controllers.deployed_state import DeployedState, DeployedStateRow, deployed_state
+from strata.controllers.deployment_overview import narrate_overview, render_overview
+from strata.controllers.deployment_records import LastAttempt, PinDifference
+from strata.controllers.solution_context import SolutionContext
 from strata.utils.diagnostics import Diagnostics
+from strata.utils.errors import UsageError
+
+#: Where `--summary` keeps the page when no `--out` is given: the job summary reads it from a file.
+OVERVIEW_FILENAME = "deploy-status.md"
 
 
 @click.command("status")
@@ -45,6 +48,35 @@ from strata.utils.diagnostics import Diagnostics
     help="Exit 3 when a deployment is behind or was never deployed: a pipeline gate.",
 )
 @click.option(
+    "--format",
+    "page_format",
+    type=click.Choice(["console", "markdown"]),
+    default="console",
+    show_default=True,
+    help="markdown: an overview page for a person or a team channel (needs attention first, then every deployment).",
+)
+@click.option(
+    "--out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    metavar="FILE",
+    help="With --format markdown: write the page to FILE instead of printing it.",
+)
+@click.option(
+    "--summary",
+    is_flag=True,
+    default=False,
+    help="With --format markdown: also show the page on the pipeline run's summary (Azure Pipelines, GitHub Actions).",
+)
+@click.option(
+    "--ai",
+    "ai_integration",
+    default=None,
+    metavar="INTEGRATION",
+    help="With --format markdown: a 'review' integration writes an opening paragraph and a note per deployment that "
+    "needs someone, from the same facts. Labelled as AI-written; one call.",
+)
+@click.option(
     "--path",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
@@ -59,6 +91,10 @@ def deploy_status_command(
     ring: str | None,
     keys: tuple[str, ...],
     check: bool,
+    page_format: str,
+    out: Path | None,
+    summary: bool,
+    ai_integration: str | None,
     path: Path | None,
     output: str,
     quiet: bool,
@@ -79,8 +115,12 @@ def deploy_status_command(
       destroyed  a destroy is newer than the last deploy
       unknown    nothing to compare, with the reason (a record from before strata 2.15)
 
-    DEPLOYMENT also picks the sink's credentials, as for 'strata audit status'. See 'strata audit status' for the
-    latest record of each deployment, whatever it was.
+    DEPLOYMENT also picks the sink's credentials, as for 'strata audit status', and those of an --ai integration.
+    See 'strata audit status' for the latest record of each deployment, whatever it was.
+
+    --format markdown renders an overview page: the counts per state, what needs attention (behind, never deployed,
+    unknown, or failed since the last deploy, with the AI's cause when the failure was explained), then every
+    deployment, by ring. strata never commits it: print it, write it with --out, or show it on the run with --summary.
 
     \b
     Exit codes:
@@ -91,16 +131,34 @@ def deploy_status_command(
       1  system failure: the sink's remote could not be reached
     """
     with command_run("deploy status", output=output, quiet=quiet, verbose=verbose) as run:
+        if page_format != "markdown" and (out is not None or summary or ai_integration is not None):
+            raise UsageError("--out, --summary and --ai need --format markdown.")
         context = open_valid(run, path, deployment)
         solution = context.controller.solution
-        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root, deployment=deployment)
+        solution_name = solution.meta.name if solution else "(unnamed)"
+        run.describe(solution=solution_name, root=context.root, deployment=deployment)
 
         result = deployed_state(context, deployment, workspace=workspace, ring=ring, keys=keys)
 
-        if output == "console":
-            _print_rows(result.rows)
         findings = Diagnostics()
         findings.extend(result.diagnostics)
+        page = None
+        delivered = True
+        if page_format == "markdown":
+            page = _overview(context, result, solution_name, deployment, ai_integration, findings)
+            delivered = deliver_markdown(
+                page,
+                context.root,
+                out=out,
+                summary=summary,
+                output=output,
+                findings=findings,
+                summary_filename=OVERVIEW_FILENAME,
+                what="overview",
+                code_prefix="deploy_status",
+            )
+        elif output == "console":
+            _print_rows(result.rows)
         if check and not result.rows:
             # A gate that checked nothing must not pass: the name, the filters or --key selected no deployment.
             findings.error(
@@ -123,7 +181,27 @@ def deploy_status_command(
         run.report(findings, root=context.root)
         if isinstance(run.reporter, JsonReporter):
             run.reporter.data = _to_json(result)
-        run.ok = not (check and (result.behind or not result.rows))
+            if page is not None:
+                run.reporter.data["markdown"] = page
+        run.ok = not (check and (result.behind or not result.rows)) and delivered
+
+
+def _overview(
+    context: SolutionContext,
+    result: DeployedState,
+    solution: str,
+    deployment: str | None,
+    ai_integration: str | None,
+    findings: Diagnostics,
+) -> str:
+    """The overview page (docs/design/ai-output-review.md, P8), with the AI's paragraph when --ai names one."""
+    ai = None
+    if ai_integration is not None:
+        ai, found = narrate_overview(context, ai_integration, result.rows, deployment=deployment)
+        findings.extend(found)
+    return render_overview(
+        result.rows, solution=solution, sink=result.sink, generated_at=datetime.now(timezone.utc), ai=ai
+    )
 
 
 def _difference_text(difference: PinDifference) -> str:
@@ -184,18 +262,25 @@ def _to_json(result: DeployedState) -> dict[str, Any]:
                     {"key": d.key, "change": d.mark, "deployed": d.deployed, "pinned": d.pinned}
                     for d in row.differences
                 ],
-                "last_attempt": None
-                if row.last_attempt is None
-                else {
-                    "action": row.last_attempt.action,
-                    "status": row.last_attempt.status,
-                    "started_at": row.last_attempt.started_at,
-                    "failed_step": row.last_attempt.failed_step,
-                    "stages": list(row.last_attempt.stages),
-                    "scopes": list(row.last_attempt.scopes),
-                },
+                "failed_since": row.failed_since,
+                "last_failure": _attempt_json(row.last_failure),
+                "explanation_cause": row.explanation_cause,
+                "last_attempt": _attempt_json(row.last_attempt),
             }
             for row in result.rows
         ],
         "behind": result.behind,
+    }
+
+
+def _attempt_json(attempt: LastAttempt | None) -> dict[str, Any] | None:
+    if attempt is None:
+        return None
+    return {
+        "action": attempt.action,
+        "status": attempt.status,
+        "started_at": attempt.started_at,
+        "failed_step": attempt.failed_step,
+        "stages": list(attempt.stages),
+        "scopes": list(attempt.scopes),
     }

@@ -88,7 +88,8 @@ record:
 - `restricted` (`stages`, `scopes`), set when `--stage` or `--scope` narrowed the run to some of its steps. The steps
   left out are not in `stages` at all, so without it a narrowed run would look like a complete one;
 - `stages`, one per provisioning step (see "Stages");
-- `sbom` (path, format, sha256, component count), `change_reference` and `policy_results`.
+- `sbom` (path, format, sha256, component count), `change_reference` and `policy_results`;
+- `review`, the plan review's verdict, written by `deploy apply` when the plan was reviewed (see below).
 
 Satellite files are referenced by path and hash, never embedded: the manifest stays small and vouches for each file
 without copying it into itself.
@@ -106,6 +107,17 @@ deployment ran.
   mistake would otherwise reach the audit repository. A build from before that change may still carry such values,
   so the run reads the file before copying it. When one is there, or the file does not read as YAML, no copy is kept
   and the run warns `audit_resolved_not_kept`; the manifest still references the file by hash.
+
+**`_review.md` and `_review.json`**, the plan review the applied plan was approved on, are kept beside the manifest
+by `deploy apply` when the build path holds one (`deploy plan --summary` wrote it; every run that plans again removes
+it, so `deploy run` never finds one). The manifest's `review` holds the verdict, not the review: `required`,
+`reasons`, `withheld`, the AI's integration, provider, model, risk and prompt version (or `ai_skipped`), and
+`path`/`sha256` of `_review.md`. Each step of the review names the saved plan it read by hash; the apply hashes the
+plans it applied again, and `plan_matches` says whether every applied step's plan is the one reviewed. A different
+one keeps the review with `plan_matches: false` and warns `audit_review_stale`: the record shows what was approved,
+and that it is not what ran. A review that cannot be read is left out with `audit_review_unreadable`. Both files hold
+names and counts only, never a value; the review masked every secret value the run knew before writing them
+([deploy-plan-preview.md](deploy-plan-preview.md), "The plan review").
 
 **`_metrics.json`** ([audit_metrics_model.py](../../src/strata/models/audit_metrics_model.py)) is the lean sibling,
 meant to be shipped to dashboards and SIEMs more freely:
@@ -153,6 +165,34 @@ by signals strata produces itself, or a tool message that does not change betwee
 `quota`, `network` and `conflict` have no signal in a deploy yet: the clouds word them differently, inside tool
 output. `integration_unreachable` and `integration_credentials_rejected` come only from `strata integration test`,
 and `helm_release_conflict` from `validate`. A new deploy code that names a cause is added to the table in step 3.
+
+**The AI's explanation.** Reading tool output is where a model helps and a fixed table does not. With
+`review.explain_failures: true` on the workspace, a failed or partial `deploy run`, `deploy apply` or
+`deploy destroy` asks the workspace's `review` integration, or `review.explain_integration` (a reasoning model, for
+example), why it failed ([deployment_explain.py](../../src/strata/controllers/deployment_explain.py)):
+
+- **It reads the record only**, taken from the manifest before it is written: each step's provisioner, how it
+  ended and which phase failed, its recorded errors (how the tool ended and the last lines of its stderr and stdout,
+  masked when recorded) and warnings, the verify checks that did not pass, the run's own errors, how the run was
+  narrowed, `error_category`, and for `deploy apply` the plan review's reasons. Masked again with the run's secret
+  values and checked before the call.
+- **It answers** with a probable cause, at most three recorded lines that show it (each with its step), and at most
+  five things to check. An evidence line the run never recorded, in the step named, is dropped: the model quotes,
+  it cannot invent. Its own prompt frame: `templates/review/explain_system.md`, `deploy-explain/1`.
+- **It is kept** as `_explain.md` and `_explain.json` beside the manifest, whose `explanation` holds the Markdown's
+  hash, the integration, provider, model and prompt version; a git sink pushes both with the record, and the
+  deployment README's "Last attempt" links it. The command shows it after the run and hands it to the job summary
+  (`--output json`: `data.explanation`).
+- **It is advice.** `status`, `error_category` and the exit code are strata's and never change; when the model gives
+  no answer, the warning `deploy_explain_unavailable`, and nothing else differs.
+- **Afterwards, on demand**, `strata deploy explain DEPLOYMENT` reads the newest failed deploy or destroy back from
+  the git sink (or the one `--execution-id` names) and asks the same question from the same input, with
+  `error_category` from the record's `_metrics.json`
+  ([deployment_explain_read.py](../../src/strata/controllers/deployment_explain_read.py)). It needs no
+  `explain_failures`, only an integration (`--integration`, else `explain_integration`, else `integration`). A
+  record already explained shows its own `_explain.json` without a call; `--again` asks anew. Nothing is written
+  back: a pushed record is evidence, so the answer is printed, written with `--out` or shown with `--summary`. Exit 1
+  when the model gives no answer, since that is the command's only job.
 
 ### Stages
 
@@ -272,6 +312,9 @@ The files are copied to `<path>/<relative path>/` in the repository, committed a
 | `resolved.yaml`  | the run kept a copy (see "The audit files"), whatever the sink's events                        |
 | `sbom.json`      | the manifest references an SBOM, whatever the sink's events                                    |
 | `_handover.md`   | a successful deploy wrote it ([deployment-documentation.md](deployment-documentation.md))      |
+| `_review.md`, `_review.json` | `deploy apply` found the plan review in the build path (see "The audit files")     |
+| `_explain.md`, `_explain.json` | a failed run was explained (`review.explain_failures`; see "Why a run failed") |
+| `README.md`, one folder up | the sink sets `readme: true` (see "The deployment README")                         |
 
 Git stores identical content once, so redeploying the same build adds almost nothing for these two files. An
 integration sink receives events, never files.
@@ -287,6 +330,68 @@ integration sink receives events, never files.
 `strata audit status` and `changes` read the same branch back through a separate checkout,
 `.strata/audit-read/<remote>/<branch>`, so a read never runs git in a tree a deploy is pushing from
 ([audit-commands.md](audit-commands.md)).
+
+### The deployment README
+
+With `readme: true` on a git sink, each deployment's folder holds a `README.md` beside its records, rewritten with
+every record pushed ([deployment_readme.py](../../src/strata/controllers/deployment_readme.py)). A repository host
+shows it when the folder is opened, so the deployment's state is readable without strata:
+
+```text
+<path>/<prefix>/qas-contoso/
+  README.md            what runs, the pin changes, the plan review, the last attempt, the last 10 runs
+  20261202-091240/     _manifest.json, _review.md, _changes.json (the AI paragraph, when asked for), ...
+  20261128-150311/
+```
+
+- **Deployed:** the record that decides what runs, by `strata deploy status`'s rule (the newest complete, successful
+  deploy or destroy; [deployed-state.md](deployed-state.md), D1): its version documents, when and by whom, the
+  pipeline run, the commit, whether its checks verified it, and its pins.
+- **Changes since the previous deploy:** the pins that differ from the deploy before it, `~` changed, `+` added,
+  `-` removed. Not known when either record is from before pins were recorded.
+- **Plan review:** the deciding deploy's `review` (see "The audit files"): whether a person was asked and why, a withheld review
+  (its reasons are not shown), the AI's risk and model, and whether the applied plan is the reviewed one.
+- **Last attempt:** the newest deploy or destroy when it is not the deciding one, with the step it failed at or how
+  it was restricted.
+- **History:** the last 10 runs, each linked to its record and its review; older records stay in their folders.
+
+**Facts only, from the records.** The README is rendered in the checkout strata just synced (or the pipeline's,
+for a `path` remote), from `<prefix>/<deployment>/<yyyymmdd-hhmmss>/_manifest.json`, this run's included, and
+committed with the record. It holds nothing the repository does not already hold, and names the step a run failed
+at, never its error text. Text from a record is escaped, so a name cannot break a table or add a link; a pipeline
+URL is linked only when it is a plain `https` URL.
+
+- **Every recorded run rewrites it**, failed and restricted ones included, so a failure shows at once. A dry run
+  writes no record and so no README.
+- **It never fails a deploy.** A README that cannot be written is the warning `audit_readme_failed`, and the record
+  is pushed without it. A manifest that cannot be read is left out and counted.
+- **No new conflict between deployments:** only runs of the same deployment write its README. Two of them pushing
+  at once already conflict on the branch; for a `path` remote the rebase then stops on the README.
+- **The layout index is unchanged:** `deploy status` counts only folders that hold a `_manifest.json`.
+- **Opt-in**, so existing audit repositories gain no file unasked.
+
+**The AI paragraph.** With `review.integration` and `review.readme: true` on the workspace, a deploy that changes a
+pin adds one paragraph under "Changes since the previous deploy", labelled as AI-written with its provider and model
+([deployment_changes.py](../../src/strata/controllers/deployment_changes.py)). It is written by the workspace's
+`review` integration, as the plan review's AI section is, with its own prompt frame
+(`templates/review/changes_system.md`, `deployment-changes/1`) and the team's `review.instructions`.
+
+- **What the model reads**, from the records only: the pins that changed (key, value before and after, version
+  document), when the two deploys completed and their version documents, how many deploys or destroys failed or
+  were restricted between them, and the deploy's plan review (whether a person was asked, the reasons, the AI's
+  risk; nothing of a withheld review). Pin values are sent: the manifest and the README show them already. Every
+  text is masked against the run's secret values, and the canary searches what is sent before the call.
+- **When:** once, at the push, in the checkout that holds the previous records, and only when the run is the record
+  that now decides what runs and a pin changed. A first deploy, a redeploy of the same pins, the first deploy after
+  a destroy and a failed or restricted run make no call. Two git sinks with the same history share one answer.
+- **Kept as `_changes.json`** beside the run's manifest, committed with it: the paragraph, a sentence per pin, the
+  provider, model, prompt version, the instructions' SHA-256 and the input's. Not in the manifest, which is sealed
+  before the sink is read. Every later rewrite of the README reads it from there, so it never changes and no other
+  run calls a model for it. It is shown only while the deploy it was compared with is still the previous one.
+- **The model's words are guarded:** an answer off the schema counts as unavailable; a note about a pin that did not
+  change is dropped; the text is one paragraph, clipped, and escaped like any recorded text. strata writes the list
+  of changes itself, whatever the model says.
+- **Quiet when unavailable:** one warning, `audit_readme_ai_skipped`, and the README is written without it.
 
 ### When delivery fails
 

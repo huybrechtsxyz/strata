@@ -34,10 +34,11 @@ misconfigured audit sink never takes down a deploy that already succeeded.
 """
 
 import hashlib
+import json
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import yaml
 
@@ -45,19 +46,23 @@ from strata import __version__
 from strata.controllers.audit_error_category import error_category
 from strata.controllers.audit_event_rendering import render_manifest_event, render_metrics_event
 from strata.controllers.audit_path_resolution import resolve_audit_relative_path
-from strata.controllers.audit_push import push_audit_files
+from strata.controllers.audit_push import Narrator, push_audit_files
 from strata.controllers.build_controller import (
     EFFECTIVE_VERSION_FILE,
     ENVIRONMENT_STORES,
     apply_remote_version_pins,
 )
 from strata.controllers.checkout_state import checkout_state
+from strata.controllers.deployment_changes import changes_narrator
 from strata.controllers.deployment_document import render_document
+from strata.controllers.deployment_explain import Explained, explain_failure, write_explanation
+from strata.controllers.deployment_records import MANIFEST_FILENAME, METRICS_FILENAME, counts
 from strata.controllers.deployment_report_store import DeploymentReportStore
 from strata.controllers.deployment_report_view import deployment_report
 from strata.controllers.deployment_resolution import deployment_workspace
 from strata.controllers.effective_images import effective_images
 from strata.controllers.integration_resolution import resolve_output_store_integration
+from strata.controllers.plan_review import REVIEW_JSON, REVIEW_MARKDOWN, file_sha256, review_settings
 from strata.controllers.policy_results import read_policy_results
 from strata.controllers.sbom_controller import SBOM_FORMAT
 from strata.controllers.security_gate_controller import built_commit_sha
@@ -87,12 +92,15 @@ from strata.models.audit_manifest_model import (
     ManifestProviderModel,
     ManifestRepositoryModel,
     ManifestRestrictedModel,
+    ManifestReviewAiModel,
+    ManifestReviewModel,
     ManifestSbomReferenceModel,
     ManifestStageModel,
     ManifestValidationModel,
 )
 from strata.models.audit_metrics_model import (
     DeploymentMetricsModel,
+    ErrorCategory,
     MetricsDimensionsModel,
     MetricsMeasuresModel,
     verification_state,
@@ -113,11 +121,8 @@ from strata.utils.ci_run import resolve_pipeline_run
 from strata.utils.diagnostics import Diagnostics, Severity
 from strata.utils.errors import StrataError
 from strata.utils.sbom_file import SBOM_FILENAME, parse_sbom
+from strata.utils.secret_values import SecretValues
 
-#: Public — `controllers/audit_read.py` (docs/design/audit-commands.md) reads
-#: this back and must glob for the exact same filename this module writes.
-MANIFEST_FILENAME = "_manifest.json"
-_METRICS_FILENAME = "_metrics.json"
 #: The handover document `spec.documentation` writes next to the manifest (docs/design/deployment-documentation.md).
 HANDOVER_FILENAME = "_handover.md"
 #: The build's record (`build_controller.write_resolved_manifest()`), which `artifacts.platform` references.
@@ -131,6 +136,7 @@ def finalize_and_distribute_deploy_audit(
     *,
     execution_id: str,
     started_at: datetime,
+    duration_seconds: float,
     run_diagnostics: Diagnostics,
     dry_run: bool = False,
     action: Literal["deploy", "destroy"] = "deploy",
@@ -149,6 +155,8 @@ def finalize_and_distribute_deploy_audit(
     verified: bool | None = None,
     selected_stages: Sequence[str] = (),
     selected_scopes: Sequence[str] = (),
+    run_secrets: SecretValues | None = None,
+    explained_out: list[Explained] | None = None,
 ) -> Diagnostics:
     """Finalize the manifest + metrics for a `deploy run` invocation, write
     them locally, then distribute to every configured sink.
@@ -167,6 +175,9 @@ def finalize_and_distribute_deploy_audit(
             was called.
         started_at: The run's start time, fixed once at the top of the run —
             never `datetime.now()` called from inside this function.
+        duration_seconds: How long `deploy_run()` took, on a monotonic clock read next to `started_at` and again
+            as it returned, so a wall-clock jump cannot skew it and this function's own work is not counted.
+            `completed_at` is `started_at` plus this, so the record's three timing fields always agree.
         run_diagnostics: What `deploy_run()` itself returned.
         dry_run: Same flag passed to `deploy_run()`.
         action: `"destroy"` for a `deploy destroy` run; see the module docstring for what changes.
@@ -204,6 +215,10 @@ def finalize_and_distribute_deploy_audit(
         selected_stages: The run's `--stage` names. With `selected_scopes`, recorded as `restricted`: a run narrowed
             to some steps never counts as deploying its pins (docs/design/deployed-state.md, D1).
         selected_scopes: The run's `--scope` labels.
+        run_secrets: The secret values the run knew (`deploy_run(secret_values_out=...)`): the AI explanation of a
+            failed run masks with them (docs/design/ai-output-review.md, P5).
+        explained_out: Receives the AI explanation of a failed run when one was written, for the command to show
+            and hand to the job summary.
 
     Returns:
         Findings from finalizing/writing/distributing only — never
@@ -224,8 +239,7 @@ def finalize_and_distribute_deploy_audit(
         return diagnostics  # can't build a manifest without its one required artifact reference
 
     configuration = _single_configuration(context)
-    completed_at = datetime.now(timezone.utc)
-    duration_seconds = (completed_at - started_at).total_seconds()
+    completed_at = started_at + timedelta(seconds=duration_seconds)
     status = _status(run_diagnostics, stages)
     actor = resolve_actor()
     environment = _single_environment(deployment)
@@ -258,6 +272,9 @@ def finalize_and_distribute_deploy_audit(
 
     policy_results = None if action == "destroy" else read_policy_results(build_path)
     sbom_reference, sbom_bytes = _sbom_reference(build_path, diagnostics)
+    review_reference, review_files = (
+        _review_reference(build_path, stages, diagnostics) if action == "deploy" else (None, {})
+    )
     pins, versions, pinned_by = _built_pins(build_path, resolved_bytes, diagnostics)
     restricted = (
         ManifestRestrictedModel(stages=list(selected_stages) or None, scopes=list(selected_scopes) or None)
@@ -299,6 +316,7 @@ def finalize_and_distribute_deploy_audit(
         pinned_by=pinned_by,
         restricted=restricted,
         sbom=sbom_reference,
+        review=review_reference,
         change_reference=change_reference,
         stages=list(stages) or None,
         checks=list(checks) or None,
@@ -309,6 +327,7 @@ def finalize_and_distribute_deploy_audit(
         messages=run_diagnostics.messages(Severity.INFO) or None,
     )
     all_checks = [*(check for stage in stages for check in stage.checks or []), *checks]
+    category = error_category(run_diagnostics, policy_results)
     metrics = DeploymentMetricsModel(
         execution_id=execution_id,
         deployment=deployment_name,
@@ -335,14 +354,19 @@ def finalize_and_distribute_deploy_audit(
             checks_total=len(all_checks) or None,
             checks_failed=sum(check.answer not in ("pass", "warn") for check in all_checks) if all_checks else None,
         ),
-        error_category=error_category(run_diagnostics, policy_results),
+        error_category=category,
     )
 
     relative_path = resolve_audit_relative_path(deployment, configuration, started_at.isoformat())
     local_dir = layout.audit_dir(context.root) / relative_path
     local_dir.mkdir(parents=True, exist_ok=True)
+    # The AI's explanation of a failed run (docs/design/ai-output-review.md, P5): written before the manifest, so the
+    # manifest references it by hash, and pushed with it to every git sink.
+    explain_paths = _explain(
+        context, deployment, manifest, category, run_secrets, local_dir, diagnostics, explained_out, pin=pin
+    )
     manifest_path = local_dir / MANIFEST_FILENAME
-    metrics_path = local_dir / _METRICS_FILENAME
+    metrics_path = local_dir / METRICS_FILENAME
     manifest_path.write_text(manifest.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
     metrics_path.write_text(metrics.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
     # The very bytes `manifest.sbom` hashed, under the name its `path` gives, so the reference resolves in the
@@ -355,6 +379,12 @@ def finalize_and_distribute_deploy_audit(
     if _keepable_resolved(resolved_bytes, diagnostics):
         resolved_path = local_dir / RESOLVED_FILENAME
         resolved_path.write_bytes(resolved_bytes)
+    # The review as the approver saw it: the bytes `manifest.review.sha256` hashed (docs/design/ai-output-review.md, P4b).
+    review_paths: dict[str, Path] = {}
+    for name, data in review_files.items():
+        review_paths[name] = local_dir / name
+        review_paths[name].write_bytes(data)
+    review_paths.update(explain_paths)
     if action == "deploy" and status == "success":
         _record_last_deploy(context, deployment, manifest, diagnostics)
     handover_path = (
@@ -380,11 +410,18 @@ def finalize_and_distribute_deploy_audit(
     # free (it runs every `${value:...}` cross-document reference and store
     # resolution in the whole solution).
     git_sink_values: Mapping[str, str] | None = None
+    narrate: Narrator | None = None
     if any(sink.enabled and sink.git is not None for sink in audit_config.sinks):
         environments = reachable_environments(context, deployment)
         variables, secrets, features = merge_environment_models(environments)
         all_keys = sorted({**variables, **secrets, **features})
         git_sink_values = resolve_values(context, deployment_name, all_keys, version_pin=pin).values
+        if manifest.action == "deploy" and counts(manifest):
+            # Every value the run knew (gate credentials and sensitive outputs too), as the explanation masks with,
+            # and the environments' secrets.
+            known = SecretValues(value for key, value in git_sink_values.items() if key in secrets)
+            known.update(run_secrets or ())
+            narrate = _readme_narrator(context, deployment, known, diagnostics, audit_config.sinks, pin=pin)
 
     for sink in audit_config.sinks:
         _dispatch_sink(
@@ -403,9 +440,75 @@ def finalize_and_distribute_deploy_audit(
             handover_path=handover_path,
             sbom_path=sbom_path,
             resolved_path=resolved_path,
+            review_paths=review_paths,
+            narrate=narrate,
         )
 
     return diagnostics
+
+
+def _explain(
+    context: SolutionContext,
+    deployment: DeploymentModel,
+    manifest: DeploymentManifestModel,
+    category: ErrorCategory | None,
+    secrets: SecretValues | None,
+    directory: Path,
+    diagnostics: Diagnostics,
+    explained_out: list[Explained] | None,
+    *,
+    pin: VersionPins = None,
+) -> dict[str, Path]:
+    """For a failed or partial run whose workspace sets `review.explain_failures`: ask for the explanation, write
+    `_explain.md` and `_explain.json` into `directory`, set `manifest.explanation`, and hand the explanation to
+    `explained_out` for the command to show. The files written, for the git sinks; none otherwise."""
+    if manifest.status not in ("failed", "partial"):
+        return {}
+    settings = review_settings(context, deployment.meta.name, pin=pin)
+    if settings is None or not settings.explain_failures:
+        return {}
+    explanation, found = explain_failure(
+        context,
+        deployment.meta.name,
+        settings,
+        manifest,
+        None if category is None else category.value,
+        secrets if secrets is not None else SecretValues(),
+    )
+    diagnostics.extend(found)
+    if explanation is None:
+        return {}
+    try:
+        explained, reference, files = write_explanation(directory, deployment.meta.name, manifest.action, explanation)
+    except OSError as exc:
+        diagnostics.warning(
+            f"The AI explanation of the failure could not be written to '{directory}': {exc}",
+            code="deploy_explain_not_written",
+        )
+        return {}
+    manifest.explanation = reference
+    if explained_out is not None:
+        explained_out.append(explained)
+    return files
+
+
+def _readme_narrator(
+    context: SolutionContext,
+    deployment: DeploymentModel,
+    secrets: SecretValues,
+    diagnostics: Diagnostics,
+    sinks: Sequence[AuditSinkModel],
+    *,
+    pin: VersionPins = None,
+) -> Narrator | None:
+    """The README's AI paragraph (docs/design/ai-output-review.md, P7b) for a successful, complete deploy, when a git
+    sink keeps a README and the workspace's `review.readme` asks for the paragraph; otherwise `None`."""
+    if not any(sink.enabled and sink.git is not None and sink.git.readme for sink in sinks):
+        return None
+    settings = review_settings(context, deployment.meta.name, pin=pin)
+    if settings is None or not settings.readme or settings.integration is None:
+        return None
+    return changes_narrator(context, deployment.meta.name, settings, secrets, diagnostics)
 
 
 def audit_summary(manifest: DeploymentManifestModel) -> dict[str, str | None]:
@@ -495,10 +598,12 @@ def _dispatch_sink(
     handover_path: Path | None = None,
     sbom_path: Path | None = None,
     resolved_path: Path | None = None,
+    review_paths: Mapping[str, Path] | None = None,
+    narrate: Narrator | None = None,
 ) -> None:
     """Admission + dispatch for one sink — appends findings to `diagnostics` in place. A git sink also pushes
     the handover document, when `spec.documentation` wrote one, and the files the manifest references by hash
-    (`resolved.yaml`, the SBOM), when the run kept a copy."""
+    (`resolved.yaml`, the SBOM, the plan review), when the run kept a copy."""
     if not sink.enabled:
         return
     sink_events = [t for t in admitted_types if sink.events is None or t in sink.events]
@@ -523,13 +628,14 @@ def _dispatch_sink(
     assert sink.git is not None  # AuditSinkModel's own exactly-one-arm validator guarantees this
     files = {MANIFEST_FILENAME: manifest_path}
     if "deployment.measured" in sink_events:
-        files[_METRICS_FILENAME] = metrics_path
+        files[METRICS_FILENAME] = metrics_path
     if handover_path is not None:
         files[HANDOVER_FILENAME] = handover_path
     if sbom_path is not None:
         files[SBOM_FILENAME] = sbom_path
     if resolved_path is not None:
         files[RESOLVED_FILENAME] = resolved_path
+    files.update(review_paths or {})
 
     auth = _resolve_git_sink_auth(context, sink.git)
     result = push_audit_files(
@@ -541,7 +647,14 @@ def _dispatch_sink(
         actor,
         auth=auth,
         resolved_values=git_sink_values,
+        narrate=narrate,
     )
+    if result.readme_problem is not None:
+        diagnostics.warning(
+            f"sink '{sink.name}': the deployment README (readme: true) was not written - {result.readme_problem}. "
+            "The audit files went on without it.",
+            code="audit_readme_failed",
+        )
     if result.success:
         if sink.git.action != "push":
             # A path remote's `commit` or `none`: a later pipeline step pushes (docs/design/remote-commit-provenance.md,
@@ -634,7 +747,7 @@ def _dispatch_integration_sink(
         if event_type == "deployment.measured":
             event = render_metrics_event(
                 metrics,
-                relative_path=(relative_path / _METRICS_FILENAME).as_posix(),
+                relative_path=(relative_path / METRICS_FILENAME).as_posix(),
                 file_sha256=_sha256_of(metrics_path),
                 api_version=api_version,
             )
@@ -948,6 +1061,84 @@ def _keepable_resolved(resolved_bytes: bytes, diagnostics: Diagnostics) -> bool:
         code="audit_resolved_not_kept",
     )
     return False
+
+
+def _review_reference(
+    build_path: Path, stages: Sequence[ManifestStageModel], diagnostics: Diagnostics
+) -> tuple[ManifestReviewModel | None, dict[str, bytes]]:
+    """The plan review in the build path, for the record of the deploy that applies the reviewed plan (P4b).
+
+    Only `deploy apply` finds one: every run that plans removes it first (`plan_review.discard_review()`). Each
+    applied step's saved plan is hashed again and compared with the one the review read; a difference keeps the
+    review, says so (`plan_matches: false`) and warns, since what was approved is still what the record must show.
+    A review that cannot be read is left out with a warning; it never fails the deploy.
+
+    Returns:
+        The manifest's `review`, and the files to keep beside it by name (`_review.md`, `_review.json`).
+    """
+    json_path, markdown_path = build_path / REVIEW_JSON, build_path / REVIEW_MARKDOWN
+    if not json_path.exists():
+        return None, {}
+    try:
+        json_bytes, markdown_bytes = json_path.read_bytes(), markdown_path.read_bytes()
+        review = json.loads(json_bytes)
+        if not isinstance(review, dict) or not isinstance(review.get("required"), bool):
+            raise ValueError("it is not a plan review")
+        ai = review.get("ai")
+        reference = ManifestReviewModel(
+            path=REVIEW_MARKDOWN,
+            sha256=f"sha256:{hashlib.sha256(markdown_bytes).hexdigest()}",
+            required=review["required"],
+            reasons=list(review.get("reasons") or []) or None,
+            withheld=bool(review.get("withheld")),
+            plan_matches=_review_plan_matches(build_path, review, stages, diagnostics),
+            ai=None
+            if not isinstance(ai, dict)
+            else ManifestReviewAiModel(
+                integration=ai["integration"],
+                provider=ai["provider"],
+                model=ai["model"],
+                risk=ai["risk"],
+                prompt_version=ai["prompt_version"],
+                instructions_sha256=ai.get("instructions_sha256"),
+            ),
+            ai_skipped=review.get("ai_skipped"),
+        )
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        diagnostics.warning(
+            f"The plan review in '{build_path}' cannot be read ({exc}), so the audit record keeps no review.",
+            code="audit_review_unreadable",
+        )
+        return None, {}
+    return reference, {REVIEW_MARKDOWN: markdown_bytes, REVIEW_JSON: json_bytes}
+
+
+def _review_plan_matches(
+    build_path: Path, review: Mapping[str, Any], stages: Sequence[ManifestStageModel], diagnostics: Diagnostics
+) -> bool | None:
+    """Whether every applied step's saved plan is the one the review read; None when there is nothing to compare."""
+    applied = {stage.name for stage in stages if stage.status != "skipped"}
+    base = build_path.resolve()
+    compared = 0
+    differing: list[str] = []
+    for step in review.get("steps") or []:
+        name, plan_file, expected = step.get("step"), step.get("plan_file"), step.get("plan_sha256")
+        if not plan_file or not expected or (applied and name not in applied):
+            continue
+        compared += 1
+        target = (base / plan_file).resolve()
+        if not target.is_relative_to(base) or file_sha256(target) != expected:
+            differing.append(str(name))
+    if not compared:
+        return None
+    if differing:
+        diagnostics.warning(
+            f"The plan review was written for another plan than the one applied for step(s) {', '.join(differing)}; "
+            "the audit record keeps it with plan_matches: false.",
+            code="audit_review_stale",
+        )
+        return False
+    return True
 
 
 def _sbom_reference(build_path: Path, diagnostics: Diagnostics) -> tuple[ManifestSbomReferenceModel | None, bytes]:

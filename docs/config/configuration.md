@@ -209,6 +209,54 @@ spec:
 A GitOps step can write to a `path` remote the same way, with its own `branch` and `action`; see
 [solution.md](solution.md#a-repository-your-pipeline-checked-out).
 
+## A README per deployment in the audit repository
+
+Set `readme: true` on a git sink to keep a `README.md` in each deployment's folder. Your repository host shows it
+when the folder is opened:
+
+```yaml
+spec:
+  audit:
+    sinks:
+      - name: archive
+        git:
+          remote: audit-repo
+          branch: main
+          path: audit
+          readme: true             # off by default
+```
+
+Every record pushed rewrites it, from the deployment's records in the repository:
+
+- **Deployed:** what runs, decided as `strata deploy status` decides: the version documents and pins of the last
+  complete, successful deploy, who ran it and when, the pipeline run, the commit and whether its checks verified it.
+- **Changes since the previous deploy:** the pins that changed, were added or were removed.
+- **Plan review:** whether a person was asked to approve and why, the AI's risk, and whether the applied plan is the
+  reviewed one, with a link to `_review.md`.
+- **Last attempt:** a newer failed, partial or restricted run, with the step it stopped at.
+- **History:** the last 10 runs, each linked to its record.
+
+It holds only what the records hold, and names a failed step, never its error text. A README that cannot be written
+is the warning `audit_readme_failed`; the record is pushed without it. Edits to the file are overwritten by the next
+run. A deployment gets its README with its next recorded run.
+
+**An AI paragraph on what changed.** When the workspace has a `review` integration (see
+[workspace.md](workspace.md)), `readme: true` under `spec.review` adds one labelled, AI-written paragraph under the
+pin changes of a deploy that changed a pin:
+
+```yaml
+# workspace
+spec:
+  review:
+    integration: claude
+    readme: true                   # off by default; needs integration
+```
+
+The model reads the changed pins with their values, when the two deploys ran, the failed attempts between them and
+the plan review's reasons and risk, after every secret value the run knows is masked. One call per successful deploy
+that changes a pin; the answer is kept beside the record as `_changes.json` and shown by every later README. When the
+model gives no answer, the warning `audit_readme_ai_skipped`, and the README is written without the paragraph.
+
 ## Notes
 
 - `providers`/`topologies` are plain document names (ADR-0015), resolved by discovery — not

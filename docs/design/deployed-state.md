@@ -173,8 +173,11 @@ finding, `deployment_behind` or `deployment_never`, and the run exits 3, as `ver
 also exits 3 (`deploy_status_nothing_checked`): a gate that verified nothing must not pass.
 
 JSON: `deployments: [{deployment, workspace, ring, state, reason, deployed_at, deployed_by, execution_id,
-differences, last_attempt}]` and `behind: [names]`, the list a pipeline redeploys, as `promote apply` gives
-`deployments`.
+differences, failed_since, last_failure, explanation_cause, last_attempt}]` and `behind: [names]`, the list a
+pipeline redeploys, as `promote apply` gives `deployments`. `failed_since` counts the deploys or destroys newer than
+the deciding record that did not succeed, and `last_failure` is the newest of them: the last attempt, or an older
+record when a `--stage` or `--scope` run succeeded after it. `explanation_cause` is the AI's cause of that failure
+when its record kept an explanation (`_explain.json`, see audit-trail.md, "Why a run failed").
 
 **The name.** `deploy status` compares what is with what should be, as `promote status` and `git status` do, and a
 `--check` gate fits a status. It is not a flag on `deploy list`, which lists definitions and reads nothing remote,
@@ -203,6 +206,34 @@ qas-contoso  behind  2026-11-28T09:12:40Z  svc-pipeline  (last deploy failed at 
 A later complete, successful deploy is newer, so a failure that was fixed never shows. Without it, `behind` could
 not tell "not deployed yet" from "the deploy failed". The failed step comes from `failed_step()`, as in
 `audit status`.
+
+### D8 — The overview page: `--format markdown`
+
+```text
+strata deploy status [filters] --format markdown [--out FILE] [--summary] [--ai INTEGRATION] [--check]
+```
+
+The same rows, as a page for a person or a team channel
+([deployment_overview.py](../../src/strata/controllers/deployment_overview.py)): a header with the sink, the time
+and the count per state; **Needs attention**, each deployment that is `behind` (with its differences), `never`,
+`unknown` (with the reason) or has failed since its last deploy (how many times, the last step, the AI's cause when
+the failure was explained); then **All deployments**, a table per ring when the version documents have rings. Text
+from records is escaped. The filters and `--check` work as without it, so one step can publish the page and gate.
+
+- **strata never commits it.** It prints the page, writes it to `--out`, or with `--summary` shows it on the
+  pipeline run (written to `.strata/deploy-status.md` without `--out`). One file rewritten by every pipeline is the
+  shared index D3 rejects; a scheduled pipeline commits or posts the page where it wants it.
+- **`--ai INTEGRATION`** adds an opening paragraph and a note per deployment that needs someone, written by a
+  `review` integration from the same facts, labelled with provider and model. The overview spans workspaces, so the
+  run names the integration rather than a workspace's `review` setting; its credential keys resolve for
+  `DEPLOYMENT`, else the first deployment on the page. One call; a note about a deployment not on the page is
+  dropped; no answer is the warning `deploy_status_ai_unavailable`, and the page is printed without it. Its prompt
+  frame is `templates/review/overview_system.md`, `deploy-overview/1`.
+- **No links.** A link to a deployment's README resolves only where the page is placed (the sink's root, not a job
+  summary); a `--link-base` option is added when someone asks.
+
+`--out`, `--summary` and `--ai` without `--format markdown` are a usage error. A page that cannot be written to
+`--out` is an error (`deploy_status_not_written`) and the command fails.
 
 ### D7 — `promote status --deployed`
 
@@ -284,7 +315,7 @@ in two rings. Best of three:
 | Step                                                     | Time   |
 | -------------------------------------------------------- | ------ |
 | Listing the 15,000 record folders (`os.walk`)            | 0.87 s |
-| The layout index (`_Records`: list and group)            | 1.05 s |
+| The layout index (`SinkRecords`: list and group)        | 1.05 s |
 | `deploy status --ring qas`, indexed: 300 parsed          | 2.12 s |
 | The same with the full-read fallback: 15,000 parsed      | 286 s  |
 
@@ -304,8 +335,9 @@ deploys at 300 deployments. The slow test asserts the parse count (300, each dep
 | `controllers/audit_run.py`                      | `_built_pins()`; `finalize_and_distribute_deploy_audit(..., selected_stages, selected_scopes)` |
 | `controllers/audit_read.py`                     | `readable_sink()`, `read_sink_checkout()`, shared by the three readers                     |
 | `controllers/git_checkout.py`                   | `ensure_synced_checkout(shallow=True)`, `_sync_shallow()`                                  |
-| `controllers/deployed_state.py`                 | `deployed_state()`, `DeployedStateRow`, `PinDifference`, `LastAttempt`, `_Records`, `count_deployed()` |
-| `commands/deploy_status_command.py`             | `strata deploy status`, console and JSON, `--check`                                        |
+| `controllers/deployed_state.py`                 | `deployed_state()`, `DeployedStateRow`, `PinDifference`, `LastAttempt`, `count_deployed()`; the layout index is `sink_records.SinkRecords` |
+| `commands/deploy_status_command.py`             | `strata deploy status`, console and JSON, `--check`, `--format markdown` (D8)              |
+| `controllers/deployment_overview.py`            | `render_overview()`, `narrate_overview()`: the page and its AI paragraph (D8)              |
 | `commands/promote_command.py`                   | `promote status --deployed`                                                                |
 | `tests/.../test_deployed_state.py`              | each state and reason, attempts, destroys, `--key`, the parse count, both fallbacks, D7    |
 | `tests/.../test_scale_per_customer.py`          | 300 deployments x 50 records, parse count                                                   |

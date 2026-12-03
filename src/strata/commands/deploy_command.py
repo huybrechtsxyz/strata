@@ -18,6 +18,7 @@ split).
 
 import copy
 import json
+import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -26,6 +27,7 @@ from typing import Literal, TypeVar
 
 import click
 
+from strata.commands.deploy_explain_command import deploy_explain_command
 from strata.commands.deploy_images_command import deploy_images_command
 from strata.commands.deploy_list_command import deploy_list_command
 from strata.commands.deploy_output_command import deploy_output_command
@@ -33,17 +35,25 @@ from strata.commands.deploy_report_command import deploy_report_command
 from strata.commands.deploy_status_command import deploy_status_command
 from strata.commands.deploy_steps_command import deploy_steps_command
 from strata.commands.json_output import JsonReporter
+from strata.commands.markdown_delivery import publish
 from strata.commands.options import output_option, pin_callback, quiet_option, verbose_option
-from strata.commands.run import command_run
+from strata.commands.run import CommandRun, command_run
 from strata.commands.solution_open import open_valid
 from strata.controllers.audit_run import finalize_and_distribute_deploy_audit
 from strata.controllers.deploy_controller import deploy_run, deploy_verify
 from strata.controllers.deploy_stage_log import StageLog
+from strata.controllers.deployment_explain import Explained
 from strata.controllers.integration_readiness import IntegrationReadiness
+from strata.controllers.plan_review import PlannedStep, review_plans, review_settings, write_review
+from strata.controllers.review_engine import add_ai_review
+from strata.controllers.review_redaction import safe_review
+from strata.controllers.solution_context import SolutionContext
 from strata.models.audit_manifest_model import ManifestProviderModel
 from strata.models.deployment_model import VersionPins
+from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.layout import build_dir
+from strata.utils.secret_values import SecretValues
 
 _F = TypeVar("_F", bound=Callable[..., object])
 
@@ -63,6 +73,7 @@ def deploy_command() -> None:
     """List deployments and their images, or execute a deployment's workspace provisioners."""
 
 
+deploy_command.add_command(deploy_explain_command)
 deploy_command.add_command(deploy_list_command)
 deploy_command.add_command(deploy_images_command)
 deploy_command.add_command(deploy_output_command)
@@ -318,6 +329,19 @@ _no_verify_option = click.option(
     "when the deployed workload does not work (or is not gone). For a pipeline that verifies in a later stage.",
 )
 
+#: `deploy plan`/`deploy run --dry-run`: count the plans and say whether a person should approve them
+#: (docs/design/ai-output-review.md, P2).
+_summary_option = click.option(
+    "--summary",
+    is_flag=True,
+    default=False,
+    help="After planning, write a summary of the plans: what each Terraform step creates, updates, replaces and "
+    "destroys, and why. It also sets the pipeline outputs 'required' (true when a person should approve the plan: "
+    "a destroy, a replace, or a resource the workspace's 'review' watches) and 'reasons'. Writes _review.json and "
+    "_review.md to the build path, and shows the summary on the Azure Pipelines or GitHub Actions run. Never "
+    "changes the exit code.",
+)
+
 
 @deploy_command.command("run")
 @click.argument("deployment")
@@ -404,6 +428,7 @@ _no_verify_option = click.option(
     "no staleness enforcement by default).",
 )
 @_no_verify_option
+@_summary_option
 @_change_reference_options
 @output_option
 @quiet_option
@@ -421,6 +446,7 @@ def deploy_run_command(
     pin: VersionPins,
     output_max_age: int | None,
     no_verify: bool,
+    summary: bool,
     change_system: str | None,
     change_id: str | None,
     change_reason: str | None,
@@ -451,6 +477,12 @@ def deploy_run_command(
         if dry_run and smoke_test:
             raise UsageError("--dry-run and --smoke-test are mutually exclusive — pick one.")
 
+        if summary and not dry_run:
+            raise UsageError(
+                "--summary needs --dry-run: a run that applies has no moment for anyone to read the summary. "
+                "Use 'deploy plan --summary', then 'deploy apply'."
+            )
+
         if follow == "ndjson" and output != "json":
             raise UsageError("--follow ndjson requires --output json.")
 
@@ -475,6 +507,7 @@ def deploy_run_command(
 
         execution_id = str(uuid.uuid4())
         started_at = datetime.now(timezone.utc)
+        started = time.monotonic()
 
         # Live subprocess-line streaming — reroutes to stderr whenever stdout
         # must stay a single parseable JSON document, matching --verbose's own
@@ -493,6 +526,9 @@ def deploy_run_command(
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
         stage_log = StageLog()
+        planned: list[PlannedStep] = []
+        secrets = SecretValues()
+        explained: list[Explained] = []
 
         diagnostics = deploy_run(
             context,
@@ -510,7 +546,22 @@ def deploy_run_command(
             on_tool=on_tool,
             stage_log=stage_log,
             verify=not no_verify,
+            on_plan=planned.append if summary else None,
+            secret_values_out=secrets,
         )
+        duration_seconds = round(time.monotonic() - started, 3)
+        if summary and diagnostics.ok:
+            _publish_plan_review(
+                run,
+                context,
+                deployment,
+                target,
+                planned,
+                secrets=secrets,
+                pin=pin,
+                output=output,
+                diagnostics=diagnostics,
+            )
 
         # Audit trail — finalize + write locally + distribute (docs/design/
         # audit-trail.md). Never affects which deploy stages ran or
@@ -524,6 +575,7 @@ def deploy_run_command(
             target,
             execution_id=execution_id,
             started_at=started_at,
+            duration_seconds=duration_seconds,
             run_diagnostics=diagnostics,
             dry_run=dry_run or smoke_test,
             pin=pin,
@@ -541,11 +593,90 @@ def deploy_run_command(
             stages=stage_log.stages(diagnostics),
             checks=stage_log.deployment_checks(),
             verified=stage_log.verified(),
+            run_secrets=secrets,
+            explained_out=explained,
         )
         diagnostics.extend(audit_diagnostics)
+        _publish_explanation(run, explained, output=output, diagnostics=diagnostics)
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok
+
+
+def _publish_plan_review(
+    run: CommandRun,
+    context: SolutionContext,
+    deployment: str,
+    target: Path,
+    planned: list[PlannedStep],
+    *,
+    secrets: SecretValues,
+    pin: VersionPins,
+    output: str,
+    diagnostics: Diagnostics,
+) -> None:
+    """`--summary`: review the planned steps, write the review, and hand it to the pipeline and the reader.
+
+    Runs only after every step planned. The review is redacted with the run's secret values and checked before
+    anything leaves the run (`safe_review()`); one that still holds a secret is withheld and asks for a person.
+    Writing or publishing it can only add a warning: the plans themselves succeeded.
+    """
+    settings = review_settings(context, deployment, pin=pin)
+    safe = safe_review(review_plans(context, deployment, planned, settings=settings), secrets)
+    if safe.withheld_because is None:
+        # The AI reads the redacted review only; its answer is redacted and checked again with everything else.
+        with_ai, ai_diagnostics = add_ai_review(context, deployment, safe.review, secrets, settings=settings, pin=pin)
+        diagnostics.extend(ai_diagnostics)
+        if with_ai is not safe.review:
+            safe = safe_review(with_ai, secrets)
+    review, markdown = safe.review, safe.markdown
+    if safe.withheld_because is not None:
+        diagnostics.warning(
+            f"The plan review was withheld: {safe.withheld_because}. 'required' is set to true.",
+            code="plan_review_withheld",
+        )
+    try:
+        _, markdown_path = write_review(review, target, markdown)
+    except OSError as exc:
+        diagnostics.warning(
+            f"The plan review could not be written to '{target}': {exc}", code="plan_review_not_written"
+        )
+        markdown_path = None
+
+    system = publish(
+        safe.outputs,
+        markdown_path,
+        output=output,
+        findings=diagnostics,
+        what="plan review",
+        code="plan_review_not_published",
+    )
+    if system is not None:
+        run.step(f"plan review: required={'true' if review.required else 'false'} ({system})")
+    if isinstance(run.reporter, JsonReporter):
+        run.reporter.data["review"] = review.to_dict()
+    else:
+        click.echo(markdown)
+
+
+def _publish_explanation(run: CommandRun, explained: list[Explained], *, output: str, diagnostics: Diagnostics) -> None:
+    """The AI explanation of a failed run (docs/design/ai-output-review.md, P5), when one was written: on the console
+    (or in the JSON document), and on the pipeline's job summary. Publishing it can only add a warning."""
+    if not explained:
+        return
+    item = explained[0]
+    publish(
+        {},
+        item.path,
+        output=output,
+        findings=diagnostics,
+        what="AI explanation of the failure",
+        code="deploy_explain_not_published",
+    )
+    if isinstance(run.reporter, JsonReporter):
+        run.reporter.data["explanation"] = item.explanation.model_dump(exclude_none=True)
+    else:
+        click.echo(item.markdown)
 
 
 def _run_partial_deploy(
@@ -564,6 +695,7 @@ def _run_partial_deploy(
     verbose: bool,
     stop_after: Literal["setup", "check"] | None = None,
     dry_run: bool = False,
+    summary: bool = False,
 ) -> None:
     """Shared body for `deploy setup`/`deploy check` (and its hidden `deploy
     validate` alias)/`deploy plan` — none of these reach a real `deploy()`
@@ -591,6 +723,8 @@ def _run_partial_deploy(
         )
 
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
+        planned: list[PlannedStep] = []
+        secrets = SecretValues()
 
         diagnostics = deploy_run(
             context,
@@ -604,7 +738,21 @@ def _run_partial_deploy(
             on_line=on_line,
             pin=pin,
             output_max_age=output_max_age,
+            on_plan=planned.append if summary else None,
+            secret_values_out=secrets,
         )
+        if summary and diagnostics.ok:
+            _publish_plan_review(
+                run,
+                context,
+                deployment,
+                target,
+                planned,
+                secrets=secrets,
+                pin=pin,
+                output=output,
+                diagnostics=diagnostics,
+            )
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok
@@ -812,10 +960,13 @@ def deploy_apply_command(
 
         execution_id = str(uuid.uuid4())
         started_at = datetime.now(timezone.utc)
+        started = time.monotonic()
 
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
         stage_log = StageLog()
+        secrets = SecretValues()
+        explained: list[Explained] = []
 
         diagnostics = deploy_run(
             context,
@@ -823,6 +974,7 @@ def deploy_apply_command(
             target,
             force=force,
             use_saved_plan=True,
+            secret_values_out=secrets,
             stages=stage,
             scopes=scope,
             on_step=on_step,
@@ -833,6 +985,7 @@ def deploy_apply_command(
             stage_log=stage_log,
             verify=not no_verify,
         )
+        duration_seconds = round(time.monotonic() - started, 3)
 
         # Audit trail — same as `deploy run` (docs/design/audit-trail.md):
         # `apply` makes a real infrastructure change, exactly
@@ -846,6 +999,7 @@ def deploy_apply_command(
             target,
             execution_id=execution_id,
             started_at=started_at,
+            duration_seconds=duration_seconds,
             run_diagnostics=diagnostics,
             dry_run=False,
             pin=pin,
@@ -863,8 +1017,11 @@ def deploy_apply_command(
             stages=stage_log.stages(diagnostics),
             checks=stage_log.deployment_checks(),
             verified=stage_log.verified(),
+            run_secrets=secrets,
+            explained_out=explained,
         )
         diagnostics.extend(audit_diagnostics)
+        _publish_explanation(run, explained, output=output, diagnostics=diagnostics)
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok
@@ -983,10 +1140,13 @@ def deploy_destroy_command(
 
         execution_id = str(uuid.uuid4())
         started_at = datetime.now(timezone.utc)
+        started = time.monotonic()
 
         on_step, on_line = _line_follow_callbacks(follow, output, run.step)
         providers, on_tool = _provider_recorder()
         stage_log = StageLog()
+        secrets = SecretValues()
+        explained: list[Explained] = []
 
         diagnostics = deploy_run(
             context,
@@ -994,6 +1154,7 @@ def deploy_destroy_command(
             target,
             destroy=True,
             force=force,
+            secret_values_out=secrets,
             dry_run=dry_run,
             smoke_test=smoke_test,
             verify=not no_verify,
@@ -1006,6 +1167,7 @@ def deploy_destroy_command(
             on_tool=on_tool,
             stage_log=stage_log,
         )
+        duration_seconds = round(time.monotonic() - started, 3)
 
         # A preview or a smoke test changes nothing, so only a real destroy gets an audit record.
         if force:
@@ -1015,6 +1177,7 @@ def deploy_destroy_command(
                 target,
                 execution_id=execution_id,
                 started_at=started_at,
+                duration_seconds=duration_seconds,
                 run_diagnostics=diagnostics,
                 dry_run=False,
                 action="destroy",
@@ -1033,8 +1196,11 @@ def deploy_destroy_command(
                 stages=stage_log.stages(diagnostics),
                 checks=stage_log.deployment_checks(),
                 verified=stage_log.verified(),
+                run_secrets=secrets,
+                explained_out=explained,
             )
             diagnostics.extend(audit_diagnostics)
+            _publish_explanation(run, explained, output=output, diagnostics=diagnostics)
 
         run.report(diagnostics, root=context.root)
         run.ok = diagnostics.ok
@@ -1043,6 +1209,7 @@ def deploy_destroy_command(
 @deploy_command.command("plan")
 @click.argument("deployment")
 @_shared_deploy_options(follow_default="console")
+@_summary_option
 @output_option
 @quiet_option
 @verbose_option
@@ -1055,6 +1222,7 @@ def deploy_plan_command(
     scope: tuple[str, ...],
     pin: VersionPins,
     output_max_age: int | None,
+    summary: bool,
     output: str,
     quiet: bool,
     verbose: bool,
@@ -1079,10 +1247,14 @@ def deploy_plan_command(
     real-preview treatment. Saves '<step>.tfplan' for a later 'deploy
     apply' to apply exactly this plan — never a fresher one
     (docs/design/deploy-pipeline-stage-commands.md).
+
+    --summary adds the plan review: counts, Terraform's reasons, and the
+    pipeline outputs 'required' and 'reasons' for an approval stage.
     """
     _run_partial_deploy(
         command_name="deploy plan",
         dry_run=True,
+        summary=summary,
         deployment=deployment,
         path=path,
         build_path=build_path,

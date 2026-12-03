@@ -45,6 +45,17 @@ It needs one `git` audit sink (`spec.audit.sinks[].git`), and a deployment count
 strata 2.15 or later, which records the pins in the audit record; before that it is `unknown`. `--key` limits the
 check to the deployments that use the pin. See [version.md](../config/version.md), "What runs where".
 
+For people rather than a gate, `--format markdown` renders the same state as a page: what needs attention first
+(behind, never deployed, failed since the last deploy, with the AI's cause when the failure was explained), then
+every deployment by ring. A scheduled pipeline can publish it each morning on the run's summary, with an optional
+AI-written opening paragraph from a `review` integration:
+
+```
+strata deploy status --format markdown --summary --ai claude      # or --out status.md, to commit or post it
+```
+
+strata never commits the page itself: one file rewritten by every pipeline would conflict on every push.
+
 ## 1. The four steps
 
 | Step                    | What it does                                                                                                    | Needs                                                   |
@@ -241,6 +252,11 @@ To review the plan before anything changes, split the deploy with `deploy plan` 
 re-running `init` first, and skips validate and plan. Put the apply job behind a protected
 environment so a person approves it.
 
+Next to each `<step>.tfplan`, `plan` also writes `<step>.plan.json`: the same plan as Terraform's own JSON
+(`terraform show -json`), for the plan review. Both files hold every value of the plan in clear text,
+secrets included, so treat the `build` artifact as you treat the plan: pass it between jobs, never
+publish it, and keep its retention short.
+
 ```yaml
 jobs:
   build:
@@ -306,6 +322,167 @@ Things to know:
   the run but never recorded in the `output_store`.
 - `deploy setup` and `deploy check` run only init, or init and validate, if you want those as
   separate stages.
+
+### Ask for an approval only when the plan needs one
+
+Most plans only create and update, and a person approving every one of them soon stops reading. `deploy plan
+--summary` reviews the plans and tells the pipeline whether this one needs a person:
+
+- It counts what each Terraform step creates, updates, replaces and destroys, with Terraform's own reason for every
+  replace and destroy ("cannot update in place: sku_name", "removed from the configuration").
+- It sets two step outputs: `required` (`true` or `false`) and `reasons`, one line per cause. `required` is true for
+  a destroy, a replace, or a change to a resource the workspace's [`review`](../config/workspace.md) watches, and for
+  a Terraform step whose plan it could not read.
+- It shows the summary on the run: the job summary in GitHub Actions, the run's summary tab in Azure Pipelines (and
+  on the console, or as `data.review` under `--output json`).
+- It writes `_review.json` and `_review.md` to the build directory. They hold names and counts only, never a value.
+  A name built from a secret (a `for_each` key, say) is masked as `***`. Before publishing, strata checks everything
+  it publishes for each secret value it resolved; if one is still there, it withholds the review, sets `required` to
+  true with the reason "not reviewed", and warns (`plan_review_withheld`). Read the plan in the job log then.
+
+It never changes the exit code: the pipeline decides. Helm and Compose steps have no plan document; the summary lists
+them as not reviewed, and they never set `required` by themselves. `deploy run --dry-run --summary` does the same.
+
+The review travels to the apply job inside the `planned` artifact. `deploy apply` keeps it in the deploy's audit
+record (`_review.md`, `_review.json`, and a `review` field in `_manifest.json`), so the record shows what the approver
+saw. Each step's review names the saved plan it read by hash; if the apply job applies another plan, the record says
+so (`plan_matches: false`) and the run warns `audit_review_stale`.
+
+**An AI section, optional.** With a `review` integration, a model adds an advisory section to the summary: a risk
+(`low`, `medium`, `high`), a short summary of the plan, and a note per replace or destroy, labelled as AI-written. For
+Claude on Microsoft Foundry, signed in with the job's Azure identity (no new secret; install `xyz-strata[ai]`):
+
+```yaml
+kind: integration
+meta: { name: claude }
+spec:
+  type: claude
+  capabilities: [review]
+  authentication:
+    method: managed_identity        # or: cli, after an az login (AzureCLI@2 task)
+    managed_identity: {}
+  configuration:
+    platform: foundry
+    resource: <your Foundry resource>
+    model: <the deployed Claude model>
+---
+# in the workspace
+spec:
+  review:
+    integration: claude
+    instructions: reviews/plan-review.md   # optional: your team's guidance, plain text, at most 8 KB
+    ask_for_person:
+      ai_risk: high                 # the AI's risk that also sets `required`; null: never
+      when_unavailable: continue    # or: ask
+```
+
+What it may and may not do:
+
+- It reads names only: addresses, types, actions, Terraform's reason codes and the names of changed attributes. Never
+  a value, and every secret value the run resolved is masked first and searched for before the call.
+- It can add a reason to ask for a person (its risk at or above `ai_risk`), never remove one of strata's: a destroy or
+  replace asks for a person whatever the model says.
+- A note about an address the plan does not hold is dropped.
+- When it gives no review (no credential, an outage, a refusal, an invalid answer), the summary says why, the run
+  warns (`plan_review_ai_unavailable`) and carries on; `when_unavailable: ask` sets `required` then.
+- One call per `deploy plan --summary`, so only the plan the approver reads is reviewed: a second plan later in the
+  run, without `--summary`, calls no model.
+
+Run `strata integration check claude` first to prove the credential and the model. Self-hosted agents need outbound
+access to the Foundry endpoint. Have your data-protection review confirm that plan metadata (names, not values) may
+go to the provider before you turn it on for customer environments.
+
+**When a deploy fails, an explanation.** With `explain_failures: true`, a failed `deploy run`, `deploy apply` or
+`deploy destroy` adds an AI-written section after its errors and to the job summary: the probable cause, the recorded
+error lines that show it, and what to check first. It reads only what the run's audit record holds (the failed
+steps' errors with the end of the tool's output, secrets masked), quotes only lines the run recorded, and never
+changes the exit code. It is kept beside the manifest as `_explain.md`. Reading error output rewards a stronger
+model, so it can use its own integration:
+
+```yaml
+kind: integration
+meta: { name: claude-reasoning }
+spec:
+  type: claude
+  capabilities: [review]
+  authentication: { method: managed_identity, managed_identity: {} }
+  configuration: { platform: foundry, resource: <your Foundry resource>, model: <a deployed Opus model>, effort: high }
+---
+# in the workspace
+spec:
+  review:
+    integration: claude                      # plan review: a fast model
+    explain_failures: true
+    explain_integration: claude-reasoning    # failures: a reasoning model; left out, `integration`
+```
+
+**A failure from before, explained afterwards.** `strata deploy explain` reads a failed run back from the git audit
+sink and explains it then: one from before `explain_failures` was set, one whose explanation could not be written,
+or one to ask a stronger model about. It takes the newest deploy or destroy of the deployment (when that succeeded,
+there is nothing to explain), or the run `--execution-id` names, as `strata audit changes` lists it. A record already
+explained shows its own explanation without asking the model; `--again` asks anew. Nothing is written back to the
+sink:
+
+```bash
+strata deploy explain qas-contoso                                   # print it
+strata deploy explain qas-contoso --execution-id <id> --integration claude-reasoning --summary
+```
+
+It exits 1 when the model gives no answer and 2 when there is no integration to ask.
+
+**GitHub Actions**: choose the apply job's environment from `required`, so only a risky plan waits for the
+environment's required reviewers:
+
+```yaml
+  plan:
+    outputs:
+      required: ${{ steps.review.outputs.required }}
+    steps:
+      # ... as above
+      - id: review
+        run: strata deploy plan "$DEPLOYMENT" --summary
+
+  apply:
+    needs: plan
+    environment: ${{ needs.plan.outputs.required == 'true' && 'production-approval' || 'production' }}
+```
+
+**Azure Pipelines**: an environment's approvals cannot be switched on at run time, so the approval is a stage that
+runs only when `required` is true, with the Manual Validation task in an agentless job:
+
+```yaml
+stages:
+- stage: Plan
+  jobs:
+  - job: plan
+    steps:
+    - script: strata deploy plan $(deployment) --summary
+      name: review              # sets review.required and review.reasons
+
+- stage: Approve
+  dependsOn: Plan
+  condition: eq(dependencies.Plan.outputs['plan.review.required'], 'true')
+  jobs:
+  - job: approve
+    pool: server                # Manual Validation runs only in an agentless job
+    timeoutInMinutes: 1440
+    variables:
+      reasons: $[ stageDependencies.Plan.plan.outputs['review.reasons'] ]
+    steps:
+    - task: ManualValidation@0
+      inputs:
+        notifyUsers: '<approvers group>'
+        instructions: 'The plan review asks for a person: $(reasons). See the Plan stage summary.'
+        onTimeout: reject
+
+- stage: Apply
+  dependsOn: [Plan, Approve]
+  condition: and(succeeded('Plan'), in(dependencies.Approve.result, 'Succeeded', 'Skipped'))
+```
+
+In Azure Pipelines `reasons` is one line, its causes joined by `; `. When the plan runs in a deployment job rather than
+a plain job, the output is addressed through the job's name twice (`plan.plan.review.required`). Under `--output json`
+the `##vso` lines go to stderr, because stdout holds the JSON document.
 
 ### Plan jobs from the step list
 

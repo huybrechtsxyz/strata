@@ -417,6 +417,7 @@ EXAMPLES: dict[PlatformKind, list[dict[str, Any]]] = {
                         {"provisioner": "infra", "reason": "lock file being added in PR 412", "expires": "2026-12-31"}
                     ],
                 },
+                "review": {"ask_for_person": {"patterns": ["azurerm_postgresql_*"]}},
             },
         },
     ],

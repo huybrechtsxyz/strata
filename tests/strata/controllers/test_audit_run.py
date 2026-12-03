@@ -156,6 +156,7 @@ def _finalize(root: Path, build_path: Path, *, run_ok: bool = True, dry_run: boo
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=started_at,
+        duration_seconds=5.0,
         run_diagnostics=run_diagnostics,
         dry_run=dry_run,
         **change_kwargs,
@@ -214,6 +215,23 @@ def test_zero_config_manifest_reflects_run_outcome(tmp_path: Path, _terraform_st
 
     manifest_path = next(layout.audit_dir(root).rglob("_manifest.json"))
     assert '"status": "failed"' in manifest_path.read_text()
+
+
+def test_duration_is_the_one_measured_and_completed_at_follows_from_it(tmp_path: Path, _terraform_stub):
+    # The command measures the run on a monotonic clock; the record does not re-read the wall clock, so a clock
+    # jump cannot skew the duration, the audit step's own work is not counted, and the three fields always agree.
+    root = _solution_root(tmp_path)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    assert _finalize(root, build_path).ok
+
+    [manifest_file] = layout.audit_dir(root).rglob("_manifest.json")
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    started_at = datetime.fromisoformat(manifest["started_at"])
+    assert manifest["duration_seconds"] == 5.0
+    assert datetime.fromisoformat(manifest["completed_at"]) == started_at + timedelta(seconds=5)
+    [metrics_file] = layout.audit_dir(root).rglob("_metrics.json")
+    assert json.loads(metrics_file.read_text(encoding="utf-8"))["measures"]["duration_seconds"] == 5.0
 
 
 def test_dry_run_writes_nothing(tmp_path: Path, _terraform_stub):
@@ -497,6 +515,7 @@ def test_manifest_pin_records_the_pinned_effective_values_not_the_on_disk_ones(t
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=started_at,
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
         pin="prd",
     )
@@ -1573,6 +1592,7 @@ def test_manifest_records_a_scoped_validation_and_what_it_left_out(tmp_path: Pat
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc) - timedelta(seconds=5),
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
     )
 
@@ -1860,6 +1880,7 @@ def _finalize_with(root: Path, build_path: Path, run_diagnostics: Diagnostics):
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc),
+        duration_seconds=5.0,
         run_diagnostics=run_diagnostics,
     )
 
@@ -1938,6 +1959,7 @@ def test_the_stages_decide_partial_and_the_metrics_count_them(
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc),
+        duration_seconds=5.0,
         run_diagnostics=run_diagnostics,
         stages=stages,
     )
@@ -1965,6 +1987,7 @@ def test_the_manifest_records_the_deployment_checks_and_whether_it_was_verified(
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc),
+        duration_seconds=5.0,
         run_diagnostics=Diagnostics(),
         checks=checks,
         verified=verified,
@@ -2004,6 +2027,7 @@ def test_the_metrics_count_every_check_and_a_run_failed_only_by_a_check_is_a_ver
         build_path,
         execution_id="11111111-1111-1111-1111-111111111111",
         started_at=datetime.now(timezone.utc),
+        duration_seconds=5.0,
         run_diagnostics=run_diagnostics,
         stages=[stage],
         checks=[ManifestCheckModel(name="e2e", answer="unknown", attempts=1)],

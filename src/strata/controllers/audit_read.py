@@ -27,7 +27,7 @@ from typing import cast
 
 from pydantic import ValidationError as PydanticValidationError
 
-from strata.controllers.audit_run import MANIFEST_FILENAME
+from strata.controllers.deployment_records import MANIFEST_FILENAME, failed_step
 from strata.controllers.git_checkout import ensure_synced_checkout
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.value_controller import resolve_values
@@ -93,12 +93,6 @@ class DeploymentChangeRecord:
     change_reference: ChangeReferenceModel | None
     commit_sha: str | None = None
     failed_step: str | None = None
-
-
-def failed_step(manifest: DeploymentManifestModel) -> str | None:
-    """The step a failed or partial run stopped at: its first failed stage (docs/design/audit-trail.md, "Stages").
-    `None` for a run without one, including a record written before stages were."""
-    return next((stage.name for stage in manifest.stages or [] if stage.status == "failed"), None)
 
 
 def resolve_readable_sink(audit_config: AuditConfigModel | None) -> AuditGitSinkTargetModel:

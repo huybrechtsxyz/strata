@@ -17,6 +17,7 @@ from strata.integrations.capabilities import (
     InfraIntegration,
     KeyValueStoreIntegration,
     ReleaseGateIntegration,
+    ReviewIntegration,
     ScannerIntegration,
     StoreIntegration,
     find_capability_mismatches,
@@ -200,7 +201,7 @@ def test_capability_abcs_covers_every_core_capability_with_a_real_consumer():
     """variables/secrets/features -> StoreIntegration; infrastructure/container ->
     InfraIntegration; audit -> AuditSinkIntegration; scanner -> ScannerIntegration;
     key_value -> KeyValueStoreIntegration; release_gate -> ReleaseGateIntegration;
-    image_findings -> ImageFindingsIntegration."""
+    image_findings -> ImageFindingsIntegration; review -> ReviewIntegration."""
     assert CAPABILITY_ABCS == {
         "variables": StoreIntegration,
         "secrets": StoreIntegration,
@@ -212,6 +213,7 @@ def test_capability_abcs_covers_every_core_capability_with_a_real_consumer():
         "key_value": KeyValueStoreIntegration,
         "release_gate": ReleaseGateIntegration,
         "image_findings": ImageFindingsIntegration,
+        "review": ReviewIntegration,
     }
 
 

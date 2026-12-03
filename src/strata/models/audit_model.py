@@ -95,6 +95,15 @@ class AuditGitSinkTargetModel(PlatformBaseModel):
         "checkout, commits only the files it wrote, never resets, and pushes with the checkout's own credentials, "
         "rebasing and retrying when the branch moved.",
     )
+    readme: bool = Field(
+        default=False,
+        description="Keep a `README.md` in each deployment's folder, rewritten with every record pushed: what runs, "
+        "the last deploy and its plan review, the pin changes since the deploy before it, the last attempt and the "
+        "last 10 runs. Facts from the records only. A README that cannot be written is a warning "
+        "(`audit_readme_failed`).\n\n"
+        "Design notes: docs/design/audit-trail.md, 'The deployment README'. Rendered from the deployment's records "
+        "in the synced checkout and committed with the record; the same rule as `deploy status` decides what runs.",
+    )
 
     @field_validator("branch")
     @classmethod

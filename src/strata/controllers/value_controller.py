@@ -58,6 +58,7 @@ from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.sbom_utils import compose_image_ref, split_image_tag
 from strata.utils.secret_generator import generate_secret, mask_secret
+from strata.utils.secret_values import SecretValues
 from strata.utils.value_tokens import has_value_tokens, resolve_value_tokens
 
 #: Store types resolved without any integration — read directly.
@@ -525,6 +526,23 @@ def resolve_values(
         result.values[key] = value
 
     return result
+
+
+def resolve_secret_values(
+    context: SolutionContext, deployment_name: str, *, version_pin: VersionPins = None
+) -> tuple[SecretValues, int]:
+    """The values of the secrets declared in every environment `deployment_name` reaches, as `resolve_values()`
+    resolves them, for masking text before it leaves strata; and how many could not be resolved here (no access
+    to the store from this machine, say), which the caller reports as it sees fit. Never raises for a value.
+
+    Raises:
+        UsageError: `deployment_name` does not name a real deployment.
+    """
+    deployment = resolve_deployment(context, deployment_name, version_pin=version_pin)
+    _, secrets, _ = merge_environment_models(reachable_environments(context, deployment))
+    resolution = resolve_values(context, deployment_name, sorted(secrets), version_pin=version_pin)
+    found = SecretValues(value for key, value in resolution.values.items() if key in secrets)
+    return found, sum(1 for key in secrets if key not in resolution.values)
 
 
 def _resolve_store_value(

@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Tests for the `copilot` review integration, through GitHub Models (docs/design/ai-output-review.md).
+
+Offline: `strata.integrations.copilot.http_request` is replaced by a scripted fake and `sleep` is injected. The
+shapes follow GitHub's `gh-models` CLI (`internal/azuremodels`).
+"""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from strata.integrations import copilot as copilot_module
+from strata.integrations import registry
+from strata.integrations.copilot import CopilotIntegration
+from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
+from strata.integrations.review_types import ReviewRequest
+from strata.models.integration_model import IntegrationModel
+from strata.utils.transport import NO_RESPONSE, HttpResult
+
+INFERENCE_URL = "https://models.github.ai/inference/chat/completions"
+CATALOG_URL = "https://models.github.ai/catalog/models"
+SCHEMA = {"type": "object", "properties": {"risk": {"type": "string"}}, "required": ["risk"]}
+ANSWER = {"risk": "low"}
+
+
+class _FakeHttp:
+    """Answers each request with the next scripted result and records what was sent."""
+
+    def __init__(self, *results: HttpResult) -> None:
+        self.results = list(results)
+        self.calls: list[SimpleNamespace] = []
+
+    def __call__(self, method, url, *, headers=None, body=None, timeout=30):
+        self.calls.append(SimpleNamespace(method=method, url=url, headers=dict(headers or {}), body=body))
+        if not self.results:
+            raise AssertionError(f"unexpected request: {method} {url}")
+        return self.results.pop(0)
+
+
+def _completion(content: str | None, *, finish_reason: str = "stop", usage: dict | None = None) -> HttpResult:
+    payload = {
+        "model": "openai/gpt-4.1-mini",
+        "choices": [{"index": 0, "finish_reason": finish_reason, "message": {"role": "assistant", "content": content}}],
+        "usage": usage if usage is not None else {"prompt_tokens": 900, "completion_tokens": 40},
+    }
+    return HttpResult(status=200, body=json.dumps(payload))
+
+
+def _document(configuration=None, authentication=None) -> IntegrationModel:
+    spec: dict = {
+        "type": "copilot",
+        "capabilities": ["review"],
+        "configuration": {"model": "openai/gpt-4.1-mini"} if configuration is None else configuration,
+    }
+    if authentication is not None:
+        spec["authentication"] = authentication
+    return IntegrationModel.model_validate({"meta": {"name": "copilot"}, "spec": spec})
+
+
+_TOKEN_AUTH = {"method": "token", "token": {"token": "GITHUB_MODELS_TOKEN"}}
+
+
+@pytest.fixture
+def http(monkeypatch):
+    def install(*results: HttpResult) -> _FakeHttp:
+        fake = _FakeHttp(*results)
+        monkeypatch.setattr(copilot_module, "http_request", fake)
+        return fake
+
+    return install
+
+
+@pytest.fixture
+def no_token_env(monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+
+
+def _integration(document=None, sleeps: list[float] | None = None, **credentials) -> CopilotIntegration:
+    record = sleeps if sleeps is not None else []
+    integration = CopilotIntegration(document or _document(), sleep=record.append)
+    integration.bind_credentials(credentials or {"GITHUB_MODELS_TOKEN": "ghp_test"})
+    return integration
+
+
+def _request() -> ReviewRequest:
+    return ReviewRequest(system="You review plans.", content='{"changes": []}', schema=SCHEMA, max_output_tokens=700)
+
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+
+def test_the_registry_builds_the_class():
+    integration = registry.get("copilot", _document())
+
+    assert isinstance(integration, CopilotIntegration) and integration.model == "openai/gpt-4.1-mini"
+
+
+@pytest.mark.parametrize(
+    ("configuration", "fragment"),
+    [
+        ({}, "configuration.model is required"),
+        ({"model": "m", "endpoint": "x"}, "unknown configuration key(s) endpoint"),
+        ({"model": "m", "organization": "not/an org"}, "must be a GitHub organization name"),
+        ({"model": "m", "http_timeout": 0}, "configuration.http_timeout must be an integer 1-3600"),
+    ],
+)
+def test_invalid_configuration_names_the_key(configuration, fragment):
+    with pytest.raises(IntegrationError, match="integration_configuration_invalid") as raised:
+        CopilotIntegration(_document(configuration))
+    assert fragment in str(raised.value)
+
+
+def test_without_a_document_the_class_builds_and_a_review_says_what_is_missing(http):
+    fake = http()
+    integration = registry.get("copilot")
+
+    assert integration.model is None
+    with pytest.raises(ReviewUnavailableError) as raised:
+        integration.complete(_request())
+    assert raised.value.reason == "not_configured" and not fake.calls
+    with pytest.raises(IntegrationError, match="configuration.model"):
+        integration.check_connection()
+
+
+def test_only_a_token_authenticates():
+    with pytest.raises(IntegrationError, match="'api_key' is not supported"):
+        CopilotIntegration(_document(authentication={"method": "api_key", "api_key": {"api_key": "K"}}))
+    with pytest.raises(IntegrationError, match="username is not used"):
+        CopilotIntegration(_document(authentication={"method": "token", "token": {"token": "T", "username": "u"}}))
+
+
+# ---------------------------------------------------------------------------
+# complete()
+# ---------------------------------------------------------------------------
+
+
+def test_complete_posts_one_chat_completion_with_the_schema(http):
+    fake = http(_completion(json.dumps(ANSWER)))
+    integration = _integration(_document(authentication=_TOKEN_AUTH))
+
+    answer = integration.complete(_request())
+
+    assert answer.data == ANSWER
+    assert (answer.model, answer.input_tokens, answer.output_tokens) == ("openai/gpt-4.1-mini", 900, 40)
+    (call,) = fake.calls
+    assert (call.method, call.url) == ("POST", INFERENCE_URL)
+    assert call.headers["Authorization"] == "Bearer ghp_test"
+    assert json.loads(call.body) == {
+        "model": "openai/gpt-4.1-mini",
+        "messages": [
+            {"role": "system", "content": "You review plans."},
+            {"role": "user", "content": '{"changes": []}'},
+        ],
+        "max_tokens": 700,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "strata_review", "schema": SCHEMA}},
+    }
+
+
+def test_an_organization_bills_the_org_endpoint(http):
+    fake = http(_completion(json.dumps(ANSWER)))
+    document = _document({"model": "openai/gpt-4.1-mini", "organization": "contoso"}, _TOKEN_AUTH)
+
+    _integration(document).complete(_request())
+
+    assert fake.calls[0].url == "https://models.github.ai/orgs/contoso/inference/chat/completions"
+
+
+def test_without_authentication_github_token_is_used(http, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "ghs_from_actions")
+    fake = http(_completion(json.dumps(ANSWER)))
+
+    integration = CopilotIntegration(_document())
+    integration.bind_credentials({})
+    integration.complete(_request())
+
+    assert fake.calls[0].headers["Authorization"] == "Bearer ghs_from_actions"
+
+
+def test_no_token_anywhere_is_unavailable_for_credentials(http, no_token_env):
+    fake = http()
+    integration = CopilotIntegration(_document())
+    integration.bind_credentials({})
+
+    with pytest.raises(ReviewUnavailableError) as raised:
+        integration.complete(_request())
+    assert raised.value.reason == "credentials" and not fake.calls
+
+
+def test_missing_usage_counts_as_zero(http):
+    http(_completion(json.dumps(ANSWER), usage={}))
+
+    answer = _integration(_document(authentication=_TOKEN_AUTH)).complete(_request())
+
+    assert (answer.input_tokens, answer.output_tokens) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("result", "reason"),
+    [
+        (_completion(None, finish_reason="content_filter"), "refused"),
+        (_completion('{"risk": "lo', finish_reason="length"), "truncated"),
+        (_completion("not json"), "invalid_answer"),
+        (_completion("[1, 2]"), "invalid_answer"),
+        (HttpResult(status=200, body="<html>"), "invalid_answer"),
+        (HttpResult(status=200, body=json.dumps({"choices": []})), "invalid_answer"),
+        (HttpResult(status=401, body="{}"), "credentials"),
+        (HttpResult(status=403, body="{}"), "credentials"),
+        (HttpResult(status=404, body="{}"), "api_error"),
+        (HttpResult(status=400, body='{"error": "bad schema"}'), "api_error"),
+    ],
+)
+def test_an_unusable_response_is_unavailable_with_its_reason(http, result, reason):
+    http(result)
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _integration(_document(authentication=_TOKEN_AUTH)).complete(_request())
+    assert raised.value.reason == reason
+
+
+def test_429_and_5xx_are_retried_waiting_as_asked_then_succeed(http):
+    sleeps: list[float] = []
+    fake = http(
+        HttpResult(status=429, body="", headers={"x-ratelimit-timeremaining": "7"}),
+        HttpResult(status=503, body="", headers={"Retry-After": "500"}),
+        _completion(json.dumps(ANSWER)),
+    )
+
+    _integration(_document(authentication=_TOKEN_AUTH), sleeps).complete(_request())
+
+    assert len(fake.calls) == 3 and sleeps == [7.0, 60.0]  # the second wait is capped
+
+
+@pytest.mark.parametrize(
+    ("final", "reason"),
+    [
+        (HttpResult(status=429, body=""), "rate_limited"),
+        (HttpResult(status=502, body=""), "unreachable"),
+        (HttpResult(status=NO_RESPONSE, body="connection reset"), "unreachable"),
+    ],
+)
+def test_retries_run_out_with_the_last_reason(http, final, reason):
+    sleeps: list[float] = []
+    http(final, final, final)
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _integration(_document(authentication=_TOKEN_AUTH), sleeps).complete(_request())
+    assert raised.value.reason == reason and sleeps == [2.0, 4.0]
+
+
+def test_an_error_body_is_quoted_short(http):
+    http(HttpResult(status=422, body="x" * 500))
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _integration(_document(authentication=_TOKEN_AUTH)).complete(_request())
+    assert str(raised.value).endswith("x" * 200)
+
+
+# ---------------------------------------------------------------------------
+# check_connection()
+# ---------------------------------------------------------------------------
+
+
+def test_check_connection_finds_the_model_in_the_catalog(http):
+    catalog = [{"id": "openai/gpt-4.1"}, {"id": "openai/gpt-4.1-mini"}]
+    fake = http(HttpResult(status=200, body=json.dumps(catalog)))
+    document = _document({"model": "openai/gpt-4.1-mini", "organization": "contoso"}, _TOKEN_AUTH)
+
+    lines = _integration(document).check_connection()
+
+    assert lines == [
+        "review: GitHub Models accepted the token; model openai/gpt-4.1-mini is in the catalog, billed to contoso"
+    ]
+    assert (fake.calls[0].method, fake.calls[0].url) == ("GET", CATALOG_URL)
+
+
+def test_check_connection_reports_a_model_not_in_the_catalog(http):
+    http(HttpResult(status=200, body=json.dumps([{"id": "openai/gpt-4.1"}])))
+    with pytest.raises(IntegrationError, match="not in the GitHub Models catalog"):
+        _integration(_document(authentication=_TOKEN_AUTH)).check_connection()
+
+
+def test_check_connection_reports_a_rejected_token_as_credentials(http):
+    http(HttpResult(status=401, body="{}"))
+    with pytest.raises(IntegrationCredentialError):
+        _integration(_document(authentication=_TOKEN_AUTH)).check_connection()
+
+
+def test_check_connection_without_a_token_is_a_credential_error(http, no_token_env):
+    integration = CopilotIntegration(_document())
+    integration.bind_credentials({})
+    with pytest.raises(IntegrationCredentialError):
+        integration.check_connection()

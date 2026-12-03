@@ -19,6 +19,7 @@ so) — called via `getattr(..., None)` so the loop stays tool-agnostic
 Compose/Helm to implement methods they have no use for.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -52,6 +53,7 @@ from strata.controllers.integration_resolution import (
     resolve_output_store_integration,
 )
 from strata.controllers.pinnable_targets import pinnable_targets
+from strata.controllers.plan_review import PlannedStep, discard_review, file_sha256
 from strata.controllers.policy_results import append_policy_result, image_tag_policy_result
 from strata.controllers.security_gate_controller import evaluate_security_gates
 from strata.controllers.solution_context import SolutionContext
@@ -130,6 +132,7 @@ from strata.utils.dependency_order import upstream_of
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import SystemError, UsageError
 from strata.utils.layout import helm_cache_dir
+from strata.utils.secret_values import MIN_SECRET_LENGTH, SecretValues
 from strata.utils.terraform_outputs import read_declared_outputs
 from strata.utils.transport import CommandResult
 from strata.utils.value_tokens import (
@@ -144,7 +147,7 @@ from strata.utils.value_tokens import (
 #: would otherwise turn redaction into a scattergun replace that corrupts
 #: unrelated, innocuous output. Same accepted tradeoff tools like GitHub
 #: Actions' own log masking make.
-_MIN_REDACT_LENGTH = 6
+_MIN_REDACT_LENGTH = MIN_SECRET_LENGTH
 
 #: How many trailing lines of a failed command's stdout and stderr go into its error message.
 _FAILURE_TAIL_LINES = 10
@@ -222,6 +225,59 @@ def tf_var_env(resolved: ValueResolution, prefix: str | None) -> dict[str, str]:
     if prefix is None:
         return {}
     return {f"{prefix}{key}": value for key, value in resolved.values.items()}
+
+
+#: Written next to `<step>.tfplan` by every saved plan (docs/design/ai-output-review.md, P1): the plan as the tool's
+#: own JSON, for the plan review. Holds every value in clear text, as the saved plan does: never published.
+PLAN_DOCUMENT_SUFFIX = ".plan.json"
+
+
+def _write_plan_document(
+    integration: InfraIntegration,
+    path: Path,
+    step_name: str,
+    env: Mapping[str, str] | None,
+    *,
+    timeout_kwargs: Mapping[str, int],
+    on_step: Callable[[str], None],
+    redact: Callable[[str], str],
+    diagnostics: Diagnostics,
+) -> PlannedStep:
+    """Write `<step>.plan.json` from the plan just saved; a failure is a warning, never a failed deploy.
+
+    The plan succeeded and is what `deploy apply` applies; the document is only input for the review. It is written
+    to a temporary file and renamed, so a reader never sees half of one, and it is never streamed. Returns the step
+    as the review sees it: its document, or why it has none.
+    """
+    try:
+        document = integration.plan_document(path, f"{step_name}.tfplan", env=env, **timeout_kwargs)
+    except IntegrationError as exc:
+        problem = f"no plan document — {redact(str(exc))}"
+        diagnostics.warning(f"Step '{step_name}': {problem}", location=step_name, code="plan_document_unavailable")
+        return PlannedStep(step_name, integration.TYPE, problem=problem)
+    if document is None:
+        return PlannedStep(step_name, integration.TYPE)
+    try:
+        parsed = json.loads(document)
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, dict) or "format_version" not in parsed:
+        problem = "no plan document — the tool's output is not a JSON plan"
+        diagnostics.warning(f"Step '{step_name}': {problem}", location=step_name, code="plan_document_unavailable")
+        return PlannedStep(step_name, integration.TYPE, problem=problem)
+    target = path / f"{step_name}{PLAN_DOCUMENT_SUFFIX}"
+    temporary = target.with_name(f"{target.name}.tmp")
+    try:
+        temporary.write_text(document, encoding="utf-8")
+        os.replace(temporary, target)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        problem = f"no plan document — it could not be written ({exc.strerror or type(exc).__name__})"
+        diagnostics.warning(f"Step '{step_name}': {problem}", location=step_name, code="plan_document_unavailable")
+        return PlannedStep(step_name, integration.TYPE, problem=problem)
+    on_step(f"wrote plan document for step '{step_name}' ({target.name})")
+    return PlannedStep(step_name, integration.TYPE, document=target)
 
 
 def _timeout_kwargs(step: ProvisioningStepModel, stage: DeploymentStageModel | None, phase: str) -> dict[str, int]:
@@ -1121,6 +1177,8 @@ def deploy_run(
     on_tool: Callable[[str, IntegrationReadiness], None] | None = None,
     stage_log: StageLog | None = None,
     verify: bool = True,
+    on_plan: Callable[[PlannedStep], None] | None = None,
+    secret_values_out: SecretValues | None = None,
 ) -> Diagnostics:
     """Execute `deployment_name`'s workspace provisioners against `build_path`
     (already rendered by a prior `build run` — this never re-renders it).
@@ -1241,6 +1299,13 @@ def deploy_run(
             post-deploy-verification.md, D3); a check that ends in an error stops the run like a failed step. `False` is
             `--no-verify`. Under `destroy` the `when: [destroy]` checks run after each step's destroy, reading
             `${output:}` from the output store (D6); `dry_run`/`smoke_test` only name the checks.
+        on_plan: Called once per step whose plan (or a container step's preview) succeeded, with the step as the
+            plan review reads it: its `<step>.plan.json`, or why it has none (docs/design/ai-output-review.md, P2).
+            Never called under `destroy`. Every run that plans removes the previous review from `build_path` first,
+            whether or not it reviews (`plan_review.discard_review()`).
+        secret_values_out: Filled with every secret value this run masks: the resolved secrets, the security gates'
+            credentials and each sensitive step output, as they become known. The plan review masks its names with
+            it and checks its payload against it (docs/design/ai-output-review.md, P3).
 
     Returns:
         Diagnostics accumulated while resolving values, preflight-
@@ -1271,6 +1336,10 @@ def deploy_run(
     index = context.controller.index
 
     deployment, workspace = resolve_deployment_workspace(context, deployment_name, version_pin=pin)
+
+    # A review describes the plans beside it; plans made again (or a destroy) leave it describing nothing.
+    if not (use_saved_plan or smoke_test or stop_after is not None):
+        discard_review(build_path)
 
     # Cross-run step-output persistence (docs/work/cross-run-step-output-
     # delivery.md) — `None` when the workspace configures no
@@ -1354,12 +1423,10 @@ def deploy_run(
     # free — `resolve_module_values()`/`resolve_compose_values()` derive
     # those from `${secret:KEY}` tokens resolved against this exact same
     # `resolved.values` dict, so no second mechanism is needed.
-    secret_values = {v for k, v in resolved.values.items() if k in secrets and len(v) >= _MIN_REDACT_LENGTH}
-
-    def _redact(text: str) -> str:
-        for value in secret_values:
-            text = text.replace(value, "***")
-        return text
+    # The caller's set when it passed one: the plan review masks with it after the run (docs/design/ai-output-review.md).
+    secret_values = secret_values_out if secret_values_out is not None else SecretValues()
+    secret_values.update(v for k, v in resolved.values.items() if k in secrets)
+    _redact = secret_values.redact
 
     # Security gates (docs/design/security-gates.md D5): after values resolve, before any step.
     if not destroy and (workspace.spec.release_gate_policy is not None or workspace.spec.image_gate_policy is not None):
@@ -1368,8 +1435,7 @@ def deploy_run(
         else:
 
             def _add_secret(value: str) -> None:
-                if len(value) >= _MIN_REDACT_LENGTH:
-                    secret_values.add(value)
+                secret_values.add(value)
 
             gates = evaluate_security_gates(
                 context,
@@ -1907,6 +1973,8 @@ def deploy_run(
             if not diagnostics.ok:
                 return diagnostics
             log.end_phase()
+            if on_plan is not None and dry_run:
+                on_plan(PlannedStep(step.name, integration.TYPE))
             if report_store is not None and not dry_run:
                 # A container step has no outputs, only a report record: the secrets its modules used.
                 try:
@@ -2159,6 +2227,8 @@ def deploy_run(
 
         if not use_saved_plan:
             log.phase("plan")
+            # A document that failed to refresh must never sit beside a newer saved plan.
+            (path / f"{step.name}{PLAN_DOCUMENT_SUFFIX}").unlink(missing_ok=True)
             plan_seen: list[bool] = []
 
             def _watching_plan(
@@ -2197,6 +2267,8 @@ def deploy_run(
                 # only ever calls `plan_or_warn()` inside its own `dry_run`
                 # branch and goes straight to `deploy()` otherwise.
                 if dry_run:
+                    if on_plan is not None:
+                        on_plan(PlannedStep(step.name, integration.TYPE))
                     continue
                 diagnostics.error(
                     f"Step '{step.name}': plan is required before apply, but no plan preview is available for "
@@ -2209,6 +2281,28 @@ def deploy_run(
                     f"Step '{step.name}': plan failed — {_failure_detail(plan_result, _redact)}", location=step.name
                 )
                 return diagnostics
+            planned = PlannedStep(step.name, integration.TYPE)
+            if integration.SUPPORTS_SAVED_PLAN:
+                planned = _write_plan_document(
+                    integration,
+                    path,
+                    step.name,
+                    env,
+                    timeout_kwargs=_timeout_kwargs(step, deployment_stage, "plan"),
+                    on_step=_step,
+                    redact=_redact,
+                    diagnostics=diagnostics,
+                )
+            if on_plan is not None:
+                saved_plan = path / f"{step.name}.tfplan"
+                if integration.SUPPORTS_SAVED_PLAN and saved_plan.is_file():
+                    # Which saved plan the review is about, so `deploy apply` can tell it applies that one (P4b).
+                    planned = replace(
+                        planned,
+                        plan_file=os.path.relpath(saved_plan, build_path).replace(os.sep, "/"),
+                        plan_sha256=file_sha256(saved_plan),
+                    )
+                on_plan(planned)
 
             if dry_run:
                 # A tool that does not stream its preview (a script's `would run: ...`) would otherwise show nothing.
@@ -2252,9 +2346,7 @@ def deploy_run(
         )
         # A sensitive output reaches later steps as an argument or env value, so it is masked like a secret from here on.
         secret_values.update(
-            value
-            for key, value in step_outputs[step.name].items()
-            if key in step_sensitive_outputs[step.name] and len(value) >= _MIN_REDACT_LENGTH
+            value for key, value in step_outputs[step.name].items() if key in step_sensitive_outputs[step.name]
         )
         collected_at = datetime.now(timezone.utc)
         if output_store is not None:
@@ -2444,12 +2536,7 @@ def deploy_verify(
     diagnostics.extend(resolved.diagnostics)
     if not resolved.diagnostics.ok:
         return diagnostics, report
-    secret_values = {v for k, v in resolved.values.items() if k in secrets and len(v) >= _MIN_REDACT_LENGTH}
-
-    def _redact(text: str) -> str:
-        for value in secret_values:
-            text = text.replace(value, "***")
-        return text
+    _redact = SecretValues(v for k, v in resolved.values.items() if k in secrets).redact
 
     every_block = [block for _, _, block in blocks] + ([deployment_block] if deployment_block is not None else [])
     backend = resolve_output_store_integration(context.controller.index, workspace)

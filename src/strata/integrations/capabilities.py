@@ -26,6 +26,7 @@ from strata.integrations.resolved_context import (
     SecretMetadata,
     ValueResolution,
 )
+from strata.integrations.review_types import ReviewAnswer, ReviewRequest
 from strata.integrations.security_findings import ImageLookup, ImageRef, ReleaseGateOutcome, ReleaseGateRequest
 from strata.models.integration_model import Capability
 from strata.models.namespace_model import NamespaceModel
@@ -582,6 +583,23 @@ class InfraIntegration(Integration):
             diagnostics.warning(f"no plan preview available for '{self.name}' — {exc}", location=location)
             return None
 
+    def plan_document(
+        self, path: Path, plan_file: str, *, env: Mapping[str, str] | None = None, timeout: int = 600
+    ) -> str | None:
+        """The saved plan `plan_file` as the tool's own JSON, for the plan review (docs/design/ai-output-review.md, P1).
+
+        Called right after a successful `plan()`, while the working directory is initialised. The document holds
+        every value in clear text, as the saved plan does: an implementation must never stream it.
+
+        Returns:
+            The document, or `None` when the tool has no such form (the default).
+
+        Raises:
+            strata.integrations.errors.IntegrationError: The tool has the form but could not produce it.
+        """
+        del path, plan_file, env, timeout
+        return None
+
     def plan_destroy(self, path: Path, **kwargs: Any) -> CommandResult:
         """Preview what `destroy()` would remove from `path`, changing nothing and writing no file.
 
@@ -711,6 +729,25 @@ class ImageFindingsIntegration(Integration):
         """
 
 
+class ReviewIntegration(Integration):
+    """Capability: `review`. One call to a model for an advisory review (docs/design/ai-output-review.md).
+
+    The only part that differs between providers. The prompt, the input and the answer's schema come in the request;
+    the model comes from the class's own Integration document. The answer never decides anything: the engine
+    validates it and may only use it to ask for a person.
+    """
+
+    @abstractmethod
+    def complete(self, request: ReviewRequest) -> ReviewAnswer:
+        """Send `request` and return the model's answer, parsed as JSON.
+
+        Raises:
+            strata.integrations.errors.ReviewUnavailableError: For every failure, with its `reason`: the provider's
+                package is not installed, no or rejected credentials, unreachable, rate limited, the model refused,
+                the answer was cut off or is not a JSON object.
+        """
+
+
 class CredentialedIntegration(Integration):
     """Not a capability: an integration whose `spec.authentication` keys strata resolves before use.
 
@@ -768,6 +805,7 @@ CAPABILITY_ABCS: dict[str, type[Integration]] = {
     Capability.KEY_VALUE: KeyValueStoreIntegration,
     Capability.RELEASE_GATE: ReleaseGateIntegration,
     Capability.IMAGE_FINDINGS: ImageFindingsIntegration,
+    Capability.REVIEW: ReviewIntegration,
 }
 
 
