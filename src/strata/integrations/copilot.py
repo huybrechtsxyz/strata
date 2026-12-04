@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""GitHub Copilot's models as a `review` integration, through GitHub Models (docs/design/ai-output-review.md).
+"""GitHub Copilot's models as a `review` integration (docs/design/ai-output-review.md).
 
-A plain HTTP call: no extra package. The request and response shapes follow GitHub's own `gh-models` CLI
-(`internal/azuremodels`): `POST https://models.github.ai/inference/chat/completions`, or
-`/orgs/<organization>/inference/chat/completions` to bill an organization, with a bearer token and an
-OpenAI-style chat completion body; the catalog is `GET https://models.github.ai/catalog/models`.
+Two platforms, chosen by `configuration.platform` (docs/work/copilot-cli-review.md C1), never by what is on PATH:
 
-Credentials: a `token` key reference, or without an `authentication` block `GITHUB_TOKEN` (in GitHub Actions, the
-job's own token), then `GH_TOKEN`. Which permission the token needs is still to be confirmed against GitHub's
-documentation (the work doc tracks it).
-
-The answer is asked for with `response_format: json_schema`; strata validates it again anyway, since not every
-model honours the format.
+- `models` (the default): GitHub Models, a plain HTTP call with no extra package. The request and response shapes
+  follow GitHub's own `gh-models` CLI (`internal/azuremodels`): `POST https://models.github.ai/inference/chat/completions`,
+  or `/orgs/<organization>/inference/chat/completions` to bill an organization, with a bearer token and an
+  OpenAI-style chat completion body; the catalog is `GET https://models.github.ai/catalog/models`. Credentials: a
+  `token` key reference, or without an `authentication` block `GITHUB_TOKEN` (in GitHub Actions, the job's own
+  token), then `GH_TOKEN`. The answer is asked for with `response_format: json_schema`; strata validates it again
+  anyway, since not every model honours the format.
+- `cli`: the GitHub Copilot CLI, signed in to `configuration.host` (`github.com`, or a GHE.com tenant with data
+  residency, where GitHub Models is not offered). Credentials: a `token` key reference, or without an
+  `authentication` block `COPILOT_GITHUB_TOKEN`, else the CLI's own `copilot login`; never `GITHUB_TOKEN` or
+  `GH_TOKEN` (C4). The run itself is not built yet (the work doc's Phase 2).
 """
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
@@ -23,7 +26,7 @@ from typing import Any, ClassVar
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
 from strata.integrations.model_review import COMMON_CONFIGURATION_KEYS, ModelReviewIntegration, parse_answer_object
 from strata.integrations.review_types import ReviewAnswer, ReviewRequest
-from strata.models.integration_model import Capability, IntegrationModel
+from strata.models.integration_model import Capability, IntegrationModel, IntegrationSpecModel
 from strata.utils.transport import NO_RESPONSE, HttpResult, http_request
 
 _ROOT = "https://models.github.ai"
@@ -36,15 +39,39 @@ _MAX_RETRY_AFTER = 60
 _BODY_PREVIEW = 200
 _ORGANIZATION_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
 
+#: `configuration.platform`, and the transport each one is reached over (C1).
+_PLATFORMS = ("models", "cli")
+_PLATFORM_TRANSPORT = {"models": "http", "cli": "cli"}
+#: The CLI's host when `configuration.host` is left out (C3).
+_DEFAULT_HOST = "github.com"
+#: A host name only: dot-separated labels of letters, digits and inner hyphens; no scheme, port, path or user (C3).
+_HOST = re.compile(
+    r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
+)
+#: On `cli` the model is a command-line argument, so only these characters (C5).
+_CLI_MODEL = re.compile(r"[A-Za-z0-9._:-]+")
+#: Without an `authentication` block, `cli` reads only this variable; `GITHUB_TOKEN` and `GH_TOKEN` are never
+#: forwarded, since in GitHub Actions they hold the job's token, which has no Copilot entitlement (C4).
+_CLI_TOKEN_ENV_VAR = "COPILOT_GITHUB_TOKEN"
+#: A classic personal access token, which the Copilot CLI does not accept (C4).
+_CLASSIC_PAT_PREFIX = "ghp_"
+_CLASSIC_PAT_MESSAGE = (
+    "a classic personal access token (ghp_) is not accepted by the Copilot CLI: use a fine-grained token with the "
+    "Copilot Requests permission, or sign in with `copilot login`"
+)
+#: Until the run is built (docs/work/copilot-cli-review.md, Phase 2), a `cli` document is accepted and checked, and
+#: a review on it is skipped saying so.
+_CLI_NOT_BUILT = "platform: cli is not available in this version of strata yet"
+
 
 class CopilotIntegration(ModelReviewIntegration):
-    """GitHub Copilot's models, through GitHub Models, behind strata's provider-neutral `review` capability."""
+    """GitHub Copilot's models, through GitHub Models or the Copilot CLI, behind strata's `review` capability."""
 
     TYPE: ClassVar[str] = "copilot"
     CAPABILITIES: ClassVar[frozenset[str]] = frozenset({Capability.REVIEW})
-    TRANSPORTS: ClassVar[frozenset[str]] = frozenset({"http"})
-    COMMAND: ClassVar[str | None] = None
-    CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {"organization"}
+    TRANSPORTS: ClassVar[frozenset[str]] = frozenset({"http", "cli"})
+    COMMAND: ClassVar[str | None] = "copilot"
+    CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {"platform", "organization", "host"}
 
     def __init__(
         self,
@@ -58,26 +85,84 @@ class CopilotIntegration(ModelReviewIntegration):
             sleep: Injected for tests; the registry passes only `config`.
 
         Raises:
-            IntegrationError: `integration_configuration_invalid` - an unknown or invalid configuration key, a
-                missing model, or an authentication method or field GitHub Models cannot use.
+            IntegrationError: `integration_configuration_invalid` - an unknown or invalid configuration key, a key
+                the platform does not use, a missing model, a `spec.transport` that contradicts the platform, or an
+                authentication method or field the platform cannot use.
         """
         super().__init__(config)
         self._sleep = sleep
         settings = self._settings
+        configuration = (config.spec.configuration or {}) if config is not None else {}
+        self._platform = settings.choice("platform", _PLATFORMS, default="models") or "models"
         self._organization = settings.optional_text("organization")
-        if self._organization is not None and not set(self._organization) <= _ORGANIZATION_CHARACTERS:
-            settings.invalid("configuration.organization must be a GitHub organization name")
+        self._host = settings.optional_text("host")
+        if self._platform == "models":
+            if self._host is not None:
+                settings.invalid("configuration.host is only used with platform: cli")
+            if self._organization is not None and not set(self._organization) <= _ORGANIZATION_CHARACTERS:
+                settings.invalid("configuration.organization must be a GitHub organization name")
+        else:
+            if self._organization is not None:
+                settings.invalid("configuration.organization is only used with platform: models")
+            if "max_retries" in configuration:
+                settings.invalid(
+                    "configuration.max_retries is not used with platform: cli: the CLI retries its own requests"
+                )
+            if self._host is not None and not _HOST.fullmatch(self._host):
+                settings.invalid(
+                    "configuration.host must be a host name only, such as contoso.ghe.com: no scheme, port or path"
+                )
+            if self._model is not None and not _CLI_MODEL.fullmatch(self._model):
+                settings.invalid(
+                    "configuration.model must be a Copilot model id (letters, digits, '.', '_', ':' and '-')"
+                )
+        configured_transport = config.spec.transport if config is not None else None
+        expected_transport = _PLATFORM_TRANSPORT[self._platform]
+        if configured_transport is not None and configured_transport != expected_transport:
+            settings.invalid(
+                f"spec.transport '{configured_transport}' contradicts platform: {self._platform}, which is reached "
+                f"over {expected_transport}; leave spec.transport out"
+            )
         auth = config.spec.authentication if config is not None else None
         if auth is not None:
             if auth.method != "token":
                 settings.invalid(f"authentication method '{auth.method}' is not supported (use token)")
             if auth.token is not None and auth.token.username is not None:
-                settings.invalid("authentication.token.username is not used by GitHub Models")
+                settings.invalid("authentication.token.username is not used by GitHub Copilot")
+
+    @classmethod
+    def document_transports(cls, spec: IntegrationSpecModel) -> frozenset[str]:
+        """The platform's one transport (C1), so `strata validate` treats a `models` document as networked."""
+        platform = (spec.configuration or {}).get("platform", "models")
+        transport = _PLATFORM_TRANSPORT.get(platform) if isinstance(platform, str) else None
+        return frozenset({transport}) if transport is not None else cls.TRANSPORTS
+
+    @property
+    def platform(self) -> str:
+        """`models` or `cli`."""
+        return self._platform
+
+    @property
+    def host(self) -> str | None:
+        """The host the Copilot CLI signs in to (`github.com` unless `configuration.host` names one); `None` on
+        `models`, which is a github.com service."""
+        if self._platform != "cli":
+            return None
+        return (self._host or _DEFAULT_HOST).lower()
+
+    @property
+    def transport(self) -> str:
+        """The platform's transport, never chosen by what is on PATH: installing the Copilot CLI must not move a
+        `models` document's reviews to another service, billing and data path (C1, D7)."""
+        return _PLATFORM_TRANSPORT[self._platform]
 
     @property
     def endpoint(self) -> str:
-        """GitHub Models' inference URL; the organization's when `configuration.organization` bills one. No setting
-        moves it: GitHub Models is a github.com service. A proxy comes from `HTTPS_PROXY`, as for every request."""
+        """On `models`, GitHub Models' inference URL; the organization's when `configuration.organization` bills one.
+        No setting moves it: GitHub Models is a github.com service. A proxy comes from `HTTPS_PROXY`, as for every
+        request. On `cli`, `https://<host>`, where the CLI signs in; the inference URL behind it is the CLI's own."""
+        if self._platform == "cli":
+            return f"https://{self.host}"
         path = f"orgs/{self._organization}/{_INFERENCE_PATH}" if self._organization else _INFERENCE_PATH
         return f"{_ROOT}/{path}"
 
@@ -85,15 +170,24 @@ class CopilotIntegration(ModelReviewIntegration):
     # Transport
     # ------------------------------------------------------------------
 
-    def _token(self) -> str:
-        """The bearer token; `ReviewUnavailableError("credentials")` when there is none."""
+    def _referenced_token(self) -> str | None:
+        """The `token` key reference's value; None without an `authentication` block.
+
+        Raises:
+            ReviewUnavailableError: `credentials` - the reference was not resolved.
+        """
         auth = self.config.spec.authentication if self.config is not None else None
-        if auth is not None and auth.token is not None:
-            value = self._credentials.get(auth.token.token)
-            if not value:
-                raise ReviewUnavailableError(
-                    "credentials", f"{self.name}: the token '{auth.token.token}' was not resolved"
-                )
+        if auth is None or auth.token is None:
+            return None
+        value = self._credentials.get(auth.token.token)
+        if not value:
+            raise ReviewUnavailableError("credentials", f"{self.name}: the token '{auth.token.token}' was not resolved")
+        return value
+
+    def _token(self) -> str:
+        """GitHub Models' bearer token; `ReviewUnavailableError("credentials")` when there is none."""
+        value = self._referenced_token()
+        if value is not None:
             return value
         for name in _TOKEN_ENV_VARS:
             value = os.environ.get(name)
@@ -102,6 +196,21 @@ class CopilotIntegration(ModelReviewIntegration):
         raise ReviewUnavailableError(
             "credentials", f"{self.name}: no token: set an authentication block, or GITHUB_TOKEN or GH_TOKEN"
         )
+
+    def _cli_token(self) -> str | None:
+        """The token the Copilot CLI is given as `COPILOT_GITHUB_TOKEN`: the key reference's, else that variable's
+        own; None leaves the CLI to its own `copilot login`. `GITHUB_TOKEN` and `GH_TOKEN` are never read (C4).
+
+        Raises:
+            ReviewUnavailableError: `credentials` - the reference was not resolved, or the token is a classic
+                personal access token, which the CLI would reject with a bare 401.
+        """
+        value = self._referenced_token()
+        if value is None:
+            value = os.environ.get(_CLI_TOKEN_ENV_VAR) or None
+        if value is not None and value.startswith(_CLASSIC_PAT_PREFIX):
+            raise ReviewUnavailableError("credentials", f"{self.name}: {_CLASSIC_PAT_MESSAGE}")
+        return value
 
     def _headers(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"}
@@ -124,6 +233,9 @@ class CopilotIntegration(ModelReviewIntegration):
     def complete(self, request: ReviewRequest) -> ReviewAnswer:
         """One chat completion; the answer is the first choice's message, parsed as JSON."""
         model = self._required_model()
+        if self._platform == "cli":
+            self._cli_token()
+            raise ReviewUnavailableError("not_installed", f"{self.name}: {_CLI_NOT_BUILT}")
         headers = self._headers(self._token())
         body = {
             "model": model,
@@ -194,6 +306,12 @@ class CopilotIntegration(ModelReviewIntegration):
             model = self._required_model()
         except ReviewUnavailableError as error:
             raise IntegrationError(str(error)) from None
+        if self._platform == "cli":
+            try:
+                self._cli_token()
+            except ReviewUnavailableError as error:
+                raise IntegrationCredentialError(str(error)) from None
+            raise IntegrationError(f"{self.name}: {_CLI_NOT_BUILT}")
         try:
             headers = self._headers(self._token())
         except ReviewUnavailableError as error:

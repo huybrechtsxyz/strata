@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from strata.integrations.errors import IntegrationError
-from strata.models.integration_model import IntegrationModel
+from strata.models.integration_model import IntegrationModel, IntegrationSpecModel
 from strata.models.provisioning_model import ProvisionerModel
 from strata.utils.transport import (
     EXECUTABLE_NOT_FOUND,
@@ -118,6 +118,14 @@ class Integration(ABC):
             )
         self.config = config
         self._transport: str | None = None
+
+    @classmethod
+    def document_transports(cls, spec: IntegrationSpecModel) -> frozenset[str]:
+        """The transports a document of this class can be reached over, read from the document alone (no
+        construction, no PATH), for `strata validate`'s class-only checks. `TRANSPORTS` unless a class chooses its
+        transport from its own configuration (`copilot`'s `platform`)."""
+        del spec
+        return cls.TRANSPORTS
 
     def bind(self, provisioner: ProvisionerModel) -> None:
         """Optional: give this instance provisioner-specific context it

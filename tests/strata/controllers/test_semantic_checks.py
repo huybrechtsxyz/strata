@@ -2032,6 +2032,16 @@ def test_spec_version_with_a_networked_transport_is_an_error(tmp_path):
     assert len(_version_findings(_resolve(root))) == 1
 
 
+def test_spec_version_follows_copilots_platform(tmp_path):
+    """`copilot` declares http and cli; its `configuration.platform` decides which one a document uses
+    (docs/work/copilot-cli-review.md C1)."""
+    root = _base_solution(tmp_path)
+    _versioned_integration(root, "copilot-models", "copilot", "  configuration: {model: m}\n")
+    _versioned_integration(root, "copilot-cli", "copilot", "  configuration: {model: m, platform: cli}\n")
+    [message] = _version_findings(_resolve(root))
+    assert "'copilot-models'" in message and "over http" in message
+
+
 # ---------------------------------------------------------------------------
 # Disabled integrations (docs/design/integration-readiness.md, "Where it runs")
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # Copilot Review Through the Copilot CLI — Work
 
-- Status: draft — Phase 0 go on Windows; the Linux runs and three open questions remain
+- Status: draft — Phase 0 go on Windows (Linux and three open questions remain); Phase 1 built
 - Last updated: 2026-12-04
 
 ## Overview
@@ -31,7 +31,8 @@ integrations"), principle 5 and D7.
 
 ## Current Design / Progress
 
-Decisions C1–C15. None is built. Phase 0 revised C6–C11 and added C15.
+Decisions C1–C15. Phase 0 revised C6–C11 and added C15. Phase 1 built the configuration (C1, C3, C4, C5's model
+check, C14); the run (C6–C11, C15) and the version and check (C12, C13) are not built.
 
 ### Phase 0 findings
 
@@ -162,8 +163,8 @@ The inference URL behind it is the CLI's own and not reported.
 reasons: every answer records which model gave it, and a review that silently changes model when the tenant's routing
 changes is not reproducible. The value is checked against `[A-Za-z0-9._:-]+`, since it is an argument (C6). The
 answer's `model` is what the CLI reports (`assistant.message.data.model`, **verified** from the schema), else the
-configured one. A model the tenant does not offer exits 0 with
-one line on stderr and no events **(observed)**, so it is mapped from stderr (C10).
+configured one. A model the tenant does not offer exits 1 with
+one line on stderr and no events **(verified, c6)**, so it is mapped from stderr (C10).
 
 ### C6 — The request goes in files; the command line holds no data
 
@@ -408,6 +409,22 @@ combination; `platform: models` documents unchanged (the existing tests pass unt
 with `platform: cli`, even with `copilot` on `PATH`; `endpoint` is `https://<host>`; a `ghp_` token is `credentials`
 before anything runs.
 
+**Done (2026-12-04).** As planned, with these choices made while building it:
+
+- **`spec.transport` is checked in `__init__`**, as `integration_configuration_invalid`, so `integration list` and
+  every preflight report it with the other configuration errors; `transport` then returns the platform's.
+- **`strata validate` follows the platform.** Its class-only check of `spec.version` (`_check_integration_versions`)
+  let any class that declares `cli` through; with `TRANSPORTS = {"http", "cli"}` that would have stopped flagging a
+  `spec.version` on a `models` document. A classmethod `Integration.document_transports(spec)` (default `TRANSPORTS`)
+  reads the transport from the document without constructing it; `copilot` returns the platform's.
+- **The token**: `_token()` stays GitHub Models'; `_cli_token()` returns the key reference's value, else
+  `COPILOT_GITHUB_TOKEN`, else `None` (the CLI's own sign-in), and refuses a `ghp_` value from either source.
+- **Until Phase 2**, a review on `cli` checks the model and the token, then is skipped as `not_installed` ("not
+  available in this version of strata yet"); `integration check` says the same. Readiness already treats a `cli`
+  document as a local tool: `copilot` on `PATH`, `spec.version` read with `--version`.
+- `docs/config/integration.md` documents `platform: cli`, `host` and the token kinds, with a GHE.com example, and
+  says the run is not in this version yet (Phase 4 removes that sentence).
+
 ### Phase 2 — The run
 
 | File                                   | Change                                                                                       |
@@ -493,7 +510,9 @@ services" line names the `cli` path too.
 ## Remaining Work / Open Questions
 
 - **Phase 0**: go on Windows; Linux and Q6 remain (see Phase 0's "Still to do").
-- **Phases 1–4**: not started. Phase 1 can start; Phase 2's run waits on the Linux go.
+- **Phase 1**: done (configuration only; a `cli` review is skipped until Phase 2).
+- **Phases 2–4**: not started. Phase 2 can be built against the fixtures; its end-to-end confidence waits on the
+  Linux go.
 
 Open questions, for Phase 0:
 
@@ -541,6 +560,10 @@ Open questions, for Phase 0:
   `view` are the fallback), C7 (`--available-tools=`), C10 (an unknown model exits 1; the answer must be the whole
   message, 7 of 8 were), C11 (no tokens or credits in the JSON output, only `premiumRequests` in the `result` line),
   C15 (what a refused read looks like). Q3 partly answered. Seven masked fixtures added. Left: Linux, Q4, Q6, Q7.
+- 2026-12-04: Phase 1 built: `platform`, `host`, the per-platform keys, the transport following the platform, the
+  `cli` token rules (no `GITHUB_TOKEN`/`GH_TOKEN`, no `ghp_`), and the config docs. Added
+  `Integration.document_transports()` so `strata validate` still flags `spec.version` on a `models` document. A
+  `cli` review is skipped as `not_installed` until Phase 2. C5 corrected: an unknown model exits 1.
 
 [residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/feature-overview-for-github-enterprise-cloud-with-data-residency
 [copilot-residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency

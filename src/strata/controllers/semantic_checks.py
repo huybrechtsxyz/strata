@@ -1657,9 +1657,10 @@ def _check_integration_versions(index: DocumentIndex) -> Diagnostics:
             integration_class = get_integration_class(spec.type)
         except IntegrationError:
             continue
-        if "cli" in integration_class.TRANSPORTS and spec.transport in (None, "cli"):
+        transports = integration_class.document_transports(spec)
+        if "cli" in transports and spec.transport in (None, "cli"):
             continue
-        transport = spec.transport or ", ".join(sorted(integration_class.TRANSPORTS))
+        transport = spec.transport or ", ".join(sorted(transports))
         diagnostics.error(
             f"Integration '{entry.ref.name}': spec.version '{spec.version}' cannot be checked - type "
             f"'{spec.type}' is reached over {transport}, not a local CLI whose version strata can read. "
