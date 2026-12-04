@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Workspace (kind: workspace) &mdash; strata 2.14.0 documentation</title>
+  <title>Workspace (kind: workspace) &mdash; strata 2.15.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=7bb62513"></script>
+      <script src="../_static/documentation_options.js?v=0a636f4a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -227,7 +227,29 @@ image gates and <code class="docutils literal notranslate"><span class="pre">ima
 images modules declare.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">spec.provisioner_lock_policy</span></code> — fail <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> when a Terraform or OpenTofu provisioner has no
 <code class="docutils literal notranslate"><span class="pre">.terraform.lock.hcl</span></code>, or one that does not lock every provider it declares (see “Provisioner lock policy”
-below)</p>
+below)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">spec.review</span></code> — what <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">plan</span> <span class="pre">--summary</span></code> counts as needing a person’s approval: <code class="docutils literal notranslate"><span class="pre">ask_for_person.destroy</span></code> and
+<code class="docutils literal notranslate"><span class="pre">ask_for_person.replace</span></code> (both <code class="docutils literal notranslate"><span class="pre">true</span></code> by default) and <code class="docutils literal notranslate"><span class="pre">ask_for_person.patterns</span></code>, shell-style patterns matched
+against each changed resource’s type and address (<code class="docutils literal notranslate"><span class="pre">azurerm_postgresql_*</span></code>, <code class="docutils literal notranslate"><span class="pre">module.network.*</span></code>), an update included.
+It never fails a command; it sets the pipeline output <code class="docutils literal notranslate"><span class="pre">required</span></code>. Omit it to ask on every destroy and replace.
+<code class="docutils literal notranslate"><span class="pre">review.integration</span></code> names a <code class="docutils literal notranslate"><span class="pre">review</span></code> <a class="reference internal" href="integration.html"><span class="std std-doc">integration</span></a> (<code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">claude</span></code>, on Microsoft Foundry or the
+Claude API, or <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">copilot</span></code>) that adds an advisory, AI-written section: a risk (<code class="docutils literal notranslate"><span class="pre">low</span></code>, <code class="docutils literal notranslate"><span class="pre">medium</span></code>, <code class="docutils literal notranslate"><span class="pre">high</span></code>), a
+short summary and a note per replace or destroy. Only names are sent, never a value, after every secret value the
+run knows is masked. <code class="docutils literal notranslate"><span class="pre">ask_for_person.ai_risk</span></code> (default <code class="docutils literal notranslate"><span class="pre">high</span></code>, <code class="docutils literal notranslate"><span class="pre">null</span></code> to never) is the AI risk that also sets
+<code class="docutils literal notranslate"><span class="pre">required</span></code>; the AI can add a reason, never remove one. <code class="docutils literal notranslate"><span class="pre">ask_for_person.when_unavailable</span></code> (<code class="docutils literal notranslate"><span class="pre">continue</span></code> by default,
+or <code class="docutils literal notranslate"><span class="pre">ask</span></code>) says what an AI that gives no review means. <code class="docutils literal notranslate"><span class="pre">review.instructions</span></code> names a plain-text file in the
+solution (at most 8 KB) with your team’s guidance, added to strata’s own prompt and hashed into the review.
+<code class="docutils literal notranslate"><span class="pre">review.readme:</span> <span class="pre">true</span></code> (with <code class="docutils literal notranslate"><span class="pre">integration</span></code>) adds an AI paragraph on what changed to the deployment README a git audit
+sink keeps; it sends the changed pins’ values (see
+<a class="reference internal" href="configuration.html#a-readme-per-deployment-in-the-audit-repository"><span class="std std-ref">configuration.md</span></a>).
+<code class="docutils literal notranslate"><span class="pre">review.explain_failures:</span> <span class="pre">true</span></code> explains a failed or partial <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code>, <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">apply</span></code> or <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">destroy</span></code>: the
+probable cause, the recorded error lines that show it and what to check, from the run’s audit record only, on the
+console and the job summary and kept in the record as <code class="docutils literal notranslate"><span class="pre">_explain.md</span></code>; it never changes the exit code.
+<code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">explain</span> <span class="pre">DEPLOYMENT</span></code> explains a failed run afterwards, from its record in the git audit sink, with
+these integrations and without <code class="docutils literal notranslate"><span class="pre">explain_failures</span></code>.
+<code class="docutils literal notranslate"><span class="pre">review.explain_integration</span></code> names the integration for it when it should not be <code class="docutils literal notranslate"><span class="pre">integration</span></code>, for example a
+reasoning model for failures and a fast one for summaries. See
+<a class="reference internal" href="../how-to/ci-deploy-pipeline.html#ask-for-an-approval-only-when-the-plan-needs-one"><span class="std std-ref">Ask for an approval only when the plan needs one</span></a>.</p>
 <p>Every policy has <code class="docutils literal notranslate"><span class="pre">enforcement</span></code> (<code class="docutils literal notranslate"><span class="pre">deny</span></code> | <code class="docutils literal notranslate"><span class="pre">warn</span></code>). The CVE, Checkov and gate policies also have
 <code class="docutils literal notranslate"><span class="pre">on_missing_data</span></code> (<code class="docutils literal notranslate"><span class="pre">skip</span></code> | <code class="docutils literal notranslate"><span class="pre">warn</span></code> | <code class="docutils literal notranslate"><span class="pre">block</span></code>, default <code class="docutils literal notranslate"><span class="pre">block</span></code>); <code class="docutils literal notranslate"><span class="pre">image_tag_policy</span></code> and
 <code class="docutils literal notranslate"><span class="pre">provisioner_lock_policy</span></code> have none, because they read only the solution and the build path. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">policy</span> <span class="pre">list</span></code> shows what a deployment’s workspace configures;

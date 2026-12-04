@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How To: Run strata in a CI pipeline &mdash; strata 2.14.0 documentation</title>
+  <title>How To: Run strata in a CI pipeline &mdash; strata 2.15.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=7bb62513"></script>
+      <script src="../_static/documentation_options.js?v=0a636f4a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -63,6 +63,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#give-the-pipeline-its-credentials">3. Give the pipeline its credentials</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#a-complete-workflow">4. A complete workflow</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#plan-in-one-job-apply-in-another">5. Plan in one job, apply in another</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#ask-for-an-approval-only-when-the-plan-needs-one">Ask for an approval only when the plan needs one</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#plan-jobs-from-the-step-list">Plan jobs from the step list</a></li>
 </ul>
 </li>
@@ -170,6 +171,26 @@ them. Strata runs one deployment per command; the matrix, the order and the appr
 <span class="c1"># matrix over data.deployments: strata build run D, then strata deploy run D</span>
 </pre></div>
 </div>
+<p>Before promoting to the next ring, check that the last one runs what it is pinned to. A deploy that failed, was
+cancelled or ran only some steps leaves a deployment behind its pins without anything saying so. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">status</span></code> reads the solution’s git audit sink and compares each deployment’s last complete, successful deploy with its
+pins now; with <code class="docutils literal notranslate"><span class="pre">--check</span></code> it exits 3 when one is <code class="docutils literal notranslate"><span class="pre">behind</span></code> or was <code class="docutils literal notranslate"><span class="pre">never</span></code> deployed, and <code class="docutils literal notranslate"><span class="pre">-o</span> <span class="pre">json</span></code> lists them in
+<code class="docutils literal notranslate"><span class="pre">data.behind</span></code>, a matrix to redeploy:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">strata</span> <span class="n">deploy</span> <span class="n">status</span> <span class="o">--</span><span class="n">workspace</span> <span class="n">shop</span> <span class="o">--</span><span class="n">ring</span> <span class="n">qas</span> <span class="o">--</span><span class="n">key</span> <span class="s1">'assets/contoso-api'</span> <span class="o">--</span><span class="n">check</span> <span class="o">-</span><span class="n">o</span> <span class="n">json</span>
+<span class="c1"># exit 3, data.behind: ["qas-contoso"]: redeploy it, then promote</span>
+<span class="n">strata</span> <span class="n">promote</span> <span class="n">apply</span> <span class="n">shop</span> <span class="n">prd</span> <span class="o">--</span><span class="n">key</span> <span class="s1">'assets/contoso-api'</span>
+</pre></div>
+</div>
+<p>It needs one <code class="docutils literal notranslate"><span class="pre">git</span></code> audit sink (<code class="docutils literal notranslate"><span class="pre">spec.audit.sinks[].git</span></code>), and a deployment counts only once it has been deployed with
+strata 2.15 or later, which records the pins in the audit record; before that it is <code class="docutils literal notranslate"><span class="pre">unknown</span></code>. <code class="docutils literal notranslate"><span class="pre">--key</span></code> limits the
+check to the deployments that use the pin. See <a class="reference internal" href="../config/version.html"><span class="std std-doc">version.md</span></a>, “What runs where”.</p>
+<p>For people rather than a gate, <code class="docutils literal notranslate"><span class="pre">--format</span> <span class="pre">markdown</span></code> renders the same state as a page: what needs attention first
+(behind, never deployed, failed since the last deploy, with the AI’s cause when the failure was explained), then
+every deployment by ring. A scheduled pipeline can publish it each morning on the run’s summary, with an optional
+AI-written opening paragraph from a <code class="docutils literal notranslate"><span class="pre">review</span></code> integration:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">strata</span> <span class="n">deploy</span> <span class="n">status</span> <span class="o">--</span><span class="nb">format</span> <span class="n">markdown</span> <span class="o">--</span><span class="n">summary</span> <span class="o">--</span><span class="n">ai</span> <span class="n">claude</span>      <span class="c1"># or --out status.md, to commit or post it</span>
+</pre></div>
+</div>
+<p>strata never commits the page itself: one file rewritten by every pipeline would conflict on every push.</p>
 <section id="the-four-steps">
 <span id="1-the-four-steps"></span><h2>1. The four steps<a class="headerlink" href="#the-four-steps" title="Link to this heading"></a></h2>
 <table class="docutils align-default">
@@ -398,6 +419,10 @@ and a <code class="docutils literal notranslate"><span class="pre">deny</span></
 <code class="docutils literal notranslate"><span class="pre">plan</span></code> saves a <code class="docutils literal notranslate"><span class="pre">&lt;step&gt;.tfplan</span></code> file inside the build directory. <code class="docutils literal notranslate"><span class="pre">apply</span></code> applies exactly that file,
 re-running <code class="docutils literal notranslate"><span class="pre">init</span></code> first, and skips validate and plan. Put the apply job behind a protected
 environment so a person approves it.</p>
+<p>Next to each <code class="docutils literal notranslate"><span class="pre">&lt;step&gt;.tfplan</span></code>, <code class="docutils literal notranslate"><span class="pre">plan</span></code> also writes <code class="docutils literal notranslate"><span class="pre">&lt;step&gt;.plan.json</span></code>: the same plan as Terraform’s own JSON
+(<code class="docutils literal notranslate"><span class="pre">terraform</span> <span class="pre">show</span> <span class="pre">-json</span></code>), for the plan review. Both files hold every value of the plan in clear text,
+secrets included, so treat the <code class="docutils literal notranslate"><span class="pre">build</span></code> artifact as you treat the plan: pass it between jobs, never
+publish it, and keep its retention short.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">jobs</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">build</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
@@ -463,6 +488,152 @@ the run but never recorded in the <code class="docutils literal notranslate"><sp
 <li><p><code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">setup</span></code> and <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">check</span></code> run only init, or init and validate, if you want those as
 separate stages.</p></li>
 </ul>
+<section id="ask-for-an-approval-only-when-the-plan-needs-one">
+<h3>Ask for an approval only when the plan needs one<a class="headerlink" href="#ask-for-an-approval-only-when-the-plan-needs-one" title="Link to this heading"></a></h3>
+<p>Most plans only create and update, and a person approving every one of them soon stops reading. <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">plan</span> <span class="pre">--summary</span></code> reviews the plans and tells the pipeline whether this one needs a person:</p>
+<ul class="simple">
+<li><p>It counts what each Terraform step creates, updates, replaces and destroys, with Terraform’s own reason for every
+replace and destroy (“cannot update in place: sku_name”, “removed from the configuration”).</p></li>
+<li><p>It sets two step outputs: <code class="docutils literal notranslate"><span class="pre">required</span></code> (<code class="docutils literal notranslate"><span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">false</span></code>) and <code class="docutils literal notranslate"><span class="pre">reasons</span></code>, one line per cause. <code class="docutils literal notranslate"><span class="pre">required</span></code> is true for
+a destroy, a replace, or a change to a resource the workspace’s <a class="reference internal" href="../config/workspace.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">review</span></code></span></a> watches, and for
+a Terraform step whose plan it could not read.</p></li>
+<li><p>It shows the summary on the run: the job summary in GitHub Actions, the run’s summary tab in Azure Pipelines (and
+on the console, or as <code class="docutils literal notranslate"><span class="pre">data.review</span></code> under <code class="docutils literal notranslate"><span class="pre">--output</span> <span class="pre">json</span></code>).</p></li>
+<li><p>It writes <code class="docutils literal notranslate"><span class="pre">_review.json</span></code> and <code class="docutils literal notranslate"><span class="pre">_review.md</span></code> to the build directory. They hold names and counts only, never a value.
+A name built from a secret (a <code class="docutils literal notranslate"><span class="pre">for_each</span></code> key, say) is masked as <code class="docutils literal notranslate"><span class="pre">***</span></code>. Before publishing, strata checks everything
+it publishes for each secret value it resolved; if one is still there, it withholds the review, sets <code class="docutils literal notranslate"><span class="pre">required</span></code> to
+true with the reason “not reviewed”, and warns (<code class="docutils literal notranslate"><span class="pre">plan_review_withheld</span></code>). Read the plan in the job log then.</p></li>
+</ul>
+<p>It never changes the exit code: the pipeline decides. Helm and Compose steps have no plan document; the summary lists
+them as not reviewed, and they never set <code class="docutils literal notranslate"><span class="pre">required</span></code> by themselves. <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span> <span class="pre">--dry-run</span> <span class="pre">--summary</span></code> does the same.</p>
+<p>The review travels to the apply job inside the <code class="docutils literal notranslate"><span class="pre">planned</span></code> artifact. <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">apply</span></code> keeps it in the deploy’s audit
+record (<code class="docutils literal notranslate"><span class="pre">_review.md</span></code>, <code class="docutils literal notranslate"><span class="pre">_review.json</span></code>, and a <code class="docutils literal notranslate"><span class="pre">review</span></code> field in <code class="docutils literal notranslate"><span class="pre">_manifest.json</span></code>), so the record shows what the approver
+saw. Each step’s review names the saved plan it read by hash; if the apply job applies another plan, the record says
+so (<code class="docutils literal notranslate"><span class="pre">plan_matches:</span> <span class="pre">false</span></code>) and the run warns <code class="docutils literal notranslate"><span class="pre">audit_review_stale</span></code>.</p>
+<p><strong>An AI section, optional.</strong> With a <code class="docutils literal notranslate"><span class="pre">review</span></code> integration, a model adds an advisory section to the summary: a risk
+(<code class="docutils literal notranslate"><span class="pre">low</span></code>, <code class="docutils literal notranslate"><span class="pre">medium</span></code>, <code class="docutils literal notranslate"><span class="pre">high</span></code>), a short summary of the plan, and a note per replace or destroy, labelled as AI-written. For
+Claude on Microsoft Foundry, signed in with the job’s Azure identity (no new secret; install <code class="docutils literal notranslate"><span class="pre">xyz-strata[ai]</span></code>):</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integration</span>
+<span class="nt">meta</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">claude</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude</span>
+<span class="w">  </span><span class="nt">capabilities</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">review</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">authentication</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">managed_identity</span><span class="w">        </span><span class="c1"># or: cli, after an az login (AzureCLI@2 task)</span>
+<span class="w">    </span><span class="nt">managed_identity</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span>
+<span class="w">  </span><span class="nt">configuration</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">foundry</span>
+<span class="w">    </span><span class="nt">resource</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;your Foundry resource&gt;</span>
+<span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;the deployed Claude model&gt;</span>
+<span class="nn">---</span>
+<span class="c1"># in the workspace</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">review</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">integration</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude</span>
+<span class="w">    </span><span class="nt">instructions</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">reviews/plan-review.md</span><span class="w">   </span><span class="c1"># optional: your team's guidance, plain text, at most 8 KB</span>
+<span class="w">    </span><span class="nt">ask_for_person</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">ai_risk</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">high</span><span class="w">                 </span><span class="c1"># the AI's risk that also sets `required`; null: never</span>
+<span class="w">      </span><span class="nt">when_unavailable</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">continue</span><span class="w">    </span><span class="c1"># or: ask</span>
+</pre></div>
+</div>
+<p>What it may and may not do:</p>
+<ul class="simple">
+<li><p>It reads names only: addresses, types, actions, Terraform’s reason codes and the names of changed attributes. Never
+a value, and every secret value the run resolved is masked first and searched for before the call.</p></li>
+<li><p>It can add a reason to ask for a person (its risk at or above <code class="docutils literal notranslate"><span class="pre">ai_risk</span></code>), never remove one of strata’s: a destroy or
+replace asks for a person whatever the model says.</p></li>
+<li><p>A note about an address the plan does not hold is dropped.</p></li>
+<li><p>When it gives no review (no credential, an outage, a refusal, an invalid answer), the summary says why, the run
+warns (<code class="docutils literal notranslate"><span class="pre">plan_review_ai_unavailable</span></code>) and carries on; <code class="docutils literal notranslate"><span class="pre">when_unavailable:</span> <span class="pre">ask</span></code> sets <code class="docutils literal notranslate"><span class="pre">required</span></code> then.</p></li>
+<li><p>One call per <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">plan</span> <span class="pre">--summary</span></code>, so only the plan the approver reads is reviewed: a second plan later in the
+run, without <code class="docutils literal notranslate"><span class="pre">--summary</span></code>, calls no model.</p></li>
+</ul>
+<p>Run <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">integration</span> <span class="pre">check</span> <span class="pre">claude</span></code> first to prove the credential and the model. Self-hosted agents need outbound
+access to the Foundry endpoint. Have your data-protection review confirm that plan metadata (names, not values) may
+go to the provider before you turn it on for customer environments.</p>
+<p><strong>When a deploy fails, an explanation.</strong> With <code class="docutils literal notranslate"><span class="pre">explain_failures:</span> <span class="pre">true</span></code>, a failed <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code>, <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">apply</span></code> or
+<code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">destroy</span></code> adds an AI-written section after its errors and to the job summary: the probable cause, the recorded
+error lines that show it, and what to check first. It reads only what the run’s audit record holds (the failed
+steps’ errors with the end of the tool’s output, secrets masked), quotes only lines the run recorded, and never
+changes the exit code. It is kept beside the manifest as <code class="docutils literal notranslate"><span class="pre">_explain.md</span></code>. Reading error output rewards a stronger
+model, so it can use its own integration:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integration</span>
+<span class="nt">meta</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">claude-reasoning</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude</span>
+<span class="w">  </span><span class="nt">capabilities</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">review</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">authentication</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">managed_identity</span><span class="p p-Indicator">,</span><span class="nt"> managed_identity</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">configuration</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> platform</span><span class="p">:</span><span class="w"> </span><span class="nv">foundry</span><span class="p p-Indicator">,</span><span class="nt"> resource</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;your Foundry resource&gt;</span><span class="p p-Indicator">,</span><span class="nt"> model</span><span class="p">:</span><span class="w"> </span><span class="nv">&lt;a deployed Opus model&gt;</span><span class="p p-Indicator">,</span><span class="nt"> effort</span><span class="p">:</span><span class="w"> </span><span class="nv">high</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="nn">---</span>
+<span class="c1"># in the workspace</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">review</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">integration</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude</span><span class="w">                      </span><span class="c1"># plan review: a fast model</span>
+<span class="w">    </span><span class="nt">explain_failures</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">    </span><span class="nt">explain_integration</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude-reasoning</span><span class="w">    </span><span class="c1"># failures: a reasoning model; left out, `integration`</span>
+</pre></div>
+</div>
+<p><strong>A failure from before, explained afterwards.</strong> <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">explain</span></code> reads a failed run back from the git audit
+sink and explains it then: one from before <code class="docutils literal notranslate"><span class="pre">explain_failures</span></code> was set, one whose explanation could not be written,
+or one to ask a stronger model about. It takes the newest deploy or destroy of the deployment (when that succeeded,
+there is nothing to explain), or the run <code class="docutils literal notranslate"><span class="pre">--execution-id</span></code> names, as <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">audit</span> <span class="pre">changes</span></code> lists it. A record already
+explained shows its own explanation without asking the model; <code class="docutils literal notranslate"><span class="pre">--again</span></code> asks anew. Nothing is written back to the
+sink:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>strata<span class="w"> </span>deploy<span class="w"> </span>explain<span class="w"> </span>qas-contoso<span class="w">                                   </span><span class="c1"># print it</span>
+strata<span class="w"> </span>deploy<span class="w"> </span>explain<span class="w"> </span>qas-contoso<span class="w"> </span>--execution-id<span class="w"> </span>&lt;id&gt;<span class="w"> </span>--integration<span class="w"> </span>claude-reasoning<span class="w"> </span>--summary
+</pre></div>
+</div>
+<p>It exits 1 when the model gives no answer and 2 when there is no integration to ask.</p>
+<p><strong>GitHub Actions</strong>: choose the apply job’s environment from <code class="docutils literal notranslate"><span class="pre">required</span></code>, so only a risky plan waits for the
+environment’s required reviewers:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="w">  </span><span class="nt">plan</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">outputs</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">required</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ steps.review.outputs.required }}</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">      </span><span class="c1"># ... as above</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">review</span>
+<span class="w">        </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">strata deploy plan "$DEPLOYMENT" --summary</span>
+
+<span class="w">  </span><span class="nt">apply</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">needs</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">plan</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ needs.plan.outputs.required == 'true' &amp;&amp; 'production-approval' || 'production' }}</span>
+</pre></div>
+</div>
+<p><strong>Azure Pipelines</strong>: an environment’s approvals cannot be switched on at run time, so the approval is a stage that
+runs only when <code class="docutils literal notranslate"><span class="pre">required</span></code> is true, with the Manual Validation task in an agentless job:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">stages</span><span class="p">:</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">stage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Plan</span>
+<span class="w">  </span><span class="nt">jobs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">job</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">plan</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">script</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">strata deploy plan $(deployment) --summary</span>
+<span class="w">      </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">review</span><span class="w">              </span><span class="c1"># sets review.required and review.reasons</span>
+
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">stage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Approve</span>
+<span class="w">  </span><span class="nt">dependsOn</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Plan</span>
+<span class="w">  </span><span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">eq(dependencies.Plan.outputs['plan.review.required'], 'true')</span>
+<span class="w">  </span><span class="nt">jobs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">job</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">approve</span>
+<span class="w">    </span><span class="nt">pool</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">server</span><span class="w">                </span><span class="c1"># Manual Validation runs only in an agentless job</span>
+<span class="w">    </span><span class="nt">timeoutInMinutes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1440</span>
+<span class="w">    </span><span class="nt">variables</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">reasons</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$[ stageDependencies.Plan.plan.outputs['review.reasons'] ]</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">task</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ManualValidation@0</span>
+<span class="w">      </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">notifyUsers</span><span class="p">:</span><span class="w"> </span><span class="s">'&lt;approvers</span><span class="nv"> </span><span class="s">group&gt;'</span>
+<span class="w">        </span><span class="nt">instructions</span><span class="p">:</span><span class="w"> </span><span class="s">'The</span><span class="nv"> </span><span class="s">plan</span><span class="nv"> </span><span class="s">review</span><span class="nv"> </span><span class="s">asks</span><span class="nv"> </span><span class="s">for</span><span class="nv"> </span><span class="s">a</span><span class="nv"> </span><span class="s">person:</span><span class="nv"> </span><span class="s">$(reasons).</span><span class="nv"> </span><span class="s">See</span><span class="nv"> </span><span class="s">the</span><span class="nv"> </span><span class="s">Plan</span><span class="nv"> </span><span class="s">stage</span><span class="nv"> </span><span class="s">summary.'</span>
+<span class="w">        </span><span class="nt">onTimeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">reject</span>
+
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">stage</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Apply</span>
+<span class="w">  </span><span class="nt">dependsOn</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Plan</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">Approve</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">and(succeeded('Plan'), in(dependencies.Approve.result, 'Succeeded', 'Skipped'))</span>
+</pre></div>
+</div>
+<p>In Azure Pipelines <code class="docutils literal notranslate"><span class="pre">reasons</span></code> is one line, its causes joined by <code class="docutils literal notranslate"><span class="pre">;</span> </code>. When the plan runs in a deployment job rather than
+a plain job, the output is addressed through the job’s name twice (<code class="docutils literal notranslate"><span class="pre">plan.plan.review.required</span></code>). Under <code class="docutils literal notranslate"><span class="pre">--output</span> <span class="pre">json</span></code>
+the <code class="docutils literal notranslate"><span class="pre">##vso</span></code> lines go to stderr, because stdout holds the JSON document.</p>
+</section>
 <section id="plan-jobs-from-the-step-list">
 <h3>Plan jobs from the step list<a class="headerlink" href="#plan-jobs-from-the-step-list" title="Link to this heading"></a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">steps</span> <span class="pre">D</span> <span class="pre">-o</span> <span class="pre">json</span></code> lists the steps <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span> <span class="pre">D</span></code> would run, in its order, without
@@ -568,7 +739,7 @@ type in the sink’s <code class="docutils literal notranslate"><span class="pre
 <td><p>Fix the workflow.</p></td>
 </tr>
 <tr class="row-odd"><td><p>3</p></td>
-<td><p>The content failed: a validation error, a value that did not resolve, a gate breach, a required tool missing or too old, a failed step.</p></td>
+<td><p>The content failed: a validation error, a value that did not resolve, a gate breach, a required tool missing or too old, a failed step, or <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">status</span> <span class="pre">--check</span></code> finding a deployment behind (or no deployment to check).</p></td>
 <td><p>Fix the cause. Do not retry blindly.</p></td>
 </tr>
 </tbody>

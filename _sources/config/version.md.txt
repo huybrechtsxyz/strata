@@ -135,6 +135,21 @@ together; the findings are listed under [Findings](#findings). How it works, and
   - A pattern with an unknown category (`asset/…`), one that matches nothing in the preceding ring, or one that
     matches only pins the ring does not have exits 2, all reported together, and nothing is written: `promote`
     never creates a pin (`strata version set` does).
+- **What runs where.** A pin says what a deployment *should* run; a deploy that failed, was cancelled or ran only
+  some steps leaves it running something older. Every deploy records the pins its build applied in its audit record
+  (`_manifest.json`: `pins`, `versions`, `pinned_by`; [audit trail](../design/audit-trail.md)), and two commands
+  read them back from the solution's git audit sink:
+  - `strata deploy status [DEPLOYMENT] [--workspace W] [--ring R] [--key PATTERN]` compares each deployment's last
+    complete, successful deploy with its pins now: `current`, `behind` (`~ key deployed -> pinned`, `+` added since,
+    `-` removed since), `never`, `destroyed`, or `unknown` with the reason (a deploy recorded before strata 2.15). A
+    deploy made with `--pin` is compared with those documents as they are now, any other with what the deployment
+    lists now. A failed, partial or `--stage`/`--scope` run never counts; it is shown as the last attempt. `--check`
+    exits 3 on `behind` or `never`, and JSON lists them in `behind`: a gate before promoting to the next ring.
+  - `strata promote status WORKSPACE --deployed` adds a `deployed` column: of the deployments that use each pin,
+    how many run its value, `3/3` or `2/3 (qas-contoso: v1.3.0)`, naming each one that runs another value, was never
+    deployed, is unknown or destroyed.
+
+  Both need one `git` audit sink; `promote status` without `--deployed` reads nothing.
 - `strata version show NAME` lists a document's pins and the deployments that list it.
 
 ### No `spec.workspace`

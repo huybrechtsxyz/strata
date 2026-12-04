@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuration (kind: configuration) &mdash; strata 2.14.0 documentation</title>
+  <title>Configuration (kind: configuration) &mdash; strata 2.15.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=7bb62513"></script>
+      <script src="../_static/documentation_options.js?v=0a636f4a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -83,6 +83,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#keys-a-variable-may-not-use">Keys a variable may not use</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#which-commits-were-deployed">Which commits were deployed</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#audit-files-in-a-repository-your-pipeline-checked-out">Audit files in a repository your pipeline checked out</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#a-readme-per-deployment-in-the-audit-repository">A README per deployment in the audit repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#notes">Notes</a></li>
 </ul>
 </li>
@@ -376,6 +377,49 @@ a deployment the read falls back to ambient credentials, and a failure says how 
 </ul>
 <p>A GitOps step can write to a <code class="docutils literal notranslate"><span class="pre">path</span></code> remote the same way, with its own <code class="docutils literal notranslate"><span class="pre">branch</span></code> and <code class="docutils literal notranslate"><span class="pre">action</span></code>; see
 <a class="reference internal" href="solution.html#a-repository-your-pipeline-checked-out"><span class="std std-ref">solution.md</span></a>.</p>
+</section>
+<section id="a-readme-per-deployment-in-the-audit-repository">
+<h2>A README per deployment in the audit repository<a class="headerlink" href="#a-readme-per-deployment-in-the-audit-repository" title="Link to this heading"></a></h2>
+<p>Set <code class="docutils literal notranslate"><span class="pre">readme:</span> <span class="pre">true</span></code> on a git sink to keep a <code class="docutils literal notranslate"><span class="pre">README.md</span></code> in each deployment’s folder. Your repository host shows it
+when the folder is opened:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">audit</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">sinks</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">archive</span>
+<span class="w">        </span><span class="nt">git</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">remote</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">audit-repo</span>
+<span class="w">          </span><span class="nt">branch</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">main</span>
+<span class="w">          </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">audit</span>
+<span class="w">          </span><span class="nt">readme</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">             </span><span class="c1"># off by default</span>
+</pre></div>
+</div>
+<p>Every record pushed rewrites it, from the deployment’s records in the repository:</p>
+<ul class="simple">
+<li><p><strong>Deployed:</strong> what runs, decided as <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">status</span></code> decides: the version documents and pins of the last
+complete, successful deploy, who ran it and when, the pipeline run, the commit and whether its checks verified it.</p></li>
+<li><p><strong>Changes since the previous deploy:</strong> the pins that changed, were added or were removed.</p></li>
+<li><p><strong>Plan review:</strong> whether a person was asked to approve and why, the AI’s risk, and whether the applied plan is the
+reviewed one, with a link to <code class="docutils literal notranslate"><span class="pre">_review.md</span></code>.</p></li>
+<li><p><strong>Last attempt:</strong> a newer failed, partial or restricted run, with the step it stopped at.</p></li>
+<li><p><strong>History:</strong> the last 10 runs, each linked to its record.</p></li>
+</ul>
+<p>It holds only what the records hold, and names a failed step, never its error text. A README that cannot be written
+is the warning <code class="docutils literal notranslate"><span class="pre">audit_readme_failed</span></code>; the record is pushed without it. Edits to the file are overwritten by the next
+run. A deployment gets its README with its next recorded run.</p>
+<p><strong>An AI paragraph on what changed.</strong> When the workspace has a <code class="docutils literal notranslate"><span class="pre">review</span></code> integration (see
+<a class="reference internal" href="workspace.html"><span class="std std-doc">workspace.md</span></a>), <code class="docutils literal notranslate"><span class="pre">readme:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">spec.review</span></code> adds one labelled, AI-written paragraph under the
+pin changes of a deploy that changed a pin:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># workspace</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">review</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">integration</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude</span>
+<span class="w">    </span><span class="nt">readme</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">                   </span><span class="c1"># off by default; needs integration</span>
+</pre></div>
+</div>
+<p>The model reads the changed pins with their values, when the two deploys ran, the failed attempts between them and
+the plan review’s reasons and risk, after every secret value the run knows is masked. One call per successful deploy
+that changes a pin; the answer is kept beside the record as <code class="docutils literal notranslate"><span class="pre">_changes.json</span></code> and shown by every later README. When the
+model gives no answer, the warning <code class="docutils literal notranslate"><span class="pre">audit_readme_ai_skipped</span></code>, and the README is written without the paragraph.</p>
 </section>
 <section id="notes">
 <h2>Notes<a class="headerlink" href="#notes" title="Link to this heading"></a></h2>

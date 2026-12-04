@@ -74,6 +74,28 @@ parameters.
 - `spec.provisioner_lock_policy` — fail `build run` when a Terraform or OpenTofu provisioner has no
   `.terraform.lock.hcl`, or one that does not lock every provider it declares (see "Provisioner lock policy"
   below)
+- `spec.review` — what `deploy plan --summary` counts as needing a person's approval: `ask_for_person.destroy` and
+  `ask_for_person.replace` (both `true` by default) and `ask_for_person.patterns`, shell-style patterns matched
+  against each changed resource's type and address (`azurerm_postgresql_*`, `module.network.*`), an update included.
+  It never fails a command; it sets the pipeline output `required`. Omit it to ask on every destroy and replace.
+  `review.integration` names a `review` [integration](integration.md) (`type: claude`, on Microsoft Foundry or the
+  Claude API, or `type: copilot`) that adds an advisory, AI-written section: a risk (`low`, `medium`, `high`), a
+  short summary and a note per replace or destroy. Only names are sent, never a value, after every secret value the
+  run knows is masked. `ask_for_person.ai_risk` (default `high`, `null` to never) is the AI risk that also sets
+  `required`; the AI can add a reason, never remove one. `ask_for_person.when_unavailable` (`continue` by default,
+  or `ask`) says what an AI that gives no review means. `review.instructions` names a plain-text file in the
+  solution (at most 8 KB) with your team's guidance, added to strata's own prompt and hashed into the review.
+  `review.readme: true` (with `integration`) adds an AI paragraph on what changed to the deployment README a git audit
+  sink keeps; it sends the changed pins' values (see
+  [configuration.md](configuration.md#a-readme-per-deployment-in-the-audit-repository)).
+  `review.explain_failures: true` explains a failed or partial `deploy run`, `deploy apply` or `deploy destroy`: the
+  probable cause, the recorded error lines that show it and what to check, from the run's audit record only, on the
+  console and the job summary and kept in the record as `_explain.md`; it never changes the exit code.
+  `strata deploy explain DEPLOYMENT` explains a failed run afterwards, from its record in the git audit sink, with
+  these integrations and without `explain_failures`.
+  `review.explain_integration` names the integration for it when it should not be `integration`, for example a
+  reasoning model for failures and a fast one for summaries. See
+  [Ask for an approval only when the plan needs one](../how-to/ci-deploy-pipeline.md#ask-for-an-approval-only-when-the-plan-needs-one).
 
   Every policy has `enforcement` (`deny` | `warn`). The CVE, Checkov and gate policies also have
   `on_missing_data` (`skip` | `warn` | `block`, default `block`); `image_tag_policy` and

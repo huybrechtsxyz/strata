@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Version (kind: version) &mdash; strata 2.14.0 documentation</title>
+  <title>Version (kind: version) &mdash; strata 2.15.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=7bb62513"></script>
+      <script src="../_static/documentation_options.js?v=0a636f4a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -244,7 +244,7 @@ without copying it: a shared document holds the common pins, and each product ke
 <p>Every pin has <strong>one owning document per deployment</strong>. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> checks each deployment’s listed documents
 together; the findings are listed under <a class="reference internal" href="#findings">Findings</a>. How it works, and why it is built this way:
 <span class="xref myst">version composition</span>.</p>
-<ul class="simple">
+<ul>
 <li><p>Which targets a deployment uses: its workspace’s enabled module services (<code class="docutils literal notranslate"><span class="pre">images</span></code>), chart modules (<code class="docutils literal notranslate"><span class="pre">charts</span></code>),
 every remote a reached document names, every artifact a service, <code class="docutils literal notranslate"><span class="pre">${artifact:}</span></code> token or <code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">artifact</span></code>
 variable names, and every asset its execution steps select.</p></li>
@@ -263,7 +263,7 @@ ring runs, every workspace in one table with a workspace column.</p></li>
 <li><p><strong>One customer at a time.</strong> With a pin per customer in each ring document (<code class="docutils literal notranslate"><span class="pre">assets/contoso-api</span></code>), <code class="docutils literal notranslate"><span class="pre">--key</span> <span class="pre">PATTERN</span></code>
 narrows <code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">apply</span></code> and <code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">status</span></code> to the pins whose <code class="docutils literal notranslate"><span class="pre">category/target</span></code> matches: <code class="docutils literal notranslate"><span class="pre">assets/contoso-api</span></code>,
 <code class="docutils literal notranslate"><span class="pre">assets/c10*</span></code>, <code class="docutils literal notranslate"><span class="pre">remotes/*</span></code>. Repeatable; quote the pattern. Every other pin is left exactly as it is.</p>
-<ul>
+<ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">status</span> <span class="pre">WORKSPACE</span> <span class="pre">--key</span> <span class="pre">'assets/contoso-api'</span></code> shows where that customer is in every ring.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">apply</span> <span class="pre">WORKSPACE</span> <span class="pre">RING</span> <span class="pre">--key</span> <span class="pre">'assets/contoso-api'</span> <span class="pre">--dry-run</span></code> shows what would change, grouped by file
 (<code class="docutils literal notranslate"><span class="pre">~</span> <span class="pre">old</span> <span class="pre">-&gt;</span> <span class="pre">new</span></code>, <code class="docutils literal notranslate"><span class="pre">=</span></code> for a pin rewritten at the same value, <code class="docutils literal notranslate"><span class="pre">-</span></code> for one skipped and why), and writes nothing.</p></li>
@@ -278,6 +278,23 @@ pipeline should build and deploy next (<a class="reference internal" href="../ho
 matches only pins the ring does not have exits 2, all reported together, and nothing is written: <code class="docutils literal notranslate"><span class="pre">promote</span></code>
 never creates a pin (<code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span> <span class="pre">set</span></code> does).</p></li>
 </ul>
+</li>
+<li><p><strong>What runs where.</strong> A pin says what a deployment <em>should</em> run; a deploy that failed, was cancelled or ran only
+some steps leaves it running something older. Every deploy records the pins its build applied in its audit record
+(<code class="docutils literal notranslate"><span class="pre">_manifest.json</span></code>: <code class="docutils literal notranslate"><span class="pre">pins</span></code>, <code class="docutils literal notranslate"><span class="pre">versions</span></code>, <code class="docutils literal notranslate"><span class="pre">pinned_by</span></code>; <span class="xref myst">audit trail</span>), and two commands
+read them back from the solution’s git audit sink:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">status</span> <span class="pre">[DEPLOYMENT]</span> <span class="pre">[--workspace</span> <span class="pre">W]</span> <span class="pre">[--ring</span> <span class="pre">R]</span> <span class="pre">[--key</span> <span class="pre">PATTERN]</span></code> compares each deployment’s last
+complete, successful deploy with its pins now: <code class="docutils literal notranslate"><span class="pre">current</span></code>, <code class="docutils literal notranslate"><span class="pre">behind</span></code> (<code class="docutils literal notranslate"><span class="pre">~</span> <span class="pre">key</span> <span class="pre">deployed</span> <span class="pre">-&gt;</span> <span class="pre">pinned</span></code>, <code class="docutils literal notranslate"><span class="pre">+</span></code> added since,
+<code class="docutils literal notranslate"><span class="pre">-</span></code> removed since), <code class="docutils literal notranslate"><span class="pre">never</span></code>, <code class="docutils literal notranslate"><span class="pre">destroyed</span></code>, or <code class="docutils literal notranslate"><span class="pre">unknown</span></code> with the reason (a deploy recorded before strata 2.15). A
+deploy made with <code class="docutils literal notranslate"><span class="pre">--pin</span></code> is compared with those documents as they are now, any other with what the deployment
+lists now. A failed, partial or <code class="docutils literal notranslate"><span class="pre">--stage</span></code>/<code class="docutils literal notranslate"><span class="pre">--scope</span></code> run never counts; it is shown as the last attempt. <code class="docutils literal notranslate"><span class="pre">--check</span></code>
+exits 3 on <code class="docutils literal notranslate"><span class="pre">behind</span></code> or <code class="docutils literal notranslate"><span class="pre">never</span></code>, and JSON lists them in <code class="docutils literal notranslate"><span class="pre">behind</span></code>: a gate before promoting to the next ring.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">promote</span> <span class="pre">status</span> <span class="pre">WORKSPACE</span> <span class="pre">--deployed</span></code> adds a <code class="docutils literal notranslate"><span class="pre">deployed</span></code> column: of the deployments that use each pin,
+how many run its value, <code class="docutils literal notranslate"><span class="pre">3/3</span></code> or <code class="docutils literal notranslate"><span class="pre">2/3</span> <span class="pre">(qas-contoso:</span> <span class="pre">v1.3.0)</span></code>, naming each one that runs another value, was never
+deployed, is unknown or destroyed.</p></li>
+</ul>
+<p>Both need one <code class="docutils literal notranslate"><span class="pre">git</span></code> audit sink; <code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">status</span></code> without <code class="docutils literal notranslate"><span class="pre">--deployed</span></code> reads nothing.</p>
 </li>
 <li><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span> <span class="pre">show</span> <span class="pre">NAME</span></code> lists a document’s pins and the deployments that list it.</p></li>
 </ul>

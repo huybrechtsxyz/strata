@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Integration (kind: integration) &mdash; strata 2.14.0 documentation</title>
+  <title>Integration (kind: integration) &mdash; strata 2.15.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=7bb62513"></script>
+      <script src="../_static/documentation_options.js?v=0a636f4a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -163,6 +163,21 @@ a provisioner binds the one its <code class="docutils literal notranslate"><span
 (a platform’s open issues for a container image) back the workspace’s <code class="docutils literal notranslate"><span class="pre">release_gate_policy</span></code> and
 <code class="docutils literal notranslate"><span class="pre">image_gate_policy</span></code> (see <a class="reference internal" href="../how-to/security-gates.html"><span class="std std-doc">how-to/security-gates.md</span></a>); <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">aikido</span></code>
 provides both, one document per credential.
+<code class="docutils literal notranslate"><span class="pre">review</span></code> (a model’s advisory review of command output) is provided by <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">claude</span></code> (the Claude API, or
+Claude on Microsoft Foundry; needs <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">'xyz-strata[ai]'</span></code>) and <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">copilot</span></code> (GitHub Copilot’s
+models, through GitHub Models). Both need <code class="docutils literal notranslate"><span class="pre">configuration.model</span></code>, with no default: on Foundry it is the name
+of your own deployment. For summaries (the plan review, the README paragraph) start with a small, fast model
+(Haiku class): the inputs are short and the answers a few sentences. Explaining a failed deploy means reading a
+tool’s error output and reasoning about the cause; give it a reasoning model (Opus class, <code class="docutils literal notranslate"><span class="pre">effort:</span> <span class="pre">high</span></code>) in a
+second document, named by the workspace’s <code class="docutils literal notranslate"><span class="pre">review.explain_integration</span></code>. <code class="docutils literal notranslate"><span class="pre">claude</span></code> takes <code class="docutils literal notranslate"><span class="pre">platform</span></code>
+(<code class="docutils literal notranslate"><span class="pre">api</span></code> or <code class="docutils literal notranslate"><span class="pre">foundry</span></code>), <code class="docutils literal notranslate"><span class="pre">resource</span></code> (Foundry), <code class="docutils literal notranslate"><span class="pre">base_url</span></code>, <code class="docutils literal notranslate"><span class="pre">effort</span></code>, <code class="docutils literal notranslate"><span class="pre">http_timeout</span></code> and <code class="docutils literal notranslate"><span class="pre">max_retries</span></code>, and
+authenticates with <code class="docutils literal notranslate"><span class="pre">api_key</span></code>, or on Foundry with Entra ID (<code class="docutils literal notranslate"><span class="pre">managed_identity</span></code>, <code class="docutils literal notranslate"><span class="pre">cli</span></code>); without an
+<code class="docutils literal notranslate"><span class="pre">authentication</span></code> block the SDK reads its own environment variables. <code class="docutils literal notranslate"><span class="pre">copilot</span></code> takes <code class="docutils literal notranslate"><span class="pre">organization</span></code> (to bill an
+organization), <code class="docutils literal notranslate"><span class="pre">http_timeout</span></code> and <code class="docutils literal notranslate"><span class="pre">max_retries</span></code>, and authenticates with <code class="docutils literal notranslate"><span class="pre">token</span></code>, else <code class="docutils literal notranslate"><span class="pre">GITHUB_TOKEN</span></code> or
+<code class="docutils literal notranslate"><span class="pre">GH_TOKEN</span></code>. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">integration</span> <span class="pre">check</span></code> proves the credentials and the model without writing anything, and
+names the URL it reached. A workspace’s
+<code class="docutils literal notranslate"><span class="pre">review.integration</span></code> names one to add an AI section to <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">plan</span> <span class="pre">--summary</span></code> (see
+<a class="reference internal" href="workspace.html"><span class="std std-doc">workspace.md</span></a>)
 <code class="docutils literal notranslate"><span class="pre">scanner</span></code> is declared by <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">trivy</span></code>, <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">grype</span></code> (the <code class="docutils literal notranslate"><span class="pre">cve_policy</span></code> scanner) and
 <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">checkov</span></code> (the <code class="docutils literal notranslate"><span class="pre">checkov_policy</span></code> scanner). Declaring one fixes which tool the policy uses
 (Trivy before Grype when both are declared) and lets you require it and pin its version; without
@@ -226,7 +241,7 @@ secrets, never values):</p>
 </section>
 <section id="notes">
 <h2>Notes<a class="headerlink" href="#notes" title="Link to this heading"></a></h2>
-<ul class="simple">
+<ul>
 <li><p>A <a class="reference internal" href="workspace.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">provisioner</span></code></span></a>’s <code class="docutils literal notranslate"><span class="pre">integration</span></code> field is optional — if unset, resolution
 auto-binds to the sole compatible registered integration and errors (rather than guessing) if
 more than one candidate exists.</p></li>
@@ -252,6 +267,31 @@ about. With <code class="docutils literal notranslate"><span class="pre">--deplo
 provisioners, value stores, the output store, gate policies (including types bound without a
 document) - and exits 3 when one of those is not ready: an offline CI preflight. With or without
 <code class="docutils literal notranslate"><span class="pre">--deployment</span></code> it also exits 3 when a <code class="docutils literal notranslate"><span class="pre">required:</span> <span class="pre">true</span></code> integration is not ready.</p></li>
+<li><p><strong>Where a <code class="docutils literal notranslate"><span class="pre">review</span></code> integration’s calls go.</strong> <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">claude</span></code> with <code class="docutils literal notranslate"><span class="pre">platform:</span> <span class="pre">api</span></code> calls the Claude API
+(<code class="docutils literal notranslate"><span class="pre">https://api.anthropic.com</span></code>); with <code class="docutils literal notranslate"><span class="pre">platform:</span> <span class="pre">foundry</span></code>, your resource’s endpoint,
+<code class="docutils literal notranslate"><span class="pre">https://&lt;resource&gt;.services.ai.azure.com/anthropic/</span></code>. <code class="docutils literal notranslate"><span class="pre">configuration.base_url</span></code> sends the calls elsewhere on
+either platform: an API gateway in front of Foundry, a private endpoint, a regional proxy. It must be an
+<code class="docutils literal notranslate"><span class="pre">https://</span></code> URL without user information, a query or a fragment, since the key or Entra token goes to it; on
+Foundry it replaces <code class="docutils literal notranslate"><span class="pre">resource</span></code> (setting both is an error). Left out, the SDK’s own environment variables apply:
+<code class="docutils literal notranslate"><span class="pre">ANTHROPIC_BASE_URL</span></code> for the API, <code class="docutils literal notranslate"><span class="pre">ANTHROPIC_FOUNDRY_RESOURCE</span></code> or <code class="docutils literal notranslate"><span class="pre">ANTHROPIC_FOUNDRY_BASE_URL</span></code> for Foundry. The
+document wins over them, and an environment the SDK refuses (both Foundry variables set, neither, or a malformed URL) is a
+<code class="docutils literal notranslate"><span class="pre">not_configured</span></code> review, not a crash. <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">copilot</span></code> always calls GitHub Models
+(<code class="docutils literal notranslate"><span class="pre">https://models.github.ai/inference/chat/completions</span></code>, or <code class="docutils literal notranslate"><span class="pre">/orgs/&lt;organization&gt;/...</span></code>). Both honour
+<code class="docutils literal notranslate"><span class="pre">HTTPS_PROXY</span></code> and <code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code> for a corporate proxy, with no setting. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">integration</span> <span class="pre">check</span></code> and every AI
+log event name the URL used (<code class="docutils literal notranslate"><span class="pre">endpoint</span></code>), without user information, a query or a fragment.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integration</span>
+<span class="nt">meta</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">claude</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude</span>
+<span class="w">  </span><span class="nt">capabilities</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">review</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">authentication</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> method</span><span class="p">:</span><span class="w"> </span><span class="nv">managed_identity</span><span class="p p-Indicator">,</span><span class="nt"> managed_identity</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">configuration</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">foundry</span>
+<span class="w">    </span><span class="nt">base_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://ai-gateway.contoso.com/claude/</span><span class="w">   </span><span class="c1"># instead of resource</span>
+<span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude-haiku-5-5</span>
+</pre></div>
+</div>
+</li>
 </ul>
 </section>
 </section>
