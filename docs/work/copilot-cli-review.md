@@ -202,10 +202,16 @@ licence.
 
 ### C12 — CLI version
 
-strata states a minimum tested version (a constant, the Phase 0 version) and runs with `--no-auto-update` and
-`COPILOT_AUTO_UPDATE=false`. Older: `not_installed` naming the minimum. Newer: run, since pinning an exact version
-would break on every CLI release. `copilot --version` (first line, trailing full stop removed) is in the log event as
-`provider_version` and in `integration check`. Who installs which version is the pipeline's, as for Terraform.
+Built on what every CLI integration already has (ADR-0021 D4, D6), not a new mechanism:
+
+- **strata's minimum**, a constant (the Phase 0 version), enforced by `version_problems()`. A review on an older CLI
+  is `not_installed` naming the minimum; newer runs, since pinning an exact version would break on every release.
+- **The team's pin** is the document's existing `spec.version` (`">= 1.0.77"`, `"~> 1.0"`), checked by `strata
+  integration check` and deploy preflight like any tool's. strata never installs it: who installs which version is
+  the pipeline's, as for Terraform.
+- `copilot --version` through `VERSION_ARGS` and `parse_version()` (first line, trailing full stop removed); the
+  version is in the log event as `provider_version` and in `integration check`.
+- No self-update during a run: `--no-auto-update` and `COPILOT_AUTO_UPDATE=false`.
 
 ### C13 — `strata integration check`
 
@@ -224,6 +230,107 @@ quota that may be the reason it failed. `http_timeout` keeps its name and bounds
   receives the same masked request and its answer is checked the same way.
 - D3, D4 (what may be sent) and principle 1 (the AI never decides).
 
+## Implementation Plan
+
+Five phases. Phase 0 is a go/no-go gate; Phases 1–4 ship together as one feature PR (one commit per phase), with
+the docs and the CHANGELOG in the same PR, as 2.15.0's AI review did. Released in the next minor version.
+
+### Phase 0 — Spike against a GHE.com tenant (go/no-go)
+
+Needs the requesting team: a GHE.com tenant with Copilot and the data-residency policy, a fine-grained PAT with
+Copilot Requests, and a machine of theirs (Windows and Linux if both run pipelines). Nothing is committed to `src/`.
+
+1. Install the current CLI; run the C7 command line by hand against the tenant with a small masked review request
+   from strata's own fixtures (`tests/strata/fixtures/plans/`), on Windows and Linux.
+2. Answer Q1–Q8 below, each with the command and its output.
+3. Record as fixtures, masked (tenant name, user, token, request ids replaced), under
+   `tests/strata/fixtures/copilot_cli/`: an answer's JSONL; stderr for an unknown model, a classic PAT, a token without
+   Copilot Requests, a user without a Copilot seat, a quota error, a wrong host; `copilot --version` output.
+4. Note the CLI version as the minimum (C12) and the flag list that works with it (C7).
+
+**Go** when Q2 has an answer that confines the CLI to the request (stdin with every tool denied, or reading limited
+to its working directory) and an answer comes back on both systems. **No-go** otherwise: the design is revised or
+dropped, and the requesting team is told why. Either way this doc is updated with the answers (decisions revised,
+the **(observed)** marks replaced by what Phase 0 saw).
+
+### Phase 1 — Configuration
+
+| File                                   | Change                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `integrations/copilot.py`              | `TRANSPORTS = {"http", "cli"}`, `COMMAND = "copilot"`; `platform` (`settings.choice`, default `models`) and `host` read in `__init__`; `organization` only on `models`, `host` and the model character check only on `cli`, `max_retries` rejected on `cli` (C1, C3, C5, C14); `transport` overridden to follow the platform, and a contradicting `spec.transport` rejected (C1); `endpoint` per platform (C3) |
+| `integrations/copilot.py`              | `_token()` per platform: `cli` reads only the key reference or `COPILOT_GITHUB_TOKEN`; a `ghp_` value is `credentials` with the C4 sentence |
+| `docs/config/integration.md`           | the `copilot` section: `platform`, `host`, the token kinds, an example for GHE.com             |
+
+Tests (`tests/strata/integrations/test_integrations_copilot.py`): the validation table extended with every rejected
+combination; `platform: models` documents unchanged (the existing tests pass untouched); `transport` is `cli` only
+with `platform: cli`, even with `copilot` on `PATH`; `endpoint` is `https://<host>`; a `ghp_` token is `credentials`
+before anything runs.
+
+### Phase 2 — The run
+
+| File                                   | Change                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `utils/transport.py`                   | `run_command(..., inherit_env: bool = True)`: with `False`, `env` is the whole environment; `Integration.run()` forwards it (C8) |
+| `integrations/copilot_cli.py` (new)    | the CLI side, kept out of `copilot.py`: `PROMPT` (the constant line), `find_executable()` (C9), `child_environment()` (C8), `command_line()` (C7), `write_request()` (C6), `read_answer()` and `classify_failure()` (C10) |
+| `integrations/copilot.py`              | `complete()` dispatches on the platform; the `cli` path makes the working directory, writes the request, runs, reads, removes the directory in a `finally` |
+
+Tests:
+
+- `tests/strata/utils/test_utils_transport.py`: with `inherit_env=False` a parent variable does not reach the child
+  and a passed one does.
+- `tests/strata/integrations/test_integrations_copilot_cli.py` (new), with an injected runner and the Phase 0
+  fixtures: the answer read from JSONL; each stderr fixture mapped to its reason (C10); no answer with exit 0 read from
+  stderr; a timeout is `unreachable`; the command line holds the constant prompt and no request text; the environment
+  holds the allow-list only (a planted `GITHUB_TOKEN` and `AWS_SECRET_ACCESS_KEY` absent; `SystemRoot` present on
+  Windows; names matched case-insensitively); `COPILOT_HOME` is the working directory with a token; the working
+  directory is gone after a success, an error and a timeout; the binary lookup skips a `.ps1`-only directory and
+  honours `spec.command`.
+- One end-to-end test with a fake `copilot` on `PATH` (`copilot.cmd` on Windows, a shell script elsewhere) that
+  writes its arguments, environment and working-directory listing to a file and prints a recorded JSONL answer:
+  proves the real `Popen` path, `PATHEXT`, the one-line prompt through `cmd.exe`, and the files it was given.
+- The engine's existing tests with a `copilot` `cli` fake: a review, a skip, the canary still applies.
+
+### Phase 3 — Check, usage, version
+
+| File                                   | Change                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `integrations/review_types.py`         | `ReviewAnswer.usage: Mapping[str, float]`, empty by default (C11)                             |
+| `integrations/copilot_cli.py`          | usage from `session.usage_checkpoint` and `totalNanoAiu`; the model from the JSONL when named (C5, Q5) |
+| `integrations/capabilities.py`         | `ReviewIntegration.provider_version`, `None` by default (C12)                                  |
+| `integrations/copilot.py`              | `parse_version()`, `version_problems()` with the minimum, `provider_version`; `check_connection()` for `cli` (C13) |
+| `controllers/review_engine.py`         | the log event of a call gains `usage` (from the `ReviewAnswer`, not the use's own answer type) and `provider_version` |
+
+`usage` is logged, not stored in `_review.json`, `_explain.json` or `_changes.json`: those keep the token counts as
+they are. Storing it is a later change if a team asks for premium-request totals from the audit record.
+
+Tests: usage parsed from the fixture; the log event carries `usage` and `provider_version`; an older CLI is
+`not_installed` naming the minimum and `spec.version` is checked by `integration check`; `check_connection()`
+reports the version, the host and the sign-in, and says when it spent a premium request.
+
+### Phase 4 — Docs, then graduation
+
+- [ai-output-review.md](../design/ai-output-review.md): principle 5 reworded (C2), P4a's `copilot` paragraph and
+  "never a CLI" sentence, "Where the calls go", D1 and D7 (the `cli` path is its own provider path), "Model and cost"
+  (premium requests), "Where the code is" (`copilot_cli.py`), "Out of scope" (the undocumented `copilot-api`).
+- `docs/config/workspace.md` where it names the providers; the CHANGELOG's Unreleased "Added" entry.
+- The agent skill (`src/strata/templates/agent/strata/SKILL.md`) only if it describes the review providers.
+- Then this doc graduates: its lasting decisions are folded into ai-output-review.md's "History" (why the CLI, why
+  the model stays required, why a constant prompt, why an environment allow-list), the citations of
+  `docs/work/copilot-cli-review.md` in code and tests are repointed, and this file is deleted.
+
+**Before release:** one review run by the requesting team on their tenant with the built version, as their
+acceptance; until then ai-output-review.md's "verified against recorded answers and fakes, not yet against live
+services" line names the `cli` path too.
+
+### Risks
+
+- **The CLI's flags change between versions** (C7). The minimum version and the end-to-end test pin what was tested;
+  `spec.version` lets a team hold a version that works.
+- **The read tool cannot be confined** (Q2). This is the no-go case of Phase 0, not something to discover in Phase 2.
+- **Premium requests are billed per review.** A team turning on every use (U1, U2, U5 and the overview) on 1,200
+  plans a week spends 1,200+ premium requests a week; "Model and cost" says so, and the log's `usage` lets them
+  measure it.
+
 ## Related Decisions
 
 - [ai-output-review.md](../design/ai-output-review.md) — P4a, principle 5, D6 (model required), D7 (no fallback
@@ -235,24 +342,7 @@ quota that may be the reason it failed. `http_timeout` keeps its name and bounds
 
 ## Remaining Work / Open Questions
 
-**Phase 0 — spike against a GHE.com tenant** (needs the requesting team's tenant and a fine-grained PAT). Answer Q1–Q7
-with the current CLI, record its version as the minimum (C12), and keep masked JSONL and stderr samples as test
-fixtures: an answer, an unknown model, a classic PAT, no entitlement, a quota error. The design is revised with the
-answers before anything is built.
-
-**Phase 1 — configuration.** `platform`, `host`, the per-platform key checks, the model and host character checks,
-the classic-PAT check (C1, C3–C5, C14); `config/integration.md`.
-
-**Phase 2 — the run.** `run_command(inherit_env=False)` with the allow-list (C8), the binary lookup (C9), the
-temporary directory and constant prompt (C6), the command line (C7), JSONL and stderr reading (C10). Tests with the
-recorded fixtures and an injected runner, plus one with a fake `copilot.cmd` on `PATH` proving the argument list,
-the environment and the one-line prompt on Windows.
-
-**Phase 3 — check, usage, version.** `integration check` (C13), `ReviewAnswer.usage` and the log event (C11),
-`provider_version` (C12).
-
-**Phase 4 — docs and graduation.** ai-output-review.md (P4a, principle 5, D7, "Model and cost", "Where the code
-is"), the CHANGELOG, the agent skill; this doc's decisions move into ai-output-review.md and this doc is removed.
+- **Phases 0–4** of the Implementation Plan; none started. Phase 0 waits on the requesting team's tenant and PAT.
 
 Open questions, for Phase 0:
 
@@ -267,6 +357,9 @@ Open questions, for Phase 0:
 6. **Where does `copilot login` keep its sign-in**: under `COPILOT_HOME`, or in the OS credential store? This
    decides whether `COPILOT_HOME` can be isolated without an `authentication` block (C8).
 7. **Is GitHub Enterprise Server really unsupported** by the CLI, and what does it answer there (C3)?
+8. **Does `--disallow-temp-dir` stop the model reading its own request?** C6 puts the working directory under the
+   system's temporary directory. If the flag blocks tools there, the working directory moves elsewhere (a
+   `.strata/` folder of the run), or the flag is dropped when stdin carries the request (Q1).
 
 ## Changelog
 
@@ -275,6 +368,9 @@ Open questions, for Phase 0:
   the model stays required (C5), the request in files with a constant prompt (C6), an environment allow-list through
   `run_command()` (C8), usage as premium requests and AI credits (C11), a minimum CLI version (C12), no
   `max_retries` (C14). Seven open questions for a spike against a GHE.com tenant.
+- 2026-12-04: Added the Implementation Plan: Phase 0 as a go/no-go gate on Q2, Phases 1–4 per file with their
+  tests, one feature PR. C12 rebuilt on the existing `spec.version`, `version_problems()` and `VERSION_ARGS` instead
+  of a new mechanism. Q8 added: `--disallow-temp-dir` may block the request files C6 puts in the temporary directory.
 
 [residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/feature-overview-for-github-enterprise-cloud-with-data-residency
 [copilot-residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency
