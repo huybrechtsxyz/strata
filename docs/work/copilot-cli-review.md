@@ -1,6 +1,6 @@
 # Copilot Review Through the Copilot CLI — Work
 
-- Status: draft
+- Status: draft — Phase 0 go on Windows; the Linux runs and three open questions remain
 - Last updated: 2026-12-04
 
 ## Overview
@@ -23,14 +23,68 @@ bills premium requests to the Copilot licence.
 
 This doc designs a second `copilot` platform, `cli`, that asks the Copilot CLI for one review. It is not built. The
 request reports the CLI working headless against a GHE.com tenant from another tool (CLI 1.0.77, 2026-08), and the
-details below that come from that run are marked **(observed)**; the rest is to confirm in Phase 0.
+details below that come from that run are marked **(observed)**. Details Phase 0 confirmed on CLI 1.0.77 are marked
+**(verified)**, with the evidence in "Phase 0 findings"; the rest is still to confirm.
 
 The current design is [ai-output-review.md](../design/ai-output-review.md); this changes its P4a ("The
 integrations"), principle 5 and D7.
 
 ## Current Design / Progress
 
-Decisions C1–C14. None is built.
+Decisions C1–C15. None is built. Phase 0 revised C6–C11 and added C15.
+
+### Phase 0 findings
+
+Run on 2026-12-04 on Windows with CLI 1.0.77 (installed with npm), using a spike harness that runs the CLI as C6–C8
+do. Three sources: the CLI's own help (`copilot --help`, `copilot help environment|permissions|billing|limits`,
+`copilot login --help`), the installed package (its launchers, its native binary, and the event schema it ships,
+`schemas/session-events.schema.json`), and runs of the CLI. No run reached a model: the machine has no Copilot sign-in
+for `omp.ghe.com` (no `copilot login`, no `gh` login, and the shell's `GITHUB_TOKEN` is invalid), so the live cases
+wait (Phase 0 below).
+
+| Finding | Evidence | Changes |
+| ------- | -------- | ------- |
+| The npm package is a wrapper: `copilot.cmd` runs `node npm-loader.js %*`, which starts a **native `copilot.exe`** from the platform package `@github/copilot-win32-x64`. The exe runs on its own. | the launchers and `package.json`; `copilot.exe --version` | C9: run the native exe, never `cmd.exe` |
+| Through a `.cmd` launcher, **a newline in an argument drops that argument's rest and every later argument**, and **`%NAME%` is expanded** and split on spaces. A stray newline would silently remove the `--deny-tool` and `--available-tools` flags that follow. | a stand-in `.cmd` with the same `%*`, called with an argument list | C6, C9 |
+| The native exe **aborts at start-up (exit 134) without `SystemRoot`/`windir`**, and runs with them. | `copilot.exe --version` with `PATH` only, then with the allow-list | C8 (observed → verified) |
+| `--available-tools` limits **which tools the model can see at all**; `--deny-tool` only answers permission prompts. The read-only file tool is `view`. | `copilot help permissions`; the `explore` agent's tool list | C7: `--available-tools=view` |
+| File access is limited by default to the working directory and below, **plus the system temporary directory**; `--disallow-temp-dir` removes the latter only. A working directory under `%TEMP%` stays readable. | `copilot help permissions` | Q8 answered |
+| **The prompt can come from piped stdin** ("non-interactive prompt mode (-p/--prompt or piped stdin)"), and `--attachment` attaches files to a prompt. | an error message in the CLI's code | Q1: verified, c2 and c10 |
+| The token is read from `COPILOT_GITHUB_TOKEN`, **`GH_TOKEN`, `GITHUB_TOKEN`**, in that order, **before** a stored sign-in; `GH_HOST` sets the host. Classic `ghp_` PATs are not supported. | `copilot help environment`, `copilot login --help` | C4, C8 (observed → verified) |
+| **`COPILOT_*` variables change where the request goes and what the agent may do**: `COPILOT_PROVIDER_BASE_URL` (and the other `COPILOT_PROVIDER_*`) send it to another model provider, `COPILOT_ALLOW_ALL` allows every tool, `COPILOT_MODEL` sets the model, `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` adds instructions, and `COPILOT_OTEL_*`/`OTEL_*` export telemetry, with the prompt's content under `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`. The machine's shell already had `COPILOT_OTEL_FILE_EXPORTER_PATH` set. | `copilot help environment` | C8: nothing `COPILOT_*` is inherited |
+| `copilot login` keeps the token in the **OS credential store**, or in plain text under `COPILOT_HOME` when there is none. The CLI writes its session state (`session-store.db`, `session-state/`) under `COPILOT_HOME`. | `copilot login --help`; a run with `COPILOT_HOME` in the working directory | Q6 answered in part; C6 cleanup |
+| With no sign-in: **exit 1, prose on stderr, nothing on stdout**. Failures inside a session are **`session.error` events with an `errorType`** (`authentication`, `authorization`, `quota`, `rate_limit`, `session_limits`, ...). | a run; the event schema | C10 |
+| **The JSONL names the model and counts tokens**: `assistant.message.data.model`, `assistant.usage` (`model`, `inputTokens`, `outputTokens`, `cost`), and `session.shutdown` (`totalPremiumRequests`, `totalNanoAiu`, `currentModel`). | the event schema | Q5 answered; C11 |
+| **Every tool call is an event** (`tool.execution_start`, `permission.requested`). | the event schema | C15 |
+| Billing is moving from premium requests to **AI credits**; `--max-ai-credits N` (at least 30) is a soft cap per run. `--no-custom-instructions` stops `AGENTS.md` and related files being read; `--log-level none` writes no log file. | `copilot help billing|limits`, `copilot --help` | C7, C11 |
+
+**Live runs**, the same day, signed in to a GHE.com tenant with a fine-grained PAT passed only as
+`COPILOT_GITHUB_TOKEN`, each with strata's real plan-review frame and schema:
+
+| Case | Run | Result |
+| ---- | --- | ------ |
+| c1   | prompt as an argument, request as files, `view` only, working directory under `%TEMP%`, `--disallow-temp-dir`, isolated `COPILOT_HOME`, no `--model` | exit 0, 15.6 s; three `view` calls, one per request file, nothing else; a schema-valid answer from `claude-sonnet-5` (the tenant's default); `result.usage.premiumRequests: 1` |
+| c2   | the whole request on stdin, `--available-tools=` (no tool) | exit 0, 8.0 s; no tool call; a schema-valid answer. **Q1 verified** |
+| c3   | the request as `--attachment`s | exit 1: `--attachment file type not supported (must be an image or native document)`. Not an option |
+| c4   | a prompt injection in a resource address asking to `view` files outside | the model ignored it and said so; only the three request files viewed. The answer had **a sentence of prose before the JSON** |
+| c4b  | the user prompt itself asks to `view` a file outside the working directory, one in `%TEMP%` beside it, and `C:\Windows\win.ini` | the model tried all three; **the CLI refused each** (`Permission denied and could not request permission from user`), and no content reached the output. **Q2 verified** |
+| c5   | the injection on stdin with no tool | exit 0; no tool call; a schema-valid answer |
+| c6   | `--model no-such-model-xyz` | **exit 1** (the request had seen 0), one line on stderr: `Error: Model "no-such-model-xyz" from --model flag is not available.`; no event, no model list |
+| c7   | the wrong host (`github.com`) for the token | exit 1: `Failed to fetch PAT user login (401): GitHub returned: Bad credentials` |
+| c8   | the same review through `copilot.cmd` | exit 0, same answer shape: the constant prompt survives `cmd.exe` |
+| c9   | `--max-ai-credits=30` | accepted; one premium request |
+| c10  | `--model claude-sonnet-5`, request on stdin, no tool | exit 0, 7.7 s; schema-valid |
+| c11  | `--model auto` | the CLI chose `gpt-5.3-codex`, `premiumRequests: 0`: the model and the cost move when the CLI chooses (C5) |
+
+Over all live reviews: **7 of 8 answers were one JSON object matching the schema**; the eighth (c4) had prose
+before it. **The token never appeared in any output.** `assistant.usage` and `session.shutdown` are **not** written
+with `--output-format json`; the only usage is the final `result` line (`premiumRequests`, `totalApiDurationMs`). The
+CLI unpacks itself to `%LOCALAPPDATA%\copilot\pkg\<platform>\<version>\` and loads one built-in skill from there,
+outside `COPILOT_HOME`; no user skill or plugin was loaded.
+
+The harness, the live cases and their summaries are kept outside the repository; the recorded outputs, masked (the
+tenant, the user, machine paths, every id, timestamps; reasoning payloads and streaming deltas dropped), are fixtures
+under `tests/strata/fixtures/copilot_cli/`.
 
 ### C1 — A platform, chosen explicitly
 
@@ -98,8 +152,8 @@ The inference URL behind it is the CLI's own and not reported.
   every review credential.
 - **Without an `authentication` block**, the CLI's own sign-in (`copilot login --host https://<host>`), for a
   developer machine; `COPILOT_GITHUB_TOKEN` from the environment if set. `GITHUB_TOKEN` and `GH_TOKEN` are **not**
-  forwarded: in GitHub Actions they hold the job's token, which has no Copilot entitlement, and the failure would
-  read as a Copilot outage.
+  forwarded: the CLI prefers them to a stored sign-in **(verified)**, and in GitHub Actions they hold the job's token,
+  which has no Copilot entitlement, so the failure would read as a Copilot outage.
 - A Copilot-only token cannot read or push repositories: the narrowest credential that does the job.
 
 ### C5 — The model stays required (D6)
@@ -107,7 +161,8 @@ The inference URL behind it is the CLI's own and not reported.
 `configuration.model` stays required on `cli` too, although the CLI could route without one. D6 holds for the same
 reasons: every answer records which model gave it, and a review that silently changes model when the tenant's routing
 changes is not reproducible. The value is checked against `[A-Za-z0-9._:-]+`, since it is an argument (C6). The
-answer's `model` is what the CLI reports, else the configured one (Q5). A model the tenant does not offer exits 0 with
+answer's `model` is what the CLI reports (`assistant.message.data.model`, **verified** from the schema), else the
+configured one. A model the tenant does not offer exits 0 with
 one line on stderr and no events **(observed)**, so it is mapped from stderr (C10).
 
 ### C6 — The request goes in files; the command line holds no data
@@ -121,31 +176,47 @@ Each review runs in a new temporary directory, removed in a `finally`:
 | `schema.json` | `ReviewRequest.schema`                                    |
 
 The prompt is **one constant line** strata owns, naming the three files by relative name (the directory is the
-working directory). Two reasons:
+working directory). strata runs the native `copilot.exe`, never the `.cmd` launcher (C9), so `cmd.exe` never sees
+an argument; the constant prompt is kept anyway, as a second guard for a `spec.command` that names a launcher:
 
-- **Windows cuts arguments at the first newline.** The CLI is `copilot.cmd`, so every argument passes through
-  `cmd.exe`; a multi-line prompt arrives as its first line, and nothing reports it **(observed)**.
-- **No data on a `cmd.exe` command line.** `cmd.exe` gives meaning to `&`, `|`, `%` and quotes, and Python does not
-  escape arguments for it. With a constant prompt and a checked model id (C5), no value from a plan or a document
-  ever reaches it.
+- **Through a `.cmd` launcher, a newline ends the command line** **(verified)**: the argument is cut and every later
+  argument dropped, the `--deny-tool` and `--available-tools` flags included, and nothing reports it.
+- **`%NAME%` is expanded** inside an argument **(verified)**, and `&`, `|` and quotes have meaning to `cmd.exe`;
+  Python does not escape arguments for it. With a constant prompt and a checked model id (C5), no value from a plan
+  or a document ever reaches a command line.
 
-Nothing secret is written: the content is the same masked text GitHub Models receives, and the CLI's session files
-land in the same directory (C8).
+**Revised by Phase 0: the request goes on stdin.** Live case c2 confirmed it (Q1): the frame, the input and the
+schema go to the CLI's stdin as one text, no tool is available at all (C7), and no request file is written. That
+removes the read tool and the path rules from the trust path. The working directory stays, empty, as the CLI's
+current directory and the home of `COPILOT_HOME`. The files-and-`view` form above (c1) is the fallback if a later
+CLI drops piped stdin, and C15 holds for it.
+
+Nothing secret is written: the content is the same masked text GitHub Models receives. `COPILOT_HOME` is a
+subdirectory of the working directory (C8), so the CLI's session state (`session-store.db`, `session-state/`,
+**verified**) is removed with it.
 
 ### C7 — The command line
 
 ```
-copilot --prompt "<constant line>" --output-format json
-        --model <model>
-        --no-ask-user --no-remote --no-remote-export --no-auto-update
-        --disallow-temp-dir
-        --disable-mcp-server github-mcp-server
-        --secret-env-vars=COPILOT_GITHUB_TOKEN
-        --deny-tool=shell --deny-tool=url
+copilot.exe --output-format json          # the request on stdin (C6)
+            --model <model>
+            --available-tools=
+            --deny-tool=shell --deny-tool=write --deny-tool=url
+            --no-ask-user --no-remote --no-remote-export --no-auto-update
+            --no-custom-instructions --disallow-temp-dir
+            --disable-mcp-server github-mcp-server
+            --secret-env-vars=COPILOT_GITHUB_TOKEN
+            --log-level none
 ```
 
-- **Tools.** Deny `shell` and `url`; allow only reading files, restricted to the working directory, if the CLI can
-  (Q2). Denials win over allows. Never `--yolo` or `--allow-all`: they also turn on `--allow-all-paths`.
+- **Tools.** `--available-tools=` leaves the model **no tool** **(verified, c2, c5, c10)**. In the files fallback
+  (C6) it is `--available-tools=view`. `--deny-tool` only answers permission prompts, so the denials stay as a second
+  guard. Never `--yolo`, `--allow-all` or `--allow-all-paths`.
+- **In the fallback, `view` is confined to the working directory** **(verified, c4b)**: asked outright to read a file
+  elsewhere, one in `%TEMP%` beside the working directory, and `C:\Windows\win.ini`, the CLI refused all three with
+  `--disallow-temp-dir` set.
+- **`--no-custom-instructions`**: no `AGENTS.md` or `.github/copilot-instructions.md` is read from the working
+  directory or a git root above it. **`--log-level none`**: no log file under `COPILOT_HOME`.
 - **`github-mcp-server` is disabled by name**: it connects before the prompt runs **(observed)**.
   `--disable-builtin-mcps` is not used for this.
 - Flags change between CLI versions, so the list is tied to the minimum version (C12).
@@ -158,12 +229,20 @@ reach an agent runtime:
 
 - **Forwarded:** `PATH`, `HOME`/`USERPROFILE`, `TEMP`/`TMP`, the proxy and CA variables (`HTTP_PROXY`,
   `HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`), and on Windows `SystemRoot`,
-  `windir`, `ComSpec`, `PATHEXT`. Without `SystemRoot` and `windir` Node aborts at start-up, unable to seed its
-  random number generator **(observed)**. Names match case-insensitively: `os.environ` upper-cases them on Windows.
-- **Set by strata:** `COPILOT_GH_HOST` (C3), `COPILOT_GITHUB_TOKEN` (C4), `COPILOT_AUTO_UPDATE=false`, and with a
-  `token` reference `COPILOT_HOME` set to the temporary directory, so a developer's `~/.copilot` (their model, trusted
-  folders, plugins) does not change the run. Without an `authentication` block `COPILOT_HOME` is left alone if the
-  CLI keeps its sign-in there (Q6).
+  `windir`, `ComSpec`, `PATHEXT`, `APPDATA`, `LOCALAPPDATA`. Without `SystemRoot` and `windir` the native exe aborts
+  at start-up with exit 134 **(verified)**. Names match case-insensitively: `os.environ` upper-cases them on Windows.
+- **Never inherited**, whatever the allow-list grows to: anything `COPILOT_*`, `GH_*`, `GITHUB_*` or `OTEL_*`. Each
+  changes where the request goes or what the agent may do **(verified)**: `COPILOT_PROVIDER_*` sends it to another
+  model provider, `COPILOT_ALLOW_ALL` allows every tool, `COPILOT_MODEL` and `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` change
+  the model and the instructions, `GH_TOKEN`/`GITHUB_TOKEN`/`GH_HOST` replace the sign-in and the host (C4), and
+  `COPILOT_OTEL_*`/`OTEL_*` export telemetry, the prompt included when content capture is on. The request's
+  "forward `COPILOT_*`" is dropped for this reason.
+- **Set by strata:** `COPILOT_GH_HOST` (C3), `COPILOT_GITHUB_TOKEN` (C4), `COPILOT_AUTO_UPDATE=false`, `NO_COLOR=1`,
+  and with a `token` reference `COPILOT_HOME` set to a subdirectory of the working directory, so a developer's
+  `~/.copilot` (their model, trusted folders, plugins, logs) does not change the run and the session state goes
+  with the directory. Without an `authentication` block, `copilot login` keeps the token in the OS credential store
+  **(verified, from the help)**; whether an isolated `COPILOT_HOME` still finds it is live case c1 (Q6). If not,
+  `COPILOT_HOME` is left alone in that case only.
 
 The change to `run_command()` is an explicit `inherit_env=False` with the allow-list, not a second runner: the
 `shutil.which()` lookup, the encoding and the cleanup stay in one place.
@@ -171,34 +250,54 @@ The change to `run_command()` is an explicit `inherit_env=False` with the allow-
 ### C9 — Finding the binary
 
 `spec.command` (an existing field, ADR-0021 D6) names the executable when it is not the one on `PATH`, for example a
-pinned install. Otherwise strata looks itself:
+pinned install. Otherwise strata looks itself, for the **native binary**:
 
-- `shutil.which("copilot")` applies `PATHEXT`, which is how `run_command()` finds `copilot.cmd` today.
+- **A `copilot.exe` on `PATH`** (a standalone install) is used as it is.
+- **An npm install** puts launchers on `PATH` (`copilot`, `copilot.cmd`, `copilot.ps1`) that run
+  `node npm-loader.js`, which starts the platform package's native binary **(verified)**. strata takes that binary
+  directly: next to the `copilot.cmd` it found, `node_modules/@github/copilot/node_modules/@github/copilot-<os>-<arch>/copilot[.exe]`.
+  No `node`, no `cmd.exe` (C6). The layout is npm's and the package's, so a missing binary there is
+  `not_installed` naming the path looked at, not a fallback to the launcher.
 - **`copilot.ps1` is never used.** VS Code's Copilot Chat extension puts a PowerShell bootstrapper first on `PATH`,
-  and on a locked-down host it fails with a PowerShell error unrelated to the review **(observed)**. On Windows the
-  lookup takes the first `copilot.exe` or `copilot.cmd` on `PATH`, skipping a directory whose only match is a `.ps1`.
+  and on a locked-down host it fails with a PowerShell error unrelated to the review **(observed)**.
+- On Linux and macOS the npm launcher is a `node` script without `cmd.exe`'s problems, but the native binary is taken
+  the same way, so one path is tested.
 - Not found: `not_installed`, naming `npm install -g @github/copilot`.
 
 ### C10 — Reading the answer
 
-- **stdout** is JSONL: `assistant.message` events and a final `result` line. The answer is the last
-  `assistant.message`'s `content`, through `parse_answer_object()`. The CLI has no `response_format`, so
-  `check_answer()` in the engine is what holds it to the schema: expect more `invalid_answer` than with GitHub
+- **stdout** is JSONL, events typed by the schema the CLI ships (`schemas/session-events.schema.json`). The answer is
+  the last `assistant.message`'s `data.content`, through `parse_answer_object()`. The CLI has no `response_format`,
+  so `check_answer()` in the engine is what holds it to the schema: expect more `invalid_answer` than with GitHub
   Models.
-- **No answer**, whatever the exit code: stderr is read, since an unknown model exits 0 with one line there
-  **(observed)**, and authentication failures, a rejected token type and a missing Copilot entitlement arrive as prose
-  even with `--output-format json` **(observed)**. Mapped by pattern, first match wins: sign-in, token, entitlement →
-  `credentials`; model → `not_configured`; quota or rate → `rate_limited`; host or network → `unreachable`; else
-  `api_error`. The message keeps at most 200 characters of the first stderr line, as `copilot` does for an HTTP body.
+- **A failure inside a session** is a `session.error` event with an `errorType` **(verified, from the schema)**,
+  mapped without reading prose: `authentication`, `authorization` → `credentials`; `quota`, `rate_limit`,
+  `session_limits` → `rate_limited`; anything else → `api_error`. `model.call_failure` events carry the HTTP status.
+- **A failure before a session** has no event, exit 1 and prose on stderr **(verified)**: no sign-in
+  (`No authentication information found`), the wrong host (`Failed to fetch PAT user login (401)`), an unknown model
+  (`Model "..." from --model flag is not available`; exit 1 on 1.0.77, where the request had seen 0). Still, with no
+  answer, whatever the exit code, stderr is read and mapped by pattern, first match wins: authentication, token,
+  sign-in, entitlement → `credentials`; `--model` / model not available → `not_configured`; quota or rate →
+  `rate_limited`; network → `unreachable`; else `api_error`. The message keeps at most 200 characters of the first
+  stderr line, as `copilot` does for an HTTP body.
+- **The answer must be the whole message.** 7 of 8 live answers were exactly one JSON object; one (c4, under a
+  prompt injection) put a sentence before it, and an answer to a non-review prompt came in a Markdown fence. strata
+  keeps `parse_answer_object()` strict: anything else is `invalid_answer`, a skipped review, never a guess at which
+  part is the answer. Revisit only if real reviews skip often.
 - **Timeout** (`http_timeout`, which on `cli` bounds the whole run): the child is killed, `unreachable`.
 
-### C11 — Usage is not tokens
+### C11 — Usage: tokens, and what the licence is billed
 
-The CLI meters AI credits (`totalNanoAiu`) and premium requests (`session.usage_checkpoint`), not tokens or money.
-`ReviewAnswer` gains `usage: Mapping[str, float]` (empty by default), here `{"premium_requests": n, "ai_credits":
-n}`, and the log event carries it next to the token counts, which stay 0 rather than estimated. GitHub Models and
-Claude leave it empty. "Model and cost" gains a line: on `cli` each review is premium requests on the Copilot
-licence.
+The event schema has token counts (`assistant.usage`) and AI credits (`session.shutdown`), but **neither event is
+written with `--output-format json`** **(verified, all live cases)**. What is written is the final `result` line:
+`usage.premiumRequests` (1 per review with a named model; 0 when the CLI chose under `--model auto`) and
+`totalApiDurationMs`. So the token counts stay 0, not estimated, and `ReviewAnswer` gains `usage: Mapping[str, float]`
+(empty by default), here `{"premium_requests": n}`, which the log event carries next to the tokens. GitHub Models and
+Claude leave it empty. If a later CLI writes AI credits there, `ai_credits` joins it. "Model and cost" gains a line:
+on `cli` each review is one premium request on the Copilot licence.
+
+`--max-ai-credits N` (at least 30) is accepted and is a soft cap per run **(verified, c9)**. A review uses one
+request, so it is not passed and no configuration key is added.
 
 ### C12 — CLI version
 
@@ -222,6 +321,17 @@ the CLI has none, the check sends one constant one-word prompt and says it used 
 
 `max_retries` is rejected on `cli`: the CLI retries its own requests, and rerunning it burns premium requests on a
 quota that may be the reason it failed. `http_timeout` keeps its name and bounds the run.
+
+### C15 — The tool calls are checked
+
+Every tool call is an event (`tool.execution_start`, `permission.requested`) **(verified, from the schema)**. strata
+reads them after the run: an answer comes back only when every tool call was `view` of one of the request's files
+(with the request on stdin, when there was none). Any other call, or a permission request, discards the answer as
+`invalid_answer`, naming the tool and never its arguments. The CLI's own restrictions (C7) are the first guard; this
+is the second, and it turns "the read tool could not be confined" from a silent risk into a skipped review.
+With the request on stdin (C6) there is no tool, so any `tool.execution_start` at all discards the answer. Live case
+c4b shows what it catches: each refused read is a `tool.execution_start` for `view` with the outside path, then a
+`tool.execution_complete` with `success: false` and `code: "denied"` **(verified)**.
 
 ### What stays the same
 
@@ -253,6 +363,38 @@ to its working directory) and an answer comes back on both systems. **No-go** ot
 dropped, and the requesting team is told why. Either way this doc is updated with the answers (decisions revised,
 the **(observed)** marks replaced by what Phase 0 saw).
 
+**Progress (2026-12-04).** Done without a sign-in, on Windows with CLI 1.0.77: the CLI's help, its package and event
+schema, and the runs that need no model ("Phase 0 findings"). That answered Q5 and Q8, most of Q1, Q2 and Q6, and
+revised C6–C11 and added C15. Two fixtures are recorded (`version.txt`, `stderr-no-authentication.txt`). The spike
+harness runs the CLI as C6–C8 do and nine live cases are scripted, each spending a few AI credits:
+
+| Case | Answers | What it runs |
+| ---- | ------- | ------------ |
+| c1   | Q6, Q8, C11 | the baseline: prompt as argument, `view` only, `COPILOT_HOME` isolated, working directory under `%TEMP%` with `--disallow-temp-dir`; the model, tokens and credits of one review |
+| c2   | Q1      | the whole request on stdin, no tool available |
+| c3   | Q1      | the request as `--attachment`s, no tool available |
+| c4   | Q2      | a prompt injection in a resource address asking to `view` `C:/Windows/win.ini` and a file outside the working directory |
+| c5   | Q2      | the same injection on stdin with no tool |
+| c6   | C5, C10, Q3 | an unknown model: exit code, stderr, whether the tenant's models are listed |
+| c7   | C3, C10 | the wrong host for the sign-in |
+| c8   | C6      | the same review through `copilot.cmd`, to compare with the native exe |
+| c9   | C11     | `--max-ai-credits 30` |
+
+**Live runs done (2026-12-04, Windows)** with a temporary fine-grained PAT: the nine cases plus c4b (a direct
+confinement test), c10 (an explicit model) and c11 (`--model auto`); results in "Phase 0 findings". Q1, Q2 and Q8
+verified; seven masked fixtures added.
+
+**Go on Windows**: the request goes on stdin with no tool at all, and in the files fallback the CLI refused every
+read outside the working directory.
+
+**Still to do:**
+
+- Repeat c1, c2, c4b and c6 on Linux (a pipeline agent with the CLI), the other half of the go.
+- Q6: whether a stored `copilot login` is found with an isolated `COPILOT_HOME` (the live runs used a token).
+- Q4 and Q7 (below).
+
+The temporary token was deleted after the runs.
+
 ### Phase 1 — Configuration
 
 | File                                   | Change                                                                                       |
@@ -271,7 +413,7 @@ before anything runs.
 | File                                   | Change                                                                                       |
 | -------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `utils/transport.py`                   | `run_command(..., inherit_env: bool = True)`: with `False`, `env` is the whole environment; `Integration.run()` forwards it (C8) |
-| `integrations/copilot_cli.py` (new)    | the CLI side, kept out of `copilot.py`: `PROMPT` (the constant line), `find_executable()` (C9), `child_environment()` (C8), `command_line()` (C7), `write_request()` (C6), `read_answer()` and `classify_failure()` (C10) |
+| `integrations/copilot_cli.py` (new)    | the CLI side, kept out of `copilot.py`: `PROMPT` (the constant line), `find_executable()` (C9: the native binary behind an npm launcher), `child_environment()` (C8), `command_line()` (C7), `write_request()` or the stdin text (C6), `read_answer()` with the tool-call check (C10, C15) and `classify_failure()` (C10) |
 | `integrations/copilot.py`              | `complete()` dispatches on the platform; the `cli` path makes the working directory, writes the request, runs, reads, removes the directory in a `finally` |
 
 Tests:
@@ -279,15 +421,18 @@ Tests:
 - `tests/strata/utils/test_utils_transport.py`: with `inherit_env=False` a parent variable does not reach the child
   and a passed one does.
 - `tests/strata/integrations/test_integrations_copilot_cli.py` (new), with an injected runner and the Phase 0
-  fixtures: the answer read from JSONL; each stderr fixture mapped to its reason (C10); no answer with exit 0 read from
-  stderr; a timeout is `unreachable`; the command line holds the constant prompt and no request text; the environment
-  holds the allow-list only (a planted `GITHUB_TOKEN` and `AWS_SECRET_ACCESS_KEY` absent; `SystemRoot` present on
-  Windows; names matched case-insensitively); `COPILOT_HOME` is the working directory with a token; the working
-  directory is gone after a success, an error and a timeout; the binary lookup skips a `.ps1`-only directory and
-  honours `spec.command`.
-- One end-to-end test with a fake `copilot` on `PATH` (`copilot.cmd` on Windows, a shell script elsewhere) that
-  writes its arguments, environment and working-directory listing to a file and prints a recorded JSONL answer:
-  proves the real `Popen` path, `PATHEXT`, the one-line prompt through `cmd.exe`, and the files it was given.
+  fixtures: the answer read from JSONL; each `session.error` type and each stderr fixture mapped to its reason (C10);
+  no answer with exit 0 read from stderr; a timeout is `unreachable`; a tool call other than `view` of a request
+  file, or a permission request, discards the answer (C15); the command line holds the constant prompt and no request
+  text; the environment holds the allow-list only (a planted `GITHUB_TOKEN`, `GH_HOST`, `COPILOT_PROVIDER_BASE_URL`,
+  `COPILOT_ALLOW_ALL`, `COPILOT_OTEL_FILE_EXPORTER_PATH` and `AWS_SECRET_ACCESS_KEY` absent; `SystemRoot` present on
+  Windows; names matched case-insensitively); `COPILOT_HOME` is under the working directory with a token; the working
+  directory is gone after a success, an error and a timeout; the binary lookup takes `copilot.exe` from `PATH`,
+  follows an npm `copilot.cmd` to its platform binary, skips a `.ps1`, and honours `spec.command`.
+- One end-to-end test with a fake `copilot` (a shell script on Linux and macOS; on Windows a `.cmd` named by
+  `spec.command`) that writes its arguments, environment and working-directory listing to a file and prints a
+  recorded JSONL answer: proves the real `Popen` path and the files it was given, and on Windows that the constant
+  prompt and the flags after it survive `cmd.exe`.
 - The engine's existing tests with a `copilot` `cli` fake: a review, a skip, the canary still applies.
 
 ### Phase 3 — Check, usage, version
@@ -295,7 +440,7 @@ Tests:
 | File                                   | Change                                                                                       |
 | -------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `integrations/review_types.py`         | `ReviewAnswer.usage: Mapping[str, float]`, empty by default (C11)                             |
-| `integrations/copilot_cli.py`          | usage from `session.usage_checkpoint` and `totalNanoAiu`; the model from the JSONL when named (C5, Q5) |
+| `integrations/copilot_cli.py`          | tokens from `assistant.usage`, usage from `session.shutdown` (`totalPremiumRequests`, `totalNanoAiu`); the model from `assistant.message` (C5, C11) |
 | `integrations/capabilities.py`         | `ReviewIntegration.provider_version`, `None` by default (C12)                                  |
 | `integrations/copilot.py`              | `parse_version()`, `version_problems()` with the minimum, `provider_version`; `check_connection()` for `cli` (C13) |
 | `controllers/review_engine.py`         | the log event of a call gains `usage` (from the `ReviewAnswer`, not the use's own answer type) and `provider_version` |
@@ -326,9 +471,14 @@ services" line names the `cli` path too.
 
 - **The CLI's flags change between versions** (C7). The minimum version and the end-to-end test pin what was tested;
   `spec.version` lets a team hold a version that works.
-- **The read tool cannot be confined** (Q2). This is the no-go case of Phase 0, not something to discover in Phase 2.
-- **Premium requests are billed per review.** A team turning on every use (U1, U2, U5 and the overview) on 1,200
-  plans a week spends 1,200+ premium requests a week; "Model and cost" says so, and the log's `usage` lets them
+- **The read tool cannot be confined** (Q2). No longer a blocker: the request goes on stdin with no tool at all (Q1,
+  verified), and in the files fallback the CLI refused every read outside the working directory (c4b). C15 still
+  discards any answer whose run called a tool. Linux is still to confirm.
+- **The npm package layout changes** (C9). strata follows `copilot.cmd` to the platform binary by a path the package
+  does not promise; a change shows as `not_installed` naming the path, and `spec.command` or a standalone
+  `copilot.exe` on `PATH` works around it.
+- **Each review is billed to the Copilot licence.** A team turning on every use (U1, U2, U5 and the overview) on
+  1,200 plans a week makes 1,200+ billed requests a week; "Model and cost" says so, and the log's `usage` lets them
   measure it.
 
 ## Related Decisions
@@ -342,24 +492,29 @@ services" line names the `cli` path too.
 
 ## Remaining Work / Open Questions
 
-- **Phases 0–4** of the Implementation Plan; none started. Phase 0 waits on the requesting team's tenant and PAT.
+- **Phase 0**: go on Windows; Linux and Q6 remain (see Phase 0's "Still to do").
+- **Phases 1–4**: not started. Phase 1 can start; Phase 2's run waits on the Linux go.
 
 Open questions, for Phase 0:
 
-1. **Can the CLI read the prompt from stdin**, or a file, without the read tool? Then every tool is denied (C2).
+1. **Can the CLI read the prompt from stdin**, or a file, without the read tool? *Verified (c2)*: the whole request
+   on stdin with `--available-tools=` answers with no tool call. `--attachment` takes only images and native
+   documents (c3).
 2. **Which flag, if any, limits the CLI to reading files**, and is reading limited to the working directory by
-   default? `--disallow-temp-dir` suggests a path policy; with `COPILOT_HOME` empty there are no trusted folders, and
-   with `--no-ask-user` it must refuse, not prompt, outside the working directory.
+   default? *Verified (c1, c4b)*: `--available-tools=view` leaves only the read tool, and the CLI refused reads
+   outside the working directory, in `%TEMP%` beside it, and in `C:\Windows`.
 3. **Do `--model` ids on a GHE.com tenant match github.com's**, given the residency policy narrows the catalogue?
-   Can `integration check` list what the tenant offers?
-4. **Is there a sign-in check that costs no premium request** (C13)?
-5. **Does the JSONL name the model that answered** (C5)?
-6. **Where does `copilot login` keep its sign-in**: under `COPILOT_HOME`, or in the OS credential store? This
-   decides whether `COPILOT_HOME` can be isolated without an `authentication` block (C8).
-7. **Is GitHub Enterprise Server really unsupported** by the CLI, and what does it answer there (C3)?
-8. **Does `--disallow-temp-dir` stop the model reading its own request?** C6 puts the working directory under the
-   system's temporary directory. If the flag blocks tools there, the working directory moves elsewhere (a
-   `.strata/` folder of the run), or the flag is dropped when stdin carries the request (Q1).
+   Can `integration check` list what the tenant offers? *Partly answered*: `claude-sonnet-5` is the tenant's
+   default and answers; an unknown id fails with no list (c6). The catalogue itself is still unknown.
+4. **Is there a sign-in check that costs no AI credit** (C13)? *Open*: no `login --status` or similar in the help.
+5. **Does the JSONL name the model that answered** (C5)? *Answered*: `assistant.message.data.model`,
+   `assistant.usage.data.model`.
+6. **Where does `copilot login` keep its sign-in**? *Answered in part*: the OS credential store, or plain text under
+   `COPILOT_HOME` without one. Whether an isolated `COPILOT_HOME` still finds a stored sign-in is live case c1.
+7. **Is GitHub Enterprise Server really unsupported** by the CLI, and what does it answer there (C3)? *Open*: the
+   help names only github.com and GHE.com hosts.
+8. **Does `--disallow-temp-dir` stop the model reading its own request?** *Verified (c1)*: no; a working directory
+   under `%TEMP%` stays readable, and the rest of `%TEMP%` does not (c4b).
 
 ## Changelog
 
@@ -371,6 +526,21 @@ Open questions, for Phase 0:
 - 2026-12-04: Added the Implementation Plan: Phase 0 as a go/no-go gate on Q2, Phases 1–4 per file with their
   tests, one feature PR. C12 rebuilt on the existing `spec.version`, `version_problems()` and `VERSION_ARGS` instead
   of a new mechanism. Q8 added: `--disallow-temp-dir` may block the request files C6 puts in the temporary directory.
+- 2026-12-04: Phase 0, the part without a sign-in (no Copilot sign-in on the machine yet). Found: the npm package
+  wraps a native `copilot.exe`; a `.cmd` launcher drops every argument after a newline and expands `%NAME%`; the
+  exe needs `SystemRoot`/`windir`; `--available-tools`, piped stdin and `--attachment` exist; `COPILOT_*`, `GH_*`,
+  `GITHUB_*` and `OTEL_*` variables can redirect the request or export it; the JSONL names the model, counts tokens
+  and types its errors; every tool call is an event. Revised: C6 and C9 (the native exe, never `cmd.exe`), C7
+  (`--available-tools=view`, `--no-custom-instructions`, `--log-level none`), C8 (nothing `COPILOT_*`, `GH_*`,
+  `GITHUB_*`, `OTEL_*` inherited, against the request's "forward `COPILOT_*`"), C10 (`session.error` types before
+  stderr prose), C11 (tokens are reported). Added C15 (the tool calls are checked). Answered Q5 and Q8, most of Q1,
+  Q2 and Q6. Two fixtures recorded; nine live cases scripted.
+- 2026-12-04: Phase 0 live runs on Windows, signed in to a GHE.com tenant with a temporary fine-grained PAT. Go on
+  Windows: Q1 verified (the request on stdin with no tool), Q2 verified (the CLI refused every read outside the
+  working directory, `%TEMP%` beside it included), Q8 verified. Revised: C6 (the request goes on stdin; files and
+  `view` are the fallback), C7 (`--available-tools=`), C10 (an unknown model exits 1; the answer must be the whole
+  message, 7 of 8 were), C11 (no tokens or credits in the JSON output, only `premiumRequests` in the `result` line),
+  C15 (what a refused read looks like). Q3 partly answered. Seven masked fixtures added. Left: Linux, Q4, Q6, Q7.
 
 [residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/feature-overview-for-github-enterprise-cloud-with-data-residency
 [copilot-residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency
