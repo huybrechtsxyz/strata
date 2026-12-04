@@ -22,3 +22,4 @@ scripts/setup.env
 
 # Claude Code worktrees
 .claude/worktrees/
+.env
