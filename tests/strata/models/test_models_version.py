@@ -212,7 +212,7 @@ def test_artifacts_pin_shorthand_and_held_status():
 
 
 # ---------------------------------------------------------------------------
-# spec.promotion — VersionPromotionModel (docs/work/promotion.md Phase 1)
+# spec.promotion — VersionPromotionModel (docs/design/promotion.md "The tags")
 # ---------------------------------------------------------------------------
 
 

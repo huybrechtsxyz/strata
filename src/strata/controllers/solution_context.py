@@ -111,7 +111,7 @@ class SolutionContext:
            regardless of which (or how many) deployments reference it.
         5. Promotion checks (`validate_promotions`) — ring/order/wave
            consistency across every `Version` document sharing a workspace
-           (docs/work/promotion.md Phase 2). Takes the resolved deployments
+           (docs/design/promotion.md "The checks across a workspace"). Takes the resolved deployments
            from (2) for its own orphan-ring warning, same reason (3) does.
 
         Only meaningful once every document loaded: a document that failed

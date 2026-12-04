@@ -11,7 +11,7 @@ just prints the version; only `strata version <subcommand>` reaches the
 new surface.
 
 `--ring`/`--order`/`--wave` are deliberately not options here yet —
-`VersionSpecModel.promotion` (docs/work/promotion.md Phase 1) does not
+`VersionSpecModel.promotion` (docs/design/promotion.md "The tags") does not
 exist in the schema yet, so there is nothing real for them to set. Add
 them once that phase ships, rather than accepting and silently discarding
 them now.

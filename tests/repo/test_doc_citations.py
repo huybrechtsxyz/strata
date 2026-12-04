@@ -61,7 +61,7 @@ def test_every_cited_doc_exists():
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("see docs/work/promotion.md's 'Path resolution'", ["work/promotion.md"]),
+        ("see docs/work/pin-granularity.md's 'Path resolution'", ["work/pin-granularity.md"]),
         ("(docs/archive/version-lifecycle.md#fetch-modes).", ["archive/version-lifecycle.md"]),
         ("Ends a sentence: docs/README.md.", ["README.md"]),
         ('"""Helpers (docs/design/\nsbom-generation.md Phase 1)."""', ["design/sbom-generation.md"]),

@@ -302,8 +302,8 @@ def _dump_refs(refs: list[ValueReference]) -> dict[str, dict[str, Any]]:
 
 
 def _dump_promotion(graph: ResolvedWorkspaceGraph) -> dict[str, Any] | None:
-    """`resolved.yaml`'s optional `promotion` section (docs/work/promotion.md
-    Phase 4) — present only when `graph.deployment.spec.version` resolved to
+    """`resolved.yaml`'s optional `promotion` section (docs/design/promotion.md
+    "resolved.yaml's promotion section") — present only when `graph.deployment.spec.version` resolved to
     a `Version` document actually tagged with a ring (`spec.promotion.ring`).
 
     Answers a different question than Phase 2's cross-document checks:
@@ -362,7 +362,7 @@ def write_resolved_manifest(
     `value` at all — enforced by `ValueReference`'s own construction in
     `build_value_references()`, not filtered out here.
 
-    Gains an optional `promotion` key (docs/work/promotion.md Phase 4,
+    Gains an optional `promotion` key (docs/design/promotion.md "resolved.yaml's promotion section",
     `_dump_promotion()`) when `graph.version` resolved to a document tagged
     with a ring — omitted entirely, not written as `null`/`{}`, for the
     common untagged case (Worked Example A).

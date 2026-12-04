@@ -210,7 +210,7 @@ class ResolvedWorkspaceGraph:
     workspace-only defaults.
 
     `version` is the `Version` document `deployment.spec.version` resolved
-    to (docs/work/promotion.md Phase 4), already reflecting `--pin` when
+    to (docs/design/promotion.md "resolved.yaml's promotion section"), already reflecting `--pin` when
     one was given (`value_controller.resolve_version()`'s own job) — needed
     by `write_resolved_manifest()`'s optional `promotion` section. `None`
     when the deployment names no version, same as `tenant`.
