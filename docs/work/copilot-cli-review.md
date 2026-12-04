@@ -1,6 +1,7 @@
 # Copilot Review Through the Copilot CLI — Work
 
-- Status: draft — Phase 0 go on Windows (Linux and three open questions remain); Phases 1 and 2 built
+- Status: draft — Phase 0 go on Windows (Linux and three open questions remain); Phases 1 and 2 built; Phase 4's
+  docs written, graduation after Phase 3
 - Last updated: 2026-12-04
 
 ## Overview
@@ -520,6 +521,21 @@ reports the version, the host and the sign-in, and says when it spent a premium 
   the model stays required, why a constant prompt, why an environment allow-list), the citations of
   `docs/work/copilot-cli-review.md` in code and tests are repointed, and this file is deleted.
 
+**Docs done (2026-12-04), graduation not yet.** ai-output-review.md has principle 5 reworded, P4a's `cli` bullet
+(the platform, the binary, stdin, the environment, the token, the answer), "Where the calls go", D1, D7, "Model and
+cost", "Where the code is" (`copilot_cli.py`), "Out of scope" (the undocumented `copilot-api`, and the `cli` path in
+the "not yet against live services" line) and four History entries (why the CLI, why stdin and no tool, why the
+model stays required, why the platform is a setting). Also: `docs/config/workspace.md`, the CHANGELOG's Unreleased
+"Added" entry, and the integration `configuration` description in `models/integration_model.py` (it listed only
+`copilot`'s GitHub Models keys; `claude`'s `base_url` was missing too). The agent skill does not name the review
+providers, so it is unchanged.
+
+This doc does **not** graduate yet: Phase 3 (usage, the minimum version, the sign-in check) is not built, and the
+Linux runs, Q4, Q6 and the acceptance run are open. Graduating now would delete the only place that tracks them.
+It graduates after Phase 3 and the acceptance run: the History entries are already in place, so what remains is
+repointing the citations of this doc in code and tests (`copilot.py`, `copilot_cli.py`, `transport.py`,
+`base.py`, `semantic_checks.py` and their tests) and deleting this file.
+
 **Before release:** one review run by the requesting team on their tenant with the built version, as their
 acceptance; until then ai-output-review.md's "verified against recorded answers and fakes, not yet against live
 services" line names the `cli` path too.
@@ -552,7 +568,8 @@ services" line names the `cli` path too.
 - **Phase 0**: go on Windows; Linux and Q6 remain (see Phase 0's "Still to do").
 - **Phase 1**: done.
 - **Phase 2**: done; not yet run against a tenant or on Linux.
-- **Phases 3–4**: not started. Phase 3's check (C13) waits on Q4.
+- **Phase 3**: not started. Its check (C13) waits on Q4.
+- **Phase 4**: docs done; graduation waits on Phase 3 and the acceptance run.
 
 Open questions, for Phase 0:
 
@@ -608,6 +625,9 @@ Open questions, for Phase 0:
   event reader, failure mapping), `run_command(inherit_env=False)`, and the `cli` run in `copilot.py` with the tool
   check. Choices recorded under Phase 2. Found: `session.usage_checkpoint` carries premium requests and AI credits in
   the JSON output, against C11.
+- 2026-12-04: Phase 4's docs: ai-output-review.md (principle 5, P4a, D1, D7, cost, code map, out of scope, History),
+  workspace.md, the CHANGELOG, and the integration `configuration` description. Graduation deferred until Phase 3
+  and the acceptance run.
 
 [residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/feature-overview-for-github-enterprise-cloud-with-data-residency
 [copilot-residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency
