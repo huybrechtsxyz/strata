@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the `claude` review integration (docs/design/ai-output-review.md, "The review engine").
+"""Tests for the `claude` review integration (docs/design/ai-output-review.md, "The integrations").
 
 Offline: a fake `anthropic` module is injected (`sdk=`), with the same class names and error hierarchy, so these run
 without the `ai` extra. The last test builds real SDK clients, without a request, where the extra is installed.
@@ -10,7 +10,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from strata.integrations import registry
+from strata.integrations import claude, registry
 from strata.integrations.claude import ClaudeIntegration
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
 from strata.integrations.review_types import ReviewRequest
@@ -76,7 +76,11 @@ class _FakeSdk(ModuleType):
         if self.client_error is not None:
             raise self.client_error
         self.clients.append((kind, options))
-        return SimpleNamespace(messages=_Messages(self))
+        # As the SDK resolves it: the argument, else (here) the Claude API's own URL or the environment's.
+        default = "https://api.anthropic.com" if kind == "api" else self.environment_url
+        return SimpleNamespace(messages=_Messages(self), base_url=options.get("base_url", default))
+
+    environment_url = "https://from-the-environment.services.ai.azure.com/anthropic/"
 
     def Anthropic(self, **options):  # noqa: N802 - the SDK's class name
         return self._client("api", options)
@@ -141,6 +145,25 @@ def test_the_registry_builds_the_class_and_it_implements_review():
         ({"model": "claude-haiku-5-5", "temperature": 1}, "unknown configuration key(s) temperature"),
         ({"model": "claude-haiku-5-5", "platform": "bedrock"}, "configuration.platform must be one of api, foundry"),
         ({"model": "claude-haiku-5-5", "resource": "r1"}, "only used with platform: foundry"),
+        (
+            {"model": "m", "platform": "foundry", "resource": "evil.example/x#"},
+            "configuration.resource must be a Foundry resource name",
+        ),
+        (
+            {"model": "m", "platform": "foundry", "resource": "r1", "base_url": "https://gw.contoso.com/claude/"},
+            "configuration.base_url and configuration.resource are mutually exclusive",
+        ),
+        ({"model": "m", "base_url": "http://gw.contoso.com/"}, "configuration.base_url must be an https:// URL"),
+        ({"model": "m", "base_url": "gw.contoso.com"}, "configuration.base_url must be an https:// URL"),
+        ({"model": "m", "base_url": "https://u:p@gw.contoso.com/"}, "must not hold user information"),
+        ({"model": "m", "base_url": "https://gw.contoso.com/?key=1"}, "must not hold user information, a query"),
+        (
+            {"model": "m", "base_url": "https://gw.contoso.com:84a3/claude/"},
+            "configuration.base_url has an invalid port",
+        ),
+        ({"model": "m", "base_url": "https://gw.contoso.com:70000/"}, "configuration.base_url has an invalid port"),
+        ({"model": "m", "base_url": "https://gw contoso.com/"}, "configuration.base_url is not a valid URL"),
+        ({"model": "m", "base_url": "https://gw.contoso.com/cla ude/"}, "configuration.base_url is not a valid URL"),
         ({"model": "claude-haiku-5-5", "effort": "huge"}, "configuration.effort must be one of"),
         ({"model": "claude-haiku-5-5", "max_retries": 11}, "configuration.max_retries must be an integer 0-10"),
         ({"model": "claude-haiku-5-5", "http_timeout": True}, "configuration.http_timeout must be an integer"),
@@ -238,8 +261,98 @@ def test_foundry_with_managed_identity_uses_an_entra_token_provider():
     _integration(sdk, document).complete(_request())
 
     ((kind, options),) = sdk.clients
-    assert kind == "foundry" and options["resource"] == "contoso-ai"
+    # The resource as its URL, so `ANTHROPIC_FOUNDRY_BASE_URL` in the environment cannot clash with it in the SDK.
+    assert kind == "foundry" and options["base_url"] == "https://contoso-ai.services.ai.azure.com/anthropic/"
+    assert "resource" not in options
     assert options["azure_ad_token_provider"]() == "entra-token" and "api_key" not in options
+
+
+def test_base_url_reaches_either_client_and_is_the_endpoint():
+    for configuration, kind in (
+        ({"model": "m", "base_url": "https://gw.contoso.com/claude/"}, "api"),
+        ({"model": "m", "platform": "foundry", "base_url": "https://gw.contoso.com/claude/"}, "foundry"),
+    ):
+        sdk = _FakeSdk()
+        integration = _integration(
+            sdk, _document(configuration, {"method": "api_key", "api_key": {"api_key": "K"}}), K="sk-test"
+        )
+        assert integration.endpoint is None  # not known before the client is built
+
+        integration.complete(_request())
+
+        ((built, options),) = sdk.clients
+        assert (built, options["base_url"]) == (kind, "https://gw.contoso.com/claude/")
+        assert integration.endpoint == "https://gw.contoso.com/claude/"
+
+
+def test_without_a_url_in_the_document_the_sdk_s_environment_decides_and_is_reported():
+    sdk = _FakeSdk()
+    integration = _integration(sdk, _document({"model": "m", "platform": "foundry"}, {"method": "cli", "cli": {}}))
+
+    integration.complete(_request())
+
+    ((_, options),) = sdk.clients
+    assert "base_url" not in options and "resource" not in options
+    assert integration.endpoint == _FakeSdk.environment_url
+
+
+def test_a_url_the_sdk_refuses_is_not_configured_and_check_does_not_crash():
+    """`ANTHROPIC_FOUNDRY_RESOURCE` and `ANTHROPIC_FOUNDRY_BASE_URL` both set, or neither: the SDK's ValueError."""
+    refused = ValueError("base_url and resource are mutually exclusive")
+    document = _document({"model": "m", "platform": "foundry"}, {"method": "cli", "cli": {}})
+
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _integration(_FakeSdk(client_error=refused), document).complete(_request())
+    assert raised.value.reason == "not_configured" and "mutually exclusive" in str(raised.value)
+    with pytest.raises(IntegrationError, match="mutually exclusive"):
+        _integration(_FakeSdk(client_error=refused), document).check_connection()
+
+
+def test_the_endpoint_never_shows_user_information():
+    sdk = _FakeSdk()
+    sdk.environment_url = "https://user:secret@gw.contoso.com:8443/anthropic/"
+    integration = _integration(sdk, _document({"model": "m", "platform": "foundry"}, {"method": "cli", "cli": {}}))
+
+    lines = integration.check_connection()
+
+    assert integration.endpoint == "https://gw.contoso.com:8443/anthropic/"
+    assert "secret" not in lines[0] and "Microsoft Foundry at https://gw.contoso.com:8443/anthropic/" in lines[0]
+
+
+@pytest.mark.parametrize(
+    ("environment_url", "endpoint"),
+    [
+        ("https://apim.contoso.com/claude?subscription-key=SECRET", "https://apim.contoso.com/claude"),
+        ("https://gw.contoso.com/claude/#SECRET", "https://gw.contoso.com/claude/"),
+        ("https://user:SECRET@[fd00::1]:8443/anthropic/", "https://[fd00::1]:8443/anthropic/"),
+    ],
+)
+def test_the_endpoint_never_shows_a_query_a_fragment_or_user_information(environment_url, endpoint):
+    sdk = _FakeSdk()
+    sdk.environment_url = environment_url
+    integration = _integration(sdk, _document({"model": "m", "platform": "foundry"}, {"method": "cli", "cli": {}}))
+
+    lines = integration.check_connection()
+
+    assert integration.endpoint == endpoint
+    assert "SECRET" not in lines[0]
+
+
+def test_a_malformed_url_from_the_environment_is_not_configured_and_check_does_not_crash(monkeypatch):
+    """httpx's `InvalidURL` is no ValueError; it would otherwise escape `check_connection()` as a traceback."""
+
+    class InvalidURL(Exception):  # noqa: N818 - httpx's name
+        pass
+
+    monkeypatch.setattr(claude, "_is_invalid_url", lambda error: isinstance(error, InvalidURL))
+    document = _document({"model": "m", "platform": "foundry"}, {"method": "cli", "cli": {}})
+    refused = InvalidURL("Invalid port: '84a3'")
+
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _integration(_FakeSdk(client_error=refused), document).complete(_request())
+    assert raised.value.reason == "not_configured" and "Invalid port" in str(raised.value)
+    with pytest.raises(IntegrationError, match="invalid URL"):
+        _integration(_FakeSdk(client_error=refused), document).check_connection()
 
 
 def test_foundry_with_the_azure_cli_asks_the_factory_for_cli():
@@ -337,7 +450,8 @@ def test_check_connection_counts_tokens_and_reports_the_platform():
     lines = _integration(sdk).check_connection()
 
     assert lines == [
-        "review: the Claude API accepted the credentials; model claude-haiku-5-5 counted a test message (8 tokens)"
+        "review: the Claude API at https://api.anthropic.com accepted the credentials; model claude-haiku-5-5 counted "
+        "a test message (8 tokens)"
     ]
     assert sdk.counted[0]["model"] == "claude-haiku-5-5" and not sdk.created
 
@@ -371,3 +485,26 @@ def test_the_real_sdk_accepts_the_client_options_strata_passes():
 
     assert api._client().__class__.__name__ == "Anthropic"
     assert foundry._client().__class__.__name__ == "AnthropicFoundry"
+    assert api.endpoint == "https://api.anthropic.com"
+    assert foundry.endpoint == "https://contoso-ai.services.ai.azure.com/anthropic/"
+
+
+def test_the_real_sdk_takes_the_document_s_url_over_its_environment(monkeypatch):
+    """With the resource passed as its URL, `ANTHROPIC_FOUNDRY_BASE_URL` can no longer make the SDK refuse the pair;
+    `base_url` wins over `ANTHROPIC_BASE_URL`."""
+    pytest.importorskip("anthropic")
+    monkeypatch.setenv("ANTHROPIC_FOUNDRY_BASE_URL", "https://elsewhere.example/anthropic/")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://elsewhere.example/")
+    foundry = ClaudeIntegration(
+        _document({"model": "m", "platform": "foundry", "resource": "contoso-ai"}, {"method": "cli", "cli": {}}),
+        token_provider_factory=lambda method, client_id: lambda: "entra-token",
+    )
+    foundry.bind_credentials({})
+    api = ClaudeIntegration(_document({"model": "m", "base_url": "https://gw.contoso.com/claude/"}, _API_KEY))
+    api.bind_credentials({"CLAUDE_API_KEY": "sk-test-not-a-key"})
+
+    foundry._client()
+    api._client()
+
+    assert foundry.endpoint == "https://contoso-ai.services.ai.azure.com/anthropic/"
+    assert api.endpoint == "https://gw.contoso.com/claude/"

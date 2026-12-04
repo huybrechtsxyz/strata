@@ -164,9 +164,12 @@ def test_an_organization_bills_the_org_endpoint(http):
     fake = http(_completion(json.dumps(ANSWER)))
     document = _document({"model": "openai/gpt-4.1-mini", "organization": "contoso"}, _TOKEN_AUTH)
 
-    _integration(document).complete(_request())
+    integration = _integration(document)
+    integration.complete(_request())
 
     assert fake.calls[0].url == "https://models.github.ai/orgs/contoso/inference/chat/completions"
+    assert integration.endpoint == fake.calls[0].url  # what the log event names
+    assert _integration(_document()).endpoint == "https://models.github.ai/inference/chat/completions"
 
 
 def test_without_authentication_github_token_is_used(http, monkeypatch):

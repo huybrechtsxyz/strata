@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a `review` integration is asked, and what it answers (docs/design/ai-output-review.md, "The review engine").
+"""What a `review` integration is asked, and what it answers (docs/design/ai-output-review.md, "The integrations").
 
 Provider-neutral on purpose: the engine builds one `ReviewRequest` and reads one `ReviewAnswer`, whichever model
 answers. The prompt, the reduced and redacted content and the schema are the engine's; an integration only sends

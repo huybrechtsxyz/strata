@@ -737,6 +737,12 @@ class ReviewIntegration(Integration):
     validates it and may only use it to ask for a person.
     """
 
+    @property
+    def endpoint(self) -> str | None:
+        """Where the calls go, for the log and `strata integration check`: a URL without any credential in it, or
+        `None` while the provider cannot tell (before its client is built)."""
+        return None
+
     @abstractmethod
     def complete(self, request: ReviewRequest) -> ReviewAnswer:
         """Send `request` and return the model's answer, parsed as JSON.

@@ -293,6 +293,57 @@ def test_an_error_strata_did_not_foresee_is_unavailable_not_a_crash(solution, fa
     assert [item.code for item in diagnostics.items] == ["plan_review_ai_unavailable"]
 
 
+class _Log:
+    """Stands in for the engine's logger: keeps each event's fields."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict]] = []
+
+    def info(self, event: str, **fields) -> None:
+        self.events.append((event, fields))
+
+    def exception(self, event: str, **fields) -> None:
+        self.events.append((event, fields))
+
+
+class _GatewayReview(_FakeReview):
+    endpoint = "https://gw.contoso.com/claude/"
+
+
+@pytest.mark.parametrize("result", [_answer(), ReviewUnavailableError("unreachable", "no route")])
+def test_the_log_event_names_the_endpoint_of_a_call_and_of_a_skip(solution, monkeypatch, result):
+    provider = _GatewayReview()
+    provider.result = result
+    log = _Log()
+    monkeypatch.setattr(engine, "get_integration", lambda type_, config=None: provider)
+    monkeypatch.setattr(engine, "log", log)
+
+    _run(solution)
+
+    ((event, fields),) = log.events
+    assert event == "plan_review_ai" and fields["endpoint"] == "https://gw.contoso.com/claude/"
+
+
+class _BrokenEndpointReview(_FakeReview):
+    @property
+    def endpoint(self) -> str | None:
+        raise RuntimeError("no endpoint")
+
+
+@pytest.mark.parametrize("result", [_answer(), ReviewUnavailableError("unreachable", "no route")])
+def test_an_endpoint_that_fails_is_left_out_of_the_log_and_never_raises(solution, monkeypatch, result):
+    provider = _BrokenEndpointReview()
+    provider.result = result
+    log = _Log()
+    monkeypatch.setattr(engine, "get_integration", lambda type_, config=None: provider)
+    monkeypatch.setattr(engine, "log", log)
+
+    _run(solution)
+
+    ((event, fields),) = log.events
+    assert event == "plan_review_ai" and fields["endpoint"] is None
+
+
 def test_settings_passed_by_the_caller_are_used_as_they_are(solution, fake):
     from strata.models.review_model import ReviewModel
 

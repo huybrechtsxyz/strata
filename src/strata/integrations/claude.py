@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude as a `review` integration (docs/design/ai-output-review.md, "Providers: Claude and GitHub Copilot").
+"""Claude as a `review` integration (docs/design/ai-output-review.md, "The integrations").
 
 One Messages API call per review, through the Anthropic SDK (`pip install xyz-strata[ai]`), imported only when a
 review or a connection check actually runs. Two platforms:
@@ -9,16 +9,22 @@ review or a connection check actually runs. Two platforms:
   `ANTHROPIC_ORGANIZATION_ID` and `ANTHROPIC_IDENTITY_TOKEN_FILE`).
 - `foundry`: Claude on Microsoft Foundry (`AnthropicFoundry`). Credentials: an `api_key` key reference, Entra ID
   through `managed_identity` or `cli` (`azure-identity`, scope `https://ai.azure.com/.default`), or without an
-  `authentication` block the SDK's `ANTHROPIC_FOUNDRY_API_KEY`. The resource comes from `configuration.resource` or
-  `ANTHROPIC_FOUNDRY_RESOURCE`.
+  `authentication` block the SDK's `ANTHROPIC_FOUNDRY_API_KEY`.
+
+Where the calls go: `configuration.base_url` on either platform (a gateway, a private endpoint), or on Foundry
+`configuration.resource`, never both. Both win over the SDK's environment variables (`ANTHROPIC_BASE_URL`;
+`ANTHROPIC_FOUNDRY_RESOURCE`, `ANTHROPIC_FOUNDRY_BASE_URL`), which apply only when the document sets neither. The URL
+used is the `endpoint`, in `strata integration check` and the review's log event.
 
 The answer is held to the request's schema with structured outputs (`output_config.format`); strata validates it
 again anyway. A refusal or a cut-off answer is a `ReviewUnavailableError`, never a review.
 """
 
+import re
 from collections.abc import Callable
 from types import ModuleType
 from typing import Any, ClassVar
+from urllib.parse import urlsplit, urlunsplit
 
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
 from strata.integrations.model_review import COMMON_CONFIGURATION_KEYS, ModelReviewIntegration, parse_answer_object
@@ -37,6 +43,50 @@ _FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 _INSTALL_HINT = "the Anthropic SDK is not installed: pip install 'xyz-strata[ai]'"
 #: `stop_reason` values that mean the answer is incomplete.
 _CUT_OFF = ("max_tokens", "model_context_window_exceeded")
+#: A Foundry resource's name, and its URL as the SDK builds it from the name (`anthropic/lib/foundry.py`).
+_RESOURCE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
+_FOUNDRY_URL = "https://{resource}.services.ai.azure.com/anthropic/"
+#: What `configuration.base_url` may not hold: whitespace and control characters.
+_UNSAFE_URL_CHARACTERS = re.compile(r"[\s\x00-\x1f\x7f]")
+#: A host name (letters, digits, hyphens, dots, underscores) or an IP address (IPv6 without its brackets).
+_HOST = re.compile(r"^(?:[A-Za-z0-9_.-]+|[0-9A-Fa-f:.]+)$")
+
+
+def _base_url(settings: ReviewSettings) -> str | None:
+    """`configuration.base_url`: an `https` URL with a valid host and port, and no user information, query or
+    fragment. The key or token goes to it, so a plain `http` URL is refused."""
+    value = settings.optional_text("base_url")
+    if value is None:
+        return None
+    parts = urlsplit(value)
+    if parts.scheme != "https" or not parts.hostname:
+        settings.invalid("configuration.base_url must be an https:// URL with a host")
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        settings.invalid("configuration.base_url must not hold user information, a query or a fragment")
+    try:
+        parts.port  # noqa: B018 - raises ValueError for a port that is not a number in range
+    except ValueError:
+        settings.invalid("configuration.base_url has an invalid port")
+    if _UNSAFE_URL_CHARACTERS.search(value) or not _HOST.match(parts.hostname):
+        settings.invalid("configuration.base_url is not a valid URL: check the host for invalid characters")
+    return value
+
+
+def _public_url(url: str) -> str:
+    """`url` with only its scheme, host, port and path, for a log line or a message: one set through the SDK's
+    environment variables may hold user information, or a key in its query."""
+    parts = urlsplit(url)
+    netloc = parts.netloc.rpartition("@")[2]
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def _is_invalid_url(error: Exception) -> bool:
+    """httpx's `InvalidURL`: the SDK could not parse the URL it was given or found in the environment."""
+    try:
+        from httpx import InvalidURL  # noqa: PLC0415 - httpx comes with the optional Anthropic SDK
+    except ImportError:
+        return False
+    return isinstance(error, InvalidURL)
 
 
 class ClaudeIntegration(ModelReviewIntegration):
@@ -46,7 +96,12 @@ class ClaudeIntegration(ModelReviewIntegration):
     CAPABILITIES: ClassVar[frozenset[str]] = frozenset({Capability.REVIEW})
     TRANSPORTS: ClassVar[frozenset[str]] = frozenset({"sdk"})
     COMMAND: ClassVar[str | None] = None
-    CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {"platform", "resource", "effort"}
+    CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {
+        "platform",
+        "resource",
+        "base_url",
+        "effort",
+    }
 
     def __init__(
         self,
@@ -73,6 +128,12 @@ class ClaudeIntegration(ModelReviewIntegration):
         self._resource = settings.optional_text("resource")
         if self._resource is not None and self._platform != "foundry":
             settings.invalid("configuration.resource is only used with platform: foundry")
+        if self._resource is not None and not _RESOURCE.match(self._resource):
+            settings.invalid("configuration.resource must be a Foundry resource name: letters, digits and hyphens")
+        self._base_url = _base_url(settings)
+        if self._base_url is not None and self._resource is not None:
+            settings.invalid("configuration.base_url and configuration.resource are mutually exclusive: use one")
+        self._endpoint: str | None = None
         self._effort = settings.choice("effort", _EFFORTS, default=None)
         self._validate_authentication(settings)
 
@@ -95,6 +156,12 @@ class ClaudeIntegration(ModelReviewIntegration):
     def platform(self) -> str:
         """`api` or `foundry`."""
         return self._platform
+
+    @property
+    def endpoint(self) -> str | None:
+        """The URL the SDK client calls, as the SDK resolved it (`configuration.base_url` or `resource`, else its own
+        environment variables), without any user information; `None` until the client is built."""
+        return self._endpoint
 
     # ------------------------------------------------------------------
     # The client
@@ -128,22 +195,35 @@ class ClaudeIntegration(ModelReviewIntegration):
         if api_key is not None:
             options["api_key"] = api_key
         auth = self.config.spec.authentication if self.config is not None else None
+        # The document's URL is passed as `base_url`, which wins over the SDK's environment variables. A resource is
+        # passed as its URL too: given as `resource`, the SDK would also read `ANTHROPIC_FOUNDRY_BASE_URL` and refuse
+        # the pair.
+        if self._base_url is not None:
+            options["base_url"] = self._base_url
+        elif self._resource is not None:
+            options["base_url"] = _FOUNDRY_URL.format(resource=self._resource)
         try:
             if self._platform == "api":
-                return sdk.Anthropic(**options)
-            if self._resource is not None:
-                options["resource"] = self._resource
-            if auth is not None and auth.method in ("managed_identity", "cli"):
-                client_id = None
-                if auth.method == "managed_identity" and auth.managed_identity is not None:
-                    reference = auth.managed_identity.client_id
-                    client_id = self._credentials.get(reference) if reference else None
-                options["azure_ad_token_provider"] = self._token_provider_factory(auth.method, client_id)
-            return sdk.AnthropicFoundry(**options)
+                client = sdk.Anthropic(**options)
+            else:
+                if auth is not None and auth.method in ("managed_identity", "cli"):
+                    client_id = None
+                    if auth.method == "managed_identity" and auth.managed_identity is not None:
+                        reference = auth.managed_identity.client_id
+                        client_id = self._credentials.get(reference) if reference else None
+                    options["azure_ad_token_provider"] = self._token_provider_factory(auth.method, client_id)
+                client = sdk.AnthropicFoundry(**options)
         except ReviewUnavailableError:
             raise
+        except ValueError as error:
+            # The SDK's own check of what it was given or found in the environment: no resource or URL, or both.
+            raise ReviewUnavailableError("not_configured", f"{self.name}: {error}") from None
         except Exception as error:
+            if _is_invalid_url(error):  # a malformed URL from the SDK's environment variables
+                raise ReviewUnavailableError("not_configured", f"{self.name}: invalid URL: {error}") from None
             raise self._unavailable(error) from None
+        self._endpoint = _public_url(str(getattr(client, "base_url", "") or "")) or None
+        return client
 
     def _unavailable(self, error: Exception) -> ReviewUnavailableError:
         """Classify an SDK or Entra ID failure. The SDK's own message is kept; it never holds the request."""
@@ -214,6 +294,8 @@ class ClaudeIntegration(ModelReviewIntegration):
         except Exception as error:
             raise _check_error(self._unavailable(error)) from None
         where = "the Claude API" if self._platform == "api" else "Microsoft Foundry"
+        if self._endpoint:
+            where += f" at {self._endpoint}"
         tokens = int(getattr(counted, "input_tokens", 0) or 0)
         return [f"review: {where} accepted the credentials; model {model} counted a test message ({tokens} tokens)"]
 

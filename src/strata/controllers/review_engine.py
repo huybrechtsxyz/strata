@@ -258,22 +258,33 @@ def ask_model(
 
     Never raises: anything that goes wrong, an error strata did not foresee included, is an `Asked` with its reason,
     for the caller's one warning. Every call or skip writes one `event` log event with the integration, provider,
-    prompt version and duration; a call adds the model, the instructions' hash, the tokens and what was dropped, and
-    `log_fields`.
+    endpoint (once the integration knows it), prompt version and duration; a call adds the model, the instructions'
+    hash, the tokens and what was dropped, and `log_fields`.
     """
     name = integration_name or settings.integration or ""
     provider = "unknown"
     started = clock()
+    prepared: PreparedCall | None = None
 
     def _heard(value: str) -> None:
         nonlocal provider
         provider = value
+
+    def _endpoint() -> str | None:
+        """The integration's endpoint for the log event; reading it must not break the promise never to raise."""
+        if prepared is None:
+            return None
+        try:
+            return prepared.integration.endpoint
+        except Exception:  # an endpoint property that fails is only a missing log field
+            return None
 
     def _skipped(reason: str, message: str) -> Asked[A]:
         log.info(
             event,
             integration=name,
             provider=provider,
+            endpoint=_endpoint(),
             prompt_version=prompt_version,
             duration_seconds=round(clock() - started, 3),
             skipped_reason=reason,
@@ -281,7 +292,7 @@ def ask_model(
         return Asked(reason=reason, message=message)
 
     try:
-        call = prepare_call(
+        call = prepared = prepare_call(
             context,
             deployment,
             settings,
@@ -305,6 +316,7 @@ def ask_model(
         event,
         integration=name,
         provider=provider,
+        endpoint=_endpoint(),
         model=answer.model,
         prompt_version=prompt_version,
         instructions_sha256=call.instructions_sha256,

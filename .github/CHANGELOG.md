@@ -8,6 +8,14 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`configuration.base_url` on a `type: claude` integration**: send the review calls through an API gateway, a private endpoint or a regional proxy, on the Claude API or on Microsoft Foundry (where it replaces `resource`). It must be an `https://` URL without user information, a query or a fragment, since the key or Entra token goes to it, and it wins over the SDK's `ANTHROPIC_BASE_URL` and `ANTHROPIC_FOUNDRY_*` variables. `strata integration check` names the URL it reached, and every AI log event carries it as `endpoint`. See [integration.md](../docs/config/integration.md).
+
+### Fixed
+
+- **A `claude` integration on Foundry no longer fails when `ANTHROPIC_FOUNDRY_BASE_URL` is set beside `configuration.resource`.** The SDK refused the pair with a `ValueError`: a review reported "an unexpected ValueError" and `strata integration check` crashed. strata now passes the resource as its URL, which wins over the variable; an environment the SDK still refuses (both Foundry variables, or neither) is a `not_configured` review with the SDK's message. A resource name must be letters, digits and hyphens.
+
 ## [2.15.0] - 2026-12-03
 
 ### Added
