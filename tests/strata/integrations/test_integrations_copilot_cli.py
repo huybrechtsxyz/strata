@@ -158,6 +158,7 @@ def test_a_posix_binary_that_is_not_a_script_is_used(tmp_path):
 def test_a_posix_npm_link_is_followed_to_its_native_binary(tmp_path):
     package = tmp_path / "lib/node_modules/@github/copilot"
     loader = _touch(package / "npm-loader.js")
+    loader.chmod(0o755)  # npm makes a bin target executable; a link to a file that is not is skipped
     native = _touch(package / "node_modules/@github/copilot-linux-x64/copilot")
     (tmp_path / "bin").mkdir()
     try:
