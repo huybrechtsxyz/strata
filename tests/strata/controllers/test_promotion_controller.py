@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for `build_promotion_view()`/`validate_promotions()` (docs/work/promotion.md Phase 2).
+"""Tests for `build_promotion_view()`/`validate_promotions()` (docs/design/promotion.md "The checks across a workspace").
 
 Follows `test_graph_controller.py`'s/`test_version_pins.py`'s pattern: real YAML
 documents through `open_solution(...)`, then exercise either the builder
@@ -301,7 +301,7 @@ def test_referenced_ring_produces_no_orphan_warning(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# build_status_rows() (docs/work/promotion.md Phase 3)
+# build_status_rows() (docs/design/promotion.md "strata promote status")
 # ---------------------------------------------------------------------------
 
 
@@ -467,7 +467,7 @@ def test_status_rows_single_wave_never_marked_behind(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# apply_promotion() (docs/work/promotion.md Phase 5)
+# apply_promotion() (docs/design/promotion.md "strata promote apply")
 # ---------------------------------------------------------------------------
 
 

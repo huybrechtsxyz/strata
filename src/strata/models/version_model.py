@@ -36,7 +36,7 @@ Three v1 fields are deliberately NOT ported:
 - ``spec.ring`` — duplicated `meta.name` in the only real document (both
   "prd"), the same redundancy dropped from `tenant.spec.code`. Rings resolve
   against a progression registry (v1's `promotion_model.py`) that v2 has not
-  ported. **Update, 2026-10-06 (docs/work/promotion.md Phase 1)**: ring
+  ported. **Update, 2026-10-06 (docs/design/promotion.md "The tags")**: ring
   tagging did land inside this model after all, as `spec.promotion.ring` —
   the plan above (attaching *around* this model via a separate kind) was
   reconsidered: once `spec.workspace` existed to group every version
@@ -263,7 +263,7 @@ class VersionPromotionModel(PlatformBaseModel):
     for a product with no multi-ring rollout.
 
     Design notes:
-    Optional ring/order/wave rollout-visibility tags (docs/work/promotion.md).
+    Optional ring/order/wave rollout-visibility tags (docs/design/promotion.md).
 
     Not a separate `kind: promotion` document — ADR-0015's identity
     mechanism (`Deployment.spec.version`) already lets several deployments
@@ -346,7 +346,7 @@ class VersionSpecModel(PlatformBaseModel):
         description="Optional rollout tags (`ring`, `order`, `wave`). Omit for a product with no "
         "multi-ring rollout.\n\n"
         "Design notes: Optional ring/order/wave rollout-visibility tags "
-        "(docs/work/promotion.md). Omit entirely for a product with no multi-ring "
+        "(docs/design/promotion.md). Omit entirely for a product with no multi-ring "
         "rollout pipeline.",
     )
     pins: VersionPinsModel = Field(

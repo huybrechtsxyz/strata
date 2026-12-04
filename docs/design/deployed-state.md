@@ -390,7 +390,7 @@ deploys at 300 deployments. The slow test asserts the parse count (300, each dep
 
 - **Why.** Raised on 2026-12-01 as the biggest gap after selective promotion (2.14.0): `promote status`'s version
   column says what a ring is pinned to, not what runs there, the oldest open item of the promotion work doc
-  (`promotion.md`, work doc). Worked out in `deployed-state.md` (work doc, removed on promotion to this design).
+  (now [promotion.md](promotion.md)). Worked out in `deployed-state.md` (work doc, removed on promotion to this design).
 - **The output store first, then the sink.** The first design read a per-deployment summary from the workspace's
   `output_store`, with pin sets measured against App Configuration and Key Vault and a blob overflow designed for
   large ones. Asked where the real consumer keeps its records: a git audit sink, created that day, and no output

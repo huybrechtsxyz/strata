@@ -6,7 +6,7 @@ Two rules over every relative Markdown link in a Markdown file of the repository
 
 - It resolves: a doc moved between `docs/work/`, `docs/design/` and `docs/archive/` leaves no link behind.
 - Only a work doc links to a work doc. A work doc graduates to `docs/design/`, moves to `docs/archive/` or is deleted,
-  so a finished doc names a work doc without a link: `` `promotion.md` (work doc) ``.
+  so a finished doc names a work doc without a link: `` `pin-granularity.md` (work doc) ``.
 
 Fenced code blocks and inline code spans are not links.
 """

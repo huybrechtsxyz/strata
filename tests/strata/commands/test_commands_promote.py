@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for `strata promote status`/`apply`/`view` (docs/work/promotion.md
-Phases 3/5/6)."""
+"""Tests for `strata promote status`/`apply`/`view` (docs/design/promotion.md)."""
 
 import json
 from pathlib import Path
@@ -246,7 +245,7 @@ def test_outside_a_solution_exits_usage_failure(runner, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# promote apply (docs/work/promotion.md Phase 5)
+# promote apply (docs/design/promotion.md "strata promote apply")
 # ---------------------------------------------------------------------------
 
 
@@ -353,7 +352,7 @@ def test_apply_outside_a_solution_exits_usage_failure(runner, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# promote view (docs/work/promotion.md Phase 6)
+# promote view (docs/design/promotion.md "strata promote view")
 # ---------------------------------------------------------------------------
 
 

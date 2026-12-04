@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`strata promote status <workspace>` / `strata promote apply <workspace>
 <ring>` / `strata promote view <workspace>` — ship visibility before
-enforcement (docs/work/promotion.md Phases 3/5/6).
+enforcement (docs/design/promotion.md).
 
 `status` is a read-only report, same posture as `graph_command`/
 `path_command`: Phase 1 (schema) only, never `.require_valid()` — an

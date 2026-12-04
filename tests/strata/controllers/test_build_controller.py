@@ -2385,7 +2385,7 @@ def test_build_run_env_file_never_overrides_a_real_env_var(tmp_path: Path, monke
 
 
 # ---------------------------------------------------------------------------
-# resolved.yaml's `promotion` section (docs/work/promotion.md Phase 4)
+# resolved.yaml's `promotion` section (docs/design/promotion.md "resolved.yaml's promotion section")
 # ---------------------------------------------------------------------------
 
 
