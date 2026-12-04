@@ -606,8 +606,10 @@ Open questions, for Phase 0:
    default? *Verified (c1, c4b)*: `--available-tools=view` leaves only the read tool, and the CLI refused reads
    outside the working directory, in `%TEMP%` beside it, and in `C:\Windows`.
 3. **Do `--model` ids on a GHE.com tenant match github.com's**, given the residency policy narrows the catalogue?
-   Can `integration check` list what the tenant offers? *Partly answered*: `claude-sonnet-5` is the tenant's
-   default and answers; an unknown id fails with no list (c6). The catalogue itself is still unknown.
+   Can `integration check` list what the tenant offers? *Answered*: the tenant owner knows which models are allowed
+   (the enterprise's Copilot model policy sets them), and the model is the team's configuration, so strata does not
+   list them. An unknown id fails with the CLI's own message, a `not_configured` review (c6), and `integration
+   check` proves the configured one. `claude-sonnet-5` is the tenant's default and answers.
 4. **Is there a sign-in check that costs no AI credit** (C13)? *Answered (1.0.77)*: no. No command but `login`
    touches the sign-in, and it only signs in. The check spends one premium request and says so.
 5. **Does the JSONL name the model that answered** (C5)? *Answered*: `assistant.message.data.model`,
@@ -659,6 +661,7 @@ Open questions, for Phase 0:
   fallback; the minimum version 1.0.77 (`copilot_cli_too_old`, `not_installed`); `provider_version`; the check
   spends one premium request (Q4 answered: no free check). integration.md, ai-output-review.md and the CHANGELOG
   updated.
+- 2026-12-04: Q3 answered: the tenant owner knows which models are allowed; strata does not list them.
 
 [residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/feature-overview-for-github-enterprise-cloud-with-data-residency
 [copilot-residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency

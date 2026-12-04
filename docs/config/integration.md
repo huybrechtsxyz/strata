@@ -149,7 +149,9 @@ spec:
   licence and stays in the tenant's region. The platform is always chosen by `configuration.platform`, never by
   whether `copilot` is on PATH, and a `spec.transport` that contradicts it is an error. `configuration.host` is a
   host name only (no scheme, port or path), `github.com` when left out; the `endpoint` named is `https://<host>`.
-  The model is still required, and on `cli` is a Copilot model id (letters, digits, `.`, `_`, `:`, `-`).
+  The model is still required, and on `cli` is a Copilot model id (letters, digits, `.`, `_`, `:`, `-`). Which
+  models a tenant offers is set by its Copilot model policy: ask the tenant owner. `strata integration check`
+  proves the one configured, and a model the tenant does not offer makes a review `not_configured`.
   `max_retries` is not used: the CLI retries its own requests. The token must be a fine-grained personal access
   token with the **Copilot Requests** permission or an OAuth token; a classic `ghp_` token is refused before the
   CLI runs. `GITHUB_TOKEN` and `GH_TOKEN` are never passed to the CLI: in GitHub Actions they hold the job's
