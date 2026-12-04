@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from strata.integrations import copilot_cli
+from strata.integrations.base import ReadinessProblem
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
 from strata.integrations.model_review import COMMON_CONFIGURATION_KEYS, ModelReviewIntegration, parse_answer_object
 from strata.integrations.review_types import ReviewAnswer, ReviewRequest
@@ -73,6 +74,15 @@ _CLASSIC_PAT_MESSAGE = (
 )
 #: The CLI's working directory; `COPILOT_HOME` is a subdirectory of it when strata passes the token (C8).
 _WORKDIR_PREFIX = "strata-review-"
+#: A readiness problem: the CLI on this machine is older than `copilot_cli.MINIMUM_VERSION` (C12).
+COPILOT_CLI_TOO_OLD = "copilot_cli_too_old"
+#: `strata integration check`'s one request (C13): constant, so it holds nothing of the user's.
+_CHECK_REQUEST = ReviewRequest(
+    system='You check a connection. Answer with the JSON object {"ok": true} and nothing else.',
+    content="ok",
+    schema={"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]},
+    max_output_tokens=16,
+)
 _COPILOT_HOME = ".copilot-home"
 
 
@@ -84,6 +94,8 @@ class CopilotIntegration(ModelReviewIntegration):
     TRANSPORTS: ClassVar[frozenset[str]] = frozenset({"http", "cli"})
     COMMAND: ClassVar[str | None] = "copilot"
     CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {"platform", "organization", "host"}
+    #: On `cli`, readiness reads the version even without `spec.version`, for strata's own minimum (C12).
+    READ_VERSION: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -106,6 +118,7 @@ class CopilotIntegration(ModelReviewIntegration):
         super().__init__(config)
         self._sleep = sleep
         self._runner = runner
+        self._version: str | None = None
         settings = self._settings
         configuration = (config.spec.configuration or {}) if config is not None else {}
         self._platform = settings.choice("platform", _PLATFORMS, default="models") or "models"
@@ -279,6 +292,70 @@ class CopilotIntegration(ModelReviewIntegration):
         return True
 
     # ------------------------------------------------------------------
+    # platform: cli - the version (C12)
+    # ------------------------------------------------------------------
+
+    def get_version(self) -> str | None:
+        """On `cli`, `copilot --version` of the binary strata runs, in the same allow-listed environment as a review;
+        read once per instance. `None` on `models`, or when it cannot be read."""
+        if self._platform != "cli":
+            return None
+        if self._version is None:
+            try:
+                executable = self._cli_executable()
+            except ReviewUnavailableError:
+                return None
+            result = self._runner(
+                [executable, *self.VERSION_ARGS],
+                cwd=None,
+                env=copilot_cli.child_environment(os.environ, host=self.host or "", token=None, home=None),
+                timeout=10,
+                input=None,
+                inherit_env=False,
+            )
+            if result.returncode != 0 or result.timed_out:
+                return None
+            self._version = self.parse_version(result.stdout) or None
+        return self._version
+
+    def parse_version(self, raw: str) -> str:
+        """`1.0.77` from `GitHub Copilot CLI 1.0.77.` and the update notice on the next line."""
+        return copilot_cli.parse_version(raw)
+
+    def version_problems(self, installed: str) -> list[ReadinessProblem]:
+        """A CLI older than the one strata's flags and event reading were verified on; `spec.version` is checked
+        apart, like any tool's."""
+        if self._platform != "cli" or not copilot_cli.below_minimum(installed):
+            return []
+        return [ReadinessProblem(COPILOT_CLI_TOO_OLD, self._too_old(installed))]
+
+    def _too_old(self, installed: str) -> str:
+        return (
+            f"{self.name}: Copilot CLI {installed} is older than {copilot_cli.MINIMUM_VERSION}, the oldest strata "
+            "runs; update it (npm install -g @github/copilot)"
+        )
+
+    @property
+    def provider_version(self) -> str | None:
+        """On `cli`, the CLI's version as read for the last review; `None` on `models`."""
+        return self._version
+
+    def _checked_version(self) -> str:
+        """The CLI's version, at strata's minimum or newer.
+
+        Raises:
+            ReviewUnavailableError: `not_installed` - the version cannot be read, or is older than the minimum.
+        """
+        installed = self.get_version()
+        if installed is None:
+            raise ReviewUnavailableError(
+                "not_installed", f"{self.name}: the Copilot CLI's version could not be read (copilot --version)"
+            )
+        if copilot_cli.below_minimum(installed):
+            raise ReviewUnavailableError("not_installed", self._too_old(installed))
+        return installed
+
+    # ------------------------------------------------------------------
     # platform: cli - one run (C6-C10, C15)
     # ------------------------------------------------------------------
 
@@ -286,6 +363,7 @@ class CopilotIntegration(ModelReviewIntegration):
         """Run the CLI once with the request on stdin, in a working directory removed afterwards."""
         token = self._cli_token()
         executable = self._cli_executable()
+        self._checked_version()
         with tempfile.TemporaryDirectory(prefix=_WORKDIR_PREFIX, ignore_cleanup_errors=True) as directory:
             work = Path(directory)
             # With the token strata passes, the CLI's settings and session state stay in the working directory. On
@@ -335,21 +413,43 @@ class CopilotIntegration(ModelReviewIntegration):
         data = parse_answer_object(events.answer)
         if data is None:
             raise unavailable("invalid_answer", "the answer is not one JSON object and nothing else")
-        return ReviewAnswer(data=data, model=events.model or model)
+        return ReviewAnswer(
+            data=data,
+            model=events.model or model,
+            input_tokens=events.input_tokens,
+            output_tokens=events.output_tokens,
+            usage=events.usage,
+        )
 
     def _check_cli(self) -> list[str]:
-        """The binary, the host and where the token comes from. The sign-in itself is not proven: that costs a
-        premium request, and C13 (Phase 3) decides how."""
+        """The binary, its version, the host and the sign-in. The CLI has no sign-in check that costs nothing (Q4), so
+        one constant request proves the token, the Copilot entitlement and the model, and the result says it used a
+        premium request.
+
+        Raises:
+            IntegrationCredentialError: No usable token, or the CLI's sign-in was refused.
+            IntegrationError: The binary is missing or too old, or the request failed otherwise.
+        """
         try:
             token = self._cli_token()
         except ReviewUnavailableError as error:
             raise IntegrationCredentialError(str(error)) from None
         try:
             executable = self._cli_executable()
+            installed = self._checked_version()
+            answer = self._complete_cli(_CHECK_REQUEST, self._required_model())
         except ReviewUnavailableError as error:
+            if error.reason == "credentials":
+                raise IntegrationCredentialError(str(error)) from None
             raise IntegrationError(str(error)) from None
         source = "the token given" if token is not None else "the CLI's own sign-in (copilot login)"
-        return [f"review: Copilot CLI {executable}; host {self.host}, signed in with {source} (not verified)"]
+        requests = answer.usage.get("premium_requests")
+        spent = f"{requests:g} premium request(s)" if requests is not None else "a premium request"
+        return [
+            f"review: Copilot CLI {installed} at {executable}",
+            f"review: host {self.host}, signed in with {source}; model {answer.model} answered (this check used "
+            f"{spent})",
+        ]
 
     # ------------------------------------------------------------------
     # review

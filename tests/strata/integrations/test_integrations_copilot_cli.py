@@ -49,13 +49,20 @@ def _document(authentication=_TOKEN_AUTH, command: str | None = None, **configur
 
 
 class _Runner:
-    """Stands in for `run_command()`: records each call and what the working directory held during it."""
+    """Stands in for `run_command()`: records each run and what the working directory held during it. `copilot
+    --version` is answered apart, with the recorded version unless a test sets `version`, and kept in
+    `version_calls`."""
 
     def __init__(self, result: CommandResult) -> None:
         self.result = result
         self.calls: list[dict] = []
+        self.version = CommandResult(returncode=0, stdout=_fixture("version.txt"), stderr="")
+        self.version_calls: list[dict] = []
 
     def __call__(self, args, *, cwd, env, timeout, input, inherit_env):
+        if list(args[1:]) == ["--version"]:
+            self.version_calls.append({"env": dict(env), "inherit_env": inherit_env, "timeout": timeout})
+            return self.version
         self.calls.append(
             {
                 "args": list(args),
@@ -426,17 +433,166 @@ def test_the_binary_found_is_the_command_readiness_names():
     assert integration.is_available() and integration.command == sys.executable
 
 
-def test_check_connection_names_the_binary_and_the_host_and_runs_nothing():
-    integration, runner = _integration(_ok(""))
+# ---------------------------------------------------------------------------
+# Usage and version (C11, C12)
+# ---------------------------------------------------------------------------
 
-    assert integration.check_connection() == [
-        f"review: Copilot CLI {sys.executable}; host contoso.ghe.com, signed in with the token given (not verified)"
+
+def test_usage_is_read_from_the_last_usage_checkpoint():
+    events = copilot_cli.read_events(_fixture("answer-stdin-no-tools.jsonl"))
+
+    assert events.usage["premium_requests"] == 1
+    assert 0 < events.usage["ai_units"] < 10
+    assert events.input_tokens == 0 and events.output_tokens == 0  # 1.0.77 writes no assistant.usage
+
+
+def test_without_a_checkpoint_the_result_line_gives_the_premium_requests():
+    stdout = "\n".join(
+        line
+        for line in _fixture("answer-stdin-no-tools.jsonl").splitlines()
+        if '"session.usage_checkpoint"' not in line
+    )
+
+    assert copilot_cli.read_events(stdout).usage == {"premium_requests": 1}
+
+
+def test_tokens_are_summed_over_assistant_usage_events_when_a_cli_writes_them():
+    stdout = "\n".join(
+        json.dumps({"type": "assistant.usage", "data": {"inputTokens": tokens, "outputTokens": 10}})
+        for tokens in (100, 200)
+    )
+
+    events = copilot_cli.read_events(stdout + '\n{"type": "session.usage_checkpoint", "data": {"totalNanoAiu": true}}')
+
+    assert (events.input_tokens, events.output_tokens) == (300, 20)
+    assert events.usage == {}  # a boolean is not a number
+
+
+def test_the_answer_carries_the_usage_and_the_version_is_logged():
+    integration, runner = _integration(_ok(_fixture("answer-stdin-no-tools.jsonl")))
+
+    answer = integration.complete(_request())
+
+    assert answer.usage["premium_requests"] == 1 and "ai_units" in answer.usage
+    assert integration.provider_version == "1.0.77"
+    (version_call,) = runner.version_calls
+    assert version_call["inherit_env"] is False and copilot_cli.TOKEN_VARIABLE not in version_call["env"]
+    integration.complete(_request())
+    assert len(runner.version_calls) == 1  # read once per instance
+
+
+@pytest.mark.parametrize(
+    ("raw", "version"),
+    [
+        ("GitHub Copilot CLI 1.0.77.\nRun 'copilot update' to check for updates.\n", "1.0.77"),
+        ("copilot 2.3.4-beta.1\n", "2.3.4"),
+        ("\nsomething else\n", "something else"),
+    ],
+)
+def test_the_version_is_the_first_lines_number(raw, version):
+    assert copilot_cli.parse_version(raw) == version
+
+
+def test_the_recorded_version_is_the_minimum():
+    assert copilot_cli.parse_version(_fixture("version.txt")) == copilot_cli.MINIMUM_VERSION
+    assert copilot_cli.below_minimum("1.0.76") and copilot_cli.below_minimum("0.9.100")
+    assert not copilot_cli.below_minimum("1.0.77") and not copilot_cli.below_minimum("1.1.0")
+    assert not copilot_cli.below_minimum("unknown")
+
+
+def test_an_older_cli_is_not_installed_naming_the_minimum_and_is_never_run():
+    integration, runner = _integration(_ok(_fixture("answer-stdin-no-tools.jsonl")))
+    runner.version = _ok("GitHub Copilot CLI 1.0.70.\n")
+
+    with pytest.raises(ReviewUnavailableError, match="older than 1.0.77") as raised:
+        integration.complete(_request())
+
+    assert raised.value.reason == "not_installed" and not runner.calls
+
+
+def test_a_version_that_cannot_be_read_is_not_installed():
+    integration, runner = _integration(_ok(_fixture("answer-stdin-no-tools.jsonl")))
+    runner.version = CommandResult(returncode=134, stdout="", stderr="aborted")
+
+    with pytest.raises(ReviewUnavailableError, match="version could not be read") as raised:
+        integration.complete(_request())
+
+    assert raised.value.reason == "not_installed" and not runner.calls
+
+
+def test_readiness_reports_an_older_cli_and_checks_spec_version():
+    from strata.controllers.integration_readiness import assess_integration
+
+    integration, runner = _integration(_ok(""))
+    runner.version = _ok("GitHub Copilot CLI 1.0.70.\n")
+    old = assess_integration(integration)
+    document = _document(command=sys.executable)
+    document = document.model_copy(update={"spec": document.spec.model_copy(update={"version": ">= 2.0"})})
+    pinned, _ = _integration(_ok(""), document)
+    mismatch = assess_integration(pinned)
+
+    assert [problem.code for problem in old.problems] == ["copilot_cli_too_old"]
+    assert old.installed_version == "1.0.70"
+    assert [problem.code for problem in mismatch.problems] == ["integration_version_mismatch"]
+
+
+def test_the_models_platform_has_no_version_and_no_version_problem():
+    integration = CopilotIntegration(
+        IntegrationModel.model_validate(
+            {"meta": {"name": "copilot"}, "spec": {"type": "copilot", "configuration": {"model": "openai/gpt-5"}}}
+        )
+    )
+
+    assert integration.get_version() is None and integration.provider_version is None
+    assert integration.version_problems("0.0.1") == []
+
+
+# ---------------------------------------------------------------------------
+# strata integration check (C13)
+# ---------------------------------------------------------------------------
+
+
+def test_check_connection_sends_one_constant_request_and_says_it_was_billed():
+    integration, runner = _integration(_ok(_fixture("answer-stdin-no-tools.jsonl")))
+
+    lines = integration.check_connection()
+
+    assert lines == [
+        f"review: Copilot CLI 1.0.77 at {sys.executable}",
+        "review: host contoso.ghe.com, signed in with the token given; model claude-sonnet-5 answered "
+        "(this check used 1 premium request(s))",
     ]
-    assert not runner.calls
+    (call,) = runner.calls
+    assert call["input"].startswith("You check a connection.") and '"ok"' in call["input"]
+
+
+@pytest.mark.parametrize(
+    ("stderr", "error"),
+    [
+        ("stderr-no-authentication.txt", IntegrationCredentialError),
+        ("stderr-wrong-host.txt", IntegrationCredentialError),
+        ("stderr-unknown-model.txt", IntegrationError),
+    ],
+)
+def test_check_connection_maps_a_failed_request(stderr, error):
+    integration, _ = _integration(CommandResult(returncode=1, stdout="", stderr=_fixture(stderr)))
+
+    with pytest.raises(error) as raised:
+        integration.check_connection()
+
+    assert isinstance(raised.value, IntegrationCredentialError) == (error is IntegrationCredentialError)
+
+
+def test_check_connection_fails_before_any_request_without_a_binary_or_a_usable_token():
     with pytest.raises(IntegrationError, match="not found"):
         _integration(_ok(""), _document(command="no-such-copilot-binary"))[0].check_connection()
     with pytest.raises(IntegrationCredentialError):
         _integration(_ok(""), token="ghp_classic")[0].check_connection()
+    integration, runner = _integration(_ok(""))
+    runner.version = _ok("GitHub Copilot CLI 1.0.70.\n")
+    with pytest.raises(IntegrationError, match="older than"):
+        integration.check_connection()
+    assert not runner.calls
 
 
 # ---------------------------------------------------------------------------
@@ -446,6 +602,9 @@ def test_check_connection_names_the_binary_and_the_host_and_runs_nothing():
 _FAKE = """\
 import json, os, sys
 from pathlib import Path
+if sys.argv[1:] == ["--version"]:
+    print("GitHub Copilot CLI 1.0.77.")
+    sys.exit(0)
 record = {{
     "argv": sys.argv[1:],
     "env": sorted(os.environ),

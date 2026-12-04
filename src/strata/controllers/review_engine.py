@@ -259,7 +259,8 @@ def ask_model(
     Never raises: anything that goes wrong, an error strata did not foresee included, is an `Asked` with its reason,
     for the caller's one warning. Every call or skip writes one `event` log event with the integration, provider,
     endpoint (once the integration knows it), prompt version and duration; a call adds the model, the instructions'
-    hash, the tokens and what was dropped, and `log_fields`.
+    hash, the tokens and what was dropped, the provider's `usage` and `provider_version` when it reports them (the
+    Copilot CLI), and `log_fields`.
     """
     name = integration_name or settings.integration or ""
     provider = "unknown"
@@ -304,6 +305,7 @@ def ask_model(
         )
         text = content()
         reply = call.integration.complete(ReviewRequest(system=call.system, content=text, schema=dict(schema)))
+        usage, provider_version = dict(reply.usage), _provider_version(call.integration)
         answer = read(reply, call, text)
     except (ReviewSkippedError, ReviewUnavailableError) as exc:
         return _skipped(exc.reason, str(exc))
@@ -324,9 +326,20 @@ def ask_model(
         output_tokens=answer.output_tokens,
         duration_seconds=round(clock() - started, 3),
         dropped=answer.dropped,
+        **({"usage": usage} if usage else {}),
+        **({"provider_version": provider_version} if provider_version is not None else {}),
         **(log_fields(answer) if log_fields is not None else {}),
     )
     return Asked(answer=answer)
+
+
+def _provider_version(integration: ReviewIntegration) -> str | None:
+    """The integration's `provider_version` for the log event; reading it must not break `ask_model()`'s promise
+    never to raise."""
+    try:
+        return integration.provider_version
+    except Exception:  # a property that fails is only a missing log field
+        return None
 
 
 def read_answer(

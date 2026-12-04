@@ -158,8 +158,12 @@ Copilot CLIs are agents, so a CLI is used only where no API reaches the model un
     (`http_timeout`, the whole run) is `unreachable`. `max_retries` is rejected: the CLI retries its own requests.
 - `strata integration check` proves the credential and the model without a review: Claude counts the tokens of
   one word (the Models API is not served on Foundry), Copilot on GitHub Models finds the model in the catalog. On
-  the CLI it names the binary, the host and where the token comes from, without proving the sign-in, which would
-  cost a premium request.
+  the CLI it names the binary and its version, then sends one constant request: the CLI has no sign-in check that
+  costs nothing, so the check proves the sign-in, the entitlement and the model, and says it used one premium
+  request.
+- **The CLI's version**: strata runs 1.0.77 or newer, the version its flags and event reading were verified on;
+  an older one is `copilot_cli_too_old` in readiness and `not_installed` for a review. `spec.version` pins a version
+  as for any tool, and strata never installs or updates the CLI.
 
 **Where the calls go.** Every `review` integration has an `endpoint`, the URL it calls without any user
 information, query or fragment, named by `strata integration check` and every AI log event. For `claude` it is what the SDK client
@@ -355,7 +359,10 @@ One call per reviewed plan, failed deploy, changed deploy or overview. Per milli
 $0.003 on Haiku and $0.05 on Sonnet; 1,200 plans a week (300 customers, four rings) is about $3 a week on Haiku.
 Through GitHub Models the cost and rate limits follow the organization's GitHub billing. Through the Copilot CLI
 each review is one premium request on the Copilot licence: 1,200 plans a week is 1,200 billed requests. The log
-events carry the token counts for each project to measure its own; the CLI reports none, so they are 0 on `cli`.
+events carry the token counts for each project to measure its own. The CLI reports no tokens, so they are 0 on
+`cli`; its events add `usage` instead (`premium_requests`, and `ai_units` as the CLI counts them, from its
+`session.usage_checkpoint`) and `provider_version`. `usage` is logged, not stored in the plan's or the audit's
+record.
 
 ### Where the code is
 

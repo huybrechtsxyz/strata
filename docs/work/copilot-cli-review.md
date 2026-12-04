@@ -1,7 +1,7 @@
 # Copilot Review Through the Copilot CLI — Work
 
-- Status: draft — Phase 0 go on Windows (Linux and three open questions remain); Phases 1 and 2 built; Phase 4's
-  docs written, graduation after Phase 3
+- Status: draft — Phase 0 go on Windows (Linux and two open questions remain); Phases 1–3 built; Phase 4's docs
+  written, graduation after the acceptance run
 - Last updated: 2026-12-04
 
 ## Overview
@@ -22,7 +22,7 @@ inference in the enterprise's region ([Copilot with data residency][copilot-resi
 for a program to reach it is the **GitHub Copilot CLI** (`@github/copilot`), which signs in to a GHE.com host and
 bills premium requests to the Copilot licence.
 
-This doc designs a second `copilot` platform, `cli`, that asks the Copilot CLI for one review. It is not built. The
+This doc designs a second `copilot` platform, `cli`, that asks the Copilot CLI for one review; Phases 1–3 built it. The
 request reports the CLI working headless against a GHE.com tenant from another tool (CLI 1.0.77, 2026-08), and the
 details below that come from that run are marked **(observed)**. Details Phase 0 confirmed on CLI 1.0.77 are marked
 **(verified)**, with the evidence in "Phase 0 findings"; the rest is still to confirm.
@@ -33,7 +33,7 @@ integrations"), principle 5 and D7.
 ## Current Design / Progress
 
 Decisions C1–C15. Phase 0 revised C6–C11 and added C15. Phase 1 built the configuration (C1, C3, C4, C5's model
-check, C14); Phase 2 the run (C6–C10, C15). Usage, the version and the check (C11–C13) are not built.
+check, C14); Phase 2 the run (C6–C10, C15); Phase 3 usage, the version and the check (C11–C13).
 
 ### Phase 0 findings
 
@@ -302,6 +302,12 @@ on `cli` each review is one premium request on the Copilot licence.
 carries `totalPremiumRequests` and `totalNanoAiu` (every recorded run has it), so Phase 3 reads usage from it, with
 the `result` line as the fallback, and `ai_credits` can join `premium_requests` from the start.
 
+**Built in Phase 3**, with one change: the key is `ai_units`, not `ai_credits`. The event schema calls
+`totalNanoAiu` "nano-AI units", while `copilot help billing` speaks of AI credits; that one AI unit is one AI credit
+is not stated anywhere, so strata logs `totalNanoAiu / 10^9` under the schema's name. `usage` and
+`provider_version` join the log event only when the provider reports them, so the events of `claude` and of
+`copilot` on `models` are unchanged.
+
 `--max-ai-credits N` (at least 30) is accepted and is a soft cap per run **(verified, c9)**. A review uses one
 request, so it is not passed and no configuration key is added.
 
@@ -318,10 +324,23 @@ Built on what every CLI integration already has (ADR-0021 D4, D6), not a new mec
   version is in the log event as `provider_version` and in `integration check`.
 - No self-update during a run: `--no-auto-update` and `COPILOT_AUTO_UPDATE=false`.
 
+**Built in Phase 3.** `copilot --version` runs the same binary in the same allow-listed environment as a review
+(without the token), once per instance; `READ_VERSION` makes readiness read it even without `spec.version`. An
+older CLI is the readiness problem `copilot_cli_too_old`; a version that cannot be read, or an older one, makes a
+review `not_installed` before the run.
+
 ### C13 — `strata integration check`
 
 The version (C12), the host and the credential. A sign-in check that costs no premium request is preferred (Q4); if
 the CLI has none, the check sends one constant one-word prompt and says it used one premium request.
+
+**Built in Phase 3, the paid way**: CLI 1.0.77 has no such check (Q4). The commands are `completion`, `help`,
+`init`, `login`, `mcp`, `plugin(s)`, `skill`, `update` and `version`; `login` only signs in. The check sends a
+constant request (`{"ok": true}` asked for, 16 output tokens) through the same run as a review, so it proves the
+token, the Copilot entitlement and the model id on the tenant together, and names how many premium requests the
+run reported. `strata integration check` is the only caller of `check_connection()`, never a deploy, so a pipeline
+pays only when it asks. Against the installed CLI with no sign-in it reports `integration_credentials_rejected`
+("No authentication information found").
 
 ### C14 — Retries
 
@@ -510,6 +529,13 @@ Tests: usage parsed from the fixture; the log event carries `usage` and `provide
 `not_installed` naming the minimum and `spec.version` is checked by `integration check`; `check_connection()`
 reports the version, the host and the sign-in, and says when it spent a premium request.
 
+**Done (2026-12-04).** As planned, except: `provider_version` is on `ReviewIntegration` in `capabilities.py` and
+returns the version read for the last review; the log event gains `usage` and `provider_version` only when present;
+the key is `ai_units`, not `ai_credits` (C11); `assistant.usage` tokens are summed when a later CLI writes them
+(1.0.77 does not). Tests: usage from the recorded runs, the `result` line fallback, token sums, the version's
+parsing and minimum, an older or unreadable CLI never run, readiness (`copilot_cli_too_old` and `spec.version`),
+the check's lines and its failures, the engine's log event, and the end-to-end fake answering `--version`.
+
 ### Phase 4 — Docs, then graduation
 
 - [ai-output-review.md](../design/ai-output-review.md): principle 5 reworded (C2), P4a's `copilot` paragraph and
@@ -530,9 +556,9 @@ model stays required, why the platform is a setting). Also: `docs/config/workspa
 `copilot`'s GitHub Models keys; `claude`'s `base_url` was missing too). The agent skill does not name the review
 providers, so it is unchanged.
 
-This doc does **not** graduate yet: Phase 3 (usage, the minimum version, the sign-in check) is not built, and the
-Linux runs, Q4, Q6 and the acceptance run are open. Graduating now would delete the only place that tracks them.
-It graduates after Phase 3 and the acceptance run: the History entries are already in place, so what remains is
+This doc does **not** graduate yet: the Linux runs, Q6 and the acceptance run are open (Phase 3 is built and Q4
+answered). Graduating now would delete the only place that tracks them. It graduates after the acceptance run: the
+History entries are already in place, so what remains is
 repointing the citations of this doc in code and tests (`copilot.py`, `copilot_cli.py`, `transport.py`,
 `base.py`, `semantic_checks.py` and their tests) and deleting this file.
 
@@ -568,8 +594,8 @@ services" line names the `cli` path too.
 - **Phase 0**: go on Windows; Linux and Q6 remain (see Phase 0's "Still to do").
 - **Phase 1**: done.
 - **Phase 2**: done; not yet run against a tenant or on Linux.
-- **Phase 3**: not started. Its check (C13) waits on Q4.
-- **Phase 4**: docs done; graduation waits on Phase 3 and the acceptance run.
+- **Phase 3**: done; the check spends one premium request, since the CLI has no free one (Q4).
+- **Phase 4**: docs done; graduation waits on the acceptance run.
 
 Open questions, for Phase 0:
 
@@ -582,7 +608,8 @@ Open questions, for Phase 0:
 3. **Do `--model` ids on a GHE.com tenant match github.com's**, given the residency policy narrows the catalogue?
    Can `integration check` list what the tenant offers? *Partly answered*: `claude-sonnet-5` is the tenant's
    default and answers; an unknown id fails with no list (c6). The catalogue itself is still unknown.
-4. **Is there a sign-in check that costs no AI credit** (C13)? *Open*: no `login --status` or similar in the help.
+4. **Is there a sign-in check that costs no AI credit** (C13)? *Answered (1.0.77)*: no. No command but `login`
+   touches the sign-in, and it only signs in. The check spends one premium request and says so.
 5. **Does the JSONL name the model that answered** (C5)? *Answered*: `assistant.message.data.model`,
    `assistant.usage.data.model`.
 6. **Where does `copilot login` keep its sign-in**? *Answered in part*: the OS credential store, or plain text under
@@ -628,6 +655,10 @@ Open questions, for Phase 0:
 - 2026-12-04: Phase 4's docs: ai-output-review.md (principle 5, P4a, D1, D7, cost, code map, out of scope, History),
   workspace.md, the CHANGELOG, and the integration `configuration` description. Graduation deferred until Phase 3
   and the acceptance run.
+- 2026-12-04: Phase 3: usage (`premium_requests`, `ai_units`) from `session.usage_checkpoint`, the `result` line as
+  fallback; the minimum version 1.0.77 (`copilot_cli_too_old`, `not_installed`); `provider_version`; the check
+  spends one premium request (Q4 answered: no free check). integration.md, ai-output-review.md and the CHANGELOG
+  updated.
 
 [residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/feature-overview-for-github-enterprise-cloud-with-data-residency
 [copilot-residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency

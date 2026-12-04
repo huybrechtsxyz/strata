@@ -8,7 +8,7 @@ cannot enforce a schema still works.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -38,9 +38,12 @@ class ReviewAnswer:
         model: The model that answered, as the provider names it.
         input_tokens: Tokens read, as the provider counts them; 0 when it does not say.
         output_tokens: Tokens written; 0 when the provider does not say.
+        usage: What the call was billed in units other than tokens, for the log only: the Copilot CLI's
+            `premium_requests` and `ai_units`. Empty for a provider that bills by token.
     """
 
     data: Mapping[str, Any]
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    usage: Mapping[str, float] = field(default_factory=dict)

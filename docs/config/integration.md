@@ -38,7 +38,7 @@ real integration (Infisical, Azure Key Vault, Azure App Configuration).
   `organization` (to bill an organization) and `max_retries`, and authenticates with `token`, else `GITHUB_TOKEN`
   or `GH_TOKEN`. On `cli` it takes `host` (see below) and authenticates with `token`, else `COPILOT_GITHUB_TOKEN`,
   else the CLI's own `copilot login`. `strata integration check` proves the credentials and the model without writing anything, and
-  names the URL it reached. A workspace's
+  names the URL it reached (on `cli` it uses one premium request, see below). A workspace's
   `review.integration` names one to add an AI section to `deploy plan --summary` (see
   [workspace.md](workspace.md))
   `scanner` is declared by `type: trivy`, `type: grype` (the `cve_policy` scanner) and
@@ -158,8 +158,13 @@ spec:
   Each review is one run of the CLI in a new temporary directory, removed afterwards, with the request on stdin, no
   tool available, and only an allow-list of the environment (`PATH`, the home and temporary directories, the proxy
   and CA variables, and the system variables Windows needs); nothing `COPILOT_*`, `GH_*`, `GITHUB_*` or `OTEL_*` is
-  passed on. A run that called a tool is discarded. `strata integration check` names the binary, the host and where
-  the token comes from, but does not yet prove the sign-in.
+  passed on. A run that called a tool is discarded. strata runs CLI 1.0.77 or newer; an older one is a
+  `copilot_cli_too_old` readiness problem and a `not_installed` review, and `spec.version` pins a version as for
+  any tool. The log event of each review adds `usage` (`premium_requests`, and `ai_units` as the CLI counts them)
+  and `provider_version`, the CLI's version; the token counts stay 0, since the CLI does not report them.
+  `strata integration check` names the binary and its version, then sends one constant request to prove the
+  sign-in, the Copilot entitlement and the model: the CLI has no check that costs nothing, so **the check uses one
+  premium request** and says so.
 
   ```yaml
   kind: integration
