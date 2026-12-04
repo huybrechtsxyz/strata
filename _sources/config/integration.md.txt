@@ -33,10 +33,12 @@ real integration (Infisical, Azure Key Vault, Azure App Configuration).
   second document, named by the workspace's `review.explain_integration`. `claude` takes `platform`
   (`api` or `foundry`), `resource` (Foundry), `base_url`, `effort`, `http_timeout` and `max_retries`, and
   authenticates with `api_key`, or on Foundry with Entra ID (`managed_identity`, `cli`); without an
-  `authentication` block the SDK reads its own environment variables. `copilot` takes `organization` (to bill an
-  organization), `http_timeout` and `max_retries`, and authenticates with `token`, else `GITHUB_TOKEN` or
-  `GH_TOKEN`. `strata integration check` proves the credentials and the model without writing anything, and
-  names the URL it reached. A workspace's
+  `authentication` block the SDK reads its own environment variables. `copilot` takes `platform` (`models`, the
+  default, for GitHub Models; `cli` for the GitHub Copilot CLI) and `http_timeout`. On `models` it also takes
+  `organization` (to bill an organization) and `max_retries`, and authenticates with `token`, else `GITHUB_TOKEN`
+  or `GH_TOKEN`. On `cli` it takes `host` (see below) and authenticates with `token`, else `COPILOT_GITHUB_TOKEN`,
+  else the CLI's own `copilot login`. `strata integration check` proves the credentials and the model without writing anything, and
+  names the URL it reached (on `cli` it uses one premium request, see below). A workspace's
   `review.integration` names one to add an AI section to `deploy plan --summary` (see
   [workspace.md](workspace.md))
   `scanner` is declared by `type: trivy`, `type: grype` (the `cve_policy` scanner) and
@@ -137,10 +139,47 @@ spec:
   Foundry it replaces `resource` (setting both is an error). Left out, the SDK's own environment variables apply:
   `ANTHROPIC_BASE_URL` for the API, `ANTHROPIC_FOUNDRY_RESOURCE` or `ANTHROPIC_FOUNDRY_BASE_URL` for Foundry. The
   document wins over them, and an environment the SDK refuses (both Foundry variables set, neither, or a malformed URL) is a
-  `not_configured` review, not a crash. `type: copilot` always calls GitHub Models
+  `not_configured` review, not a crash. `type: copilot` with `platform: models` calls GitHub Models
   (`https://models.github.ai/inference/chat/completions`, or `/orgs/<organization>/...`). Both honour
   `HTTPS_PROXY` and `NO_PROXY` for a corporate proxy, with no setting. `strata integration check` and every AI
   log event name the URL used (`endpoint`), without user information, a query or a fragment.
+
+  `type: copilot` with `platform: cli` asks the GitHub Copilot CLI instead, for a GitHub Enterprise Cloud tenant
+  with data residency (`<name>.ghe.com`), where GitHub Models is not offered: the review is billed to the Copilot
+  licence and stays in the tenant's region. The platform is always chosen by `configuration.platform`, never by
+  whether `copilot` is on PATH, and a `spec.transport` that contradicts it is an error. `configuration.host` is a
+  host name only (no scheme, port or path), `github.com` when left out; the `endpoint` named is `https://<host>`.
+  The model is still required, and on `cli` is a Copilot model id (letters, digits, `.`, `_`, `:`, `-`). Which
+  models a tenant offers is set by its Copilot model policy: ask the tenant owner. `strata integration check`
+  proves the one configured, and a model the tenant does not offer makes a review `not_configured`.
+  `max_retries` is not used: the CLI retries its own requests. The token must be a fine-grained personal access
+  token with the **Copilot Requests** permission or an OAuth token; a classic `ghp_` token is refused before the
+  CLI runs. `GITHUB_TOKEN` and `GH_TOKEN` are never passed to the CLI: in GitHub Actions they hold the job's
+  token, which has no Copilot entitlement. Install the CLI with `npm install -g @github/copilot` (strata runs the
+  native binary the npm package ships, never its `.cmd` or `.ps1` launcher) or name the binary in `spec.command`.
+  Each review is one run of the CLI in a new temporary directory, removed afterwards, with the request on stdin, no
+  tool available, and only an allow-list of the environment (`PATH`, the home and temporary directories, the proxy
+  and CA variables, and the system variables Windows needs); nothing `COPILOT_*`, `GH_*`, `GITHUB_*` or `OTEL_*` is
+  passed on. A run that called a tool is discarded. strata runs CLI 1.0.77 or newer; an older one is a
+  `copilot_cli_too_old` readiness problem and a `not_installed` review, and `spec.version` pins a version as for
+  any tool. The log event of each review adds `usage` (`premium_requests`, and `ai_units` as the CLI counts them)
+  and `provider_version`, the CLI's version; the token counts stay 0, since the CLI does not report them.
+  `strata integration check` names the binary and its version, then sends one constant request to prove the
+  sign-in, the Copilot entitlement and the model: the CLI has no check that costs nothing, so **the check uses one
+  premium request** and says so.
+
+  ```yaml
+  kind: integration
+  meta: { name: copilot-ghe }
+  spec:
+    type: copilot
+    capabilities: [review]
+    authentication: { method: token, token: { token: COPILOT_TOKEN } }
+    configuration:
+      platform: cli
+      host: contoso.ghe.com
+      model: claude-sonnet-5
+  ```
 
   ```yaml
   kind: integration
