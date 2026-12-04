@@ -136,11 +136,11 @@ spec:
   `https://` URL without user information, a query or a fragment, since the key or Entra token goes to it; on
   Foundry it replaces `resource` (setting both is an error). Left out, the SDK's own environment variables apply:
   `ANTHROPIC_BASE_URL` for the API, `ANTHROPIC_FOUNDRY_RESOURCE` or `ANTHROPIC_FOUNDRY_BASE_URL` for Foundry. The
-  document wins over them, and an environment the SDK refuses (both Foundry variables set, or neither) is a
+  document wins over them, and an environment the SDK refuses (both Foundry variables set, neither, or a malformed URL) is a
   `not_configured` review, not a crash. `type: copilot` always calls GitHub Models
   (`https://models.github.ai/inference/chat/completions`, or `/orgs/<organization>/...`). Both honour
   `HTTPS_PROXY` and `NO_PROXY` for a corporate proxy, with no setting. `strata integration check` and every AI
-  log event name the URL used (`endpoint`).
+  log event name the URL used (`endpoint`), without user information, a query or a fragment.
 
   ```yaml
   kind: integration

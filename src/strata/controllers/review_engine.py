@@ -270,12 +270,21 @@ def ask_model(
         nonlocal provider
         provider = value
 
+    def _endpoint() -> str | None:
+        """The integration's endpoint for the log event; reading it must not break the promise never to raise."""
+        if prepared is None:
+            return None
+        try:
+            return prepared.integration.endpoint
+        except Exception:  # an endpoint property that fails is only a missing log field
+            return None
+
     def _skipped(reason: str, message: str) -> Asked[A]:
         log.info(
             event,
             integration=name,
             provider=provider,
-            endpoint=prepared.integration.endpoint if prepared is not None else None,
+            endpoint=_endpoint(),
             prompt_version=prompt_version,
             duration_seconds=round(clock() - started, 3),
             skipped_reason=reason,
@@ -307,7 +316,7 @@ def ask_model(
         event,
         integration=name,
         provider=provider,
-        endpoint=call.integration.endpoint,
+        endpoint=_endpoint(),
         model=answer.model,
         prompt_version=prompt_version,
         instructions_sha256=call.instructions_sha256,

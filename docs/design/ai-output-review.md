@@ -131,13 +131,13 @@ no default (D6). Both are called through an API, never a CLI: the Claude Code an
   one word (the Models API is not served on Foundry), Copilot finds the model in the catalog.
 
 **Where the calls go.** Every `review` integration has an `endpoint`, the URL it calls without any user
-information, named by `strata integration check` and every AI log event. For `claude` it is what the SDK client
+information, query or fragment, named by `strata integration check` and every AI log event. For `claude` it is what the SDK client
 resolved: `configuration.base_url` on either platform (an API gateway, a private endpoint), else on Foundry
 `resource` (passed as its URL, `https://<resource>.services.ai.azure.com/anthropic/`), else the SDK's environment
 (`ANTHROPIC_BASE_URL`; `ANTHROPIC_FOUNDRY_RESOURCE`, `ANTHROPIC_FOUNDRY_BASE_URL`), else the Claude API.
 `base_url` must be `https://` with no user information, query or fragment, since the key or token goes to it, and
 it excludes `resource`. A resource name is letters, digits and hyphens. An environment the SDK refuses (both Foundry
-variables, or neither) is `not_configured`. `copilot` always calls GitHub Models, a github.com service. Both
+variables, neither, or a malformed URL) is `not_configured`. `copilot` always calls GitHub Models, a github.com service. Both
 honour `HTTPS_PROXY` and `NO_PROXY`.
 
 A failure the class cannot classify is raised as it is: an outage becomes `ReviewUnavailableError`, a bug does not

@@ -46,11 +46,15 @@ _CUT_OFF = ("max_tokens", "model_context_window_exceeded")
 #: A Foundry resource's name, and its URL as the SDK builds it from the name (`anthropic/lib/foundry.py`).
 _RESOURCE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
 _FOUNDRY_URL = "https://{resource}.services.ai.azure.com/anthropic/"
+#: What `configuration.base_url` may not hold: whitespace and control characters.
+_UNSAFE_URL_CHARACTERS = re.compile(r"[\s\x00-\x1f\x7f]")
+#: A host name (letters, digits, hyphens, dots, underscores) or an IP address (IPv6 without its brackets).
+_HOST = re.compile(r"^(?:[A-Za-z0-9_.-]+|[0-9A-Fa-f:.]+)$")
 
 
 def _base_url(settings: ReviewSettings) -> str | None:
-    """`configuration.base_url`: an `https` URL with a host, and no user information, query or fragment. The key or
-    token goes to it, so a plain `http` URL is refused."""
+    """`configuration.base_url`: an `https` URL with a valid host and port, and no user information, query or
+    fragment. The key or token goes to it, so a plain `http` URL is refused."""
     value = settings.optional_text("base_url")
     if value is None:
         return None
@@ -59,18 +63,30 @@ def _base_url(settings: ReviewSettings) -> str | None:
         settings.invalid("configuration.base_url must be an https:// URL with a host")
     if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
         settings.invalid("configuration.base_url must not hold user information, a query or a fragment")
+    try:
+        parts.port  # noqa: B018 - raises ValueError for a port that is not a number in range
+    except ValueError:
+        settings.invalid("configuration.base_url has an invalid port")
+    if _UNSAFE_URL_CHARACTERS.search(value) or not _HOST.match(parts.hostname):
+        settings.invalid("configuration.base_url is not a valid URL: check the host for invalid characters")
     return value
 
 
 def _public_url(url: str) -> str:
-    """`url` without user information, for a log line: one set through the SDK's environment variables may hold
-    some."""
+    """`url` with only its scheme, host, port and path, for a log line or a message: one set through the SDK's
+    environment variables may hold user information, or a key in its query."""
     parts = urlsplit(url)
-    if parts.username is None and parts.password is None:
-        return url
-    host = parts.hostname or ""
-    netloc = f"{host}:{parts.port}" if parts.port else host
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    netloc = parts.netloc.rpartition("@")[2]
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def _is_invalid_url(error: Exception) -> bool:
+    """httpx's `InvalidURL`: the SDK could not parse the URL it was given or found in the environment."""
+    try:
+        from httpx import InvalidURL  # noqa: PLC0415 - httpx comes with the optional Anthropic SDK
+    except ImportError:
+        return False
+    return isinstance(error, InvalidURL)
 
 
 class ClaudeIntegration(ModelReviewIntegration):
@@ -203,6 +219,8 @@ class ClaudeIntegration(ModelReviewIntegration):
             # The SDK's own check of what it was given or found in the environment: no resource or URL, or both.
             raise ReviewUnavailableError("not_configured", f"{self.name}: {error}") from None
         except Exception as error:
+            if _is_invalid_url(error):  # a malformed URL from the SDK's environment variables
+                raise ReviewUnavailableError("not_configured", f"{self.name}: invalid URL: {error}") from None
             raise self._unavailable(error) from None
         self._endpoint = _public_url(str(getattr(client, "base_url", "") or "")) or None
         return client

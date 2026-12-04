@@ -10,7 +10,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from strata.integrations import registry
+from strata.integrations import claude, registry
 from strata.integrations.claude import ClaudeIntegration
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
 from strata.integrations.review_types import ReviewRequest
@@ -157,6 +157,13 @@ def test_the_registry_builds_the_class_and_it_implements_review():
         ({"model": "m", "base_url": "gw.contoso.com"}, "configuration.base_url must be an https:// URL"),
         ({"model": "m", "base_url": "https://u:p@gw.contoso.com/"}, "must not hold user information"),
         ({"model": "m", "base_url": "https://gw.contoso.com/?key=1"}, "must not hold user information, a query"),
+        (
+            {"model": "m", "base_url": "https://gw.contoso.com:84a3/claude/"},
+            "configuration.base_url has an invalid port",
+        ),
+        ({"model": "m", "base_url": "https://gw.contoso.com:70000/"}, "configuration.base_url has an invalid port"),
+        ({"model": "m", "base_url": "https://gw contoso.com/"}, "configuration.base_url is not a valid URL"),
+        ({"model": "m", "base_url": "https://gw.contoso.com/cla ude/"}, "configuration.base_url is not a valid URL"),
         ({"model": "claude-haiku-5-5", "effort": "huge"}, "configuration.effort must be one of"),
         ({"model": "claude-haiku-5-5", "max_retries": 11}, "configuration.max_retries must be an integer 0-10"),
         ({"model": "claude-haiku-5-5", "http_timeout": True}, "configuration.http_timeout must be an integer"),
@@ -310,6 +317,42 @@ def test_the_endpoint_never_shows_user_information():
 
     assert integration.endpoint == "https://gw.contoso.com:8443/anthropic/"
     assert "secret" not in lines[0] and "Microsoft Foundry at https://gw.contoso.com:8443/anthropic/" in lines[0]
+
+
+@pytest.mark.parametrize(
+    ("environment_url", "endpoint"),
+    [
+        ("https://apim.contoso.com/claude?subscription-key=SECRET", "https://apim.contoso.com/claude"),
+        ("https://gw.contoso.com/claude/#SECRET", "https://gw.contoso.com/claude/"),
+        ("https://user:SECRET@[fd00::1]:8443/anthropic/", "https://[fd00::1]:8443/anthropic/"),
+    ],
+)
+def test_the_endpoint_never_shows_a_query_a_fragment_or_user_information(environment_url, endpoint):
+    sdk = _FakeSdk()
+    sdk.environment_url = environment_url
+    integration = _integration(sdk, _document({"model": "m", "platform": "foundry"}, {"method": "cli", "cli": {}}))
+
+    lines = integration.check_connection()
+
+    assert integration.endpoint == endpoint
+    assert "SECRET" not in lines[0]
+
+
+def test_a_malformed_url_from_the_environment_is_not_configured_and_check_does_not_crash(monkeypatch):
+    """httpx's `InvalidURL` is no ValueError; it would otherwise escape `check_connection()` as a traceback."""
+
+    class InvalidURL(Exception):  # noqa: N818 - httpx's name
+        pass
+
+    monkeypatch.setattr(claude, "_is_invalid_url", lambda error: isinstance(error, InvalidURL))
+    document = _document({"model": "m", "platform": "foundry"}, {"method": "cli", "cli": {}})
+    refused = InvalidURL("Invalid port: '84a3'")
+
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _integration(_FakeSdk(client_error=refused), document).complete(_request())
+    assert raised.value.reason == "not_configured" and "Invalid port" in str(raised.value)
+    with pytest.raises(IntegrationError, match="invalid URL"):
+        _integration(_FakeSdk(client_error=refused), document).check_connection()
 
 
 def test_foundry_with_the_azure_cli_asks_the_factory_for_cli():
