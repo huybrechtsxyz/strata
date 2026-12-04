@@ -134,6 +134,144 @@ def test_only_a_token_authenticates():
 
 
 # ---------------------------------------------------------------------------
+# platform: cli - configuration (docs/work/copilot-cli-review.md, Phase 1)
+# ---------------------------------------------------------------------------
+
+_CLI = {"platform": "cli", "model": "claude-sonnet-5"}
+
+
+def _cli_document(authentication=None, transport=None, **configuration) -> IntegrationModel:
+    document = _document({**_CLI, **configuration}, authentication)
+    if transport is not None:
+        document = document.model_copy(update={"spec": document.spec.model_copy(update={"transport": transport})})
+    return document
+
+
+@pytest.fixture
+def no_copilot_token_env(monkeypatch):
+    monkeypatch.delenv("COPILOT_GITHUB_TOKEN", raising=False)
+
+
+@pytest.mark.parametrize(
+    ("configuration", "fragment"),
+    [
+        ({"model": "m", "platform": "api"}, "configuration.platform must be one of models, cli"),
+        ({"model": "m", "host": "contoso.ghe.com"}, "configuration.host is only used with platform: cli"),
+        ({**_CLI, "organization": "contoso"}, "configuration.organization is only used with platform: models"),
+        ({**_CLI, "max_retries": 1}, "configuration.max_retries is not used with platform: cli"),
+        ({**_CLI, "host": "https://contoso.ghe.com"}, "configuration.host must be a host name only"),
+        ({**_CLI, "host": "contoso.ghe.com:443"}, "configuration.host must be a host name only"),
+        ({**_CLI, "host": "contoso.ghe.com/path"}, "configuration.host must be a host name only"),
+        ({**_CLI, "host": "user@contoso.ghe.com"}, "configuration.host must be a host name only"),
+        ({**_CLI, "host": "-contoso.ghe.com"}, "configuration.host must be a host name only"),
+        ({**_CLI, "host": "contoso..ghe.com"}, "configuration.host must be a host name only"),
+        ({**_CLI, "model": "openai/gpt-4.1"}, "configuration.model must be a Copilot model id"),
+        ({**_CLI, "model": "m --yolo"}, "configuration.model must be a Copilot model id"),
+        ({**_CLI, "model": "%COMSPEC%"}, "configuration.model must be a Copilot model id"),
+    ],
+)
+def test_a_configuration_the_platform_does_not_use_names_the_key(configuration, fragment):
+    with pytest.raises(IntegrationError, match="integration_configuration_invalid") as raised:
+        CopilotIntegration(_document(configuration))
+    assert fragment in str(raised.value)
+
+
+def test_models_stays_the_default_and_keeps_its_transport_with_copilot_on_path(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda command, *a, **k: f"/usr/bin/{command}")
+    integration = CopilotIntegration(_document())
+
+    assert (integration.platform, integration.transport, integration.host) == ("models", "http", None)
+    assert integration.endpoint == INFERENCE_URL
+
+
+def test_cli_is_reached_over_the_cli_and_signs_in_to_its_host():
+    integration = CopilotIntegration(_cli_document(host="Contoso.GHE.com"))
+
+    assert (integration.platform, integration.transport) == ("cli", "cli")
+    assert (integration.host, integration.endpoint) == ("contoso.ghe.com", "https://contoso.ghe.com")
+    assert CopilotIntegration(_cli_document()).endpoint == "https://github.com"
+
+
+@pytest.mark.parametrize(
+    ("configuration", "transport"),
+    [({"model": "m"}, "cli"), (_CLI, "http"), (_CLI, "sdk")],
+)
+def test_a_transport_that_contradicts_the_platform_is_rejected(configuration, transport):
+    document = _document(configuration)
+    document = document.model_copy(update={"spec": document.spec.model_copy(update={"transport": transport})})
+    with pytest.raises(IntegrationError, match="contradicts platform"):
+        CopilotIntegration(document)
+
+
+def test_a_transport_that_matches_the_platform_is_accepted():
+    assert CopilotIntegration(_cli_document(transport="cli")).transport == "cli"
+
+
+def test_document_transports_follow_the_platform():
+    assert CopilotIntegration.document_transports(_document().spec) == frozenset({"http"})
+    assert CopilotIntegration.document_transports(_cli_document().spec) == frozenset({"cli"})
+    assert CopilotIntegration.document_transports(_document({"model": "m", "platform": 3}).spec) == frozenset(
+        {"http", "cli"}
+    )
+
+
+def _cli_integration(document=None, **credentials) -> CopilotIntegration:
+    integration = CopilotIntegration(document or _cli_document())
+    integration.bind_credentials(credentials)
+    return integration
+
+
+def test_cli_rejects_a_classic_pat_before_anything_runs(http, no_copilot_token_env):
+    fake = http()
+    integration = _cli_integration(_cli_document(_TOKEN_AUTH), GITHUB_MODELS_TOKEN="ghp_classic")
+
+    with pytest.raises(ReviewUnavailableError) as raised:
+        integration.complete(_request())
+    assert raised.value.reason == "credentials" and "classic personal access token" in str(raised.value)
+    assert "ghp_classic" not in str(raised.value) and not fake.calls
+    with pytest.raises(IntegrationCredentialError, match="classic personal access token"):
+        integration.check_connection()
+
+
+def test_cli_rejects_a_classic_pat_from_copilot_github_token(monkeypatch):
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "ghp_classic")
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _cli_integration().complete(_request())
+    assert raised.value.reason == "credentials"
+
+
+def test_cli_reports_an_unresolved_token_reference(no_copilot_token_env):
+    with pytest.raises(ReviewUnavailableError) as raised:
+        _cli_integration(_cli_document(_TOKEN_AUTH)).complete(_request())
+    assert raised.value.reason == "credentials" and "'GITHUB_MODELS_TOKEN' was not resolved" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("authentication", "credentials", "env", "expected"),
+    [
+        (_TOKEN_AUTH, {"GITHUB_MODELS_TOKEN": "github_pat_reference"}, {}, "github_pat_reference"),
+        (
+            _TOKEN_AUTH,
+            {"GITHUB_MODELS_TOKEN": "github_pat_reference"},
+            {"COPILOT_GITHUB_TOKEN": "gho_env"},
+            "github_pat_reference",
+        ),
+        (None, {}, {"COPILOT_GITHUB_TOKEN": "gho_env"}, "gho_env"),
+        (None, {}, {"GITHUB_TOKEN": "ghs_actions", "GH_TOKEN": "gho_gh"}, None),
+    ],
+)
+def test_cli_token_never_reads_github_token_or_gh_token(monkeypatch, authentication, credentials, env, expected):
+    for name in ("COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    integration = _cli_integration(_cli_document(authentication), **credentials)
+
+    assert integration._cli_token() == expected
+
+
+# ---------------------------------------------------------------------------
 # complete()
 # ---------------------------------------------------------------------------
 

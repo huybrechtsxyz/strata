@@ -79,7 +79,7 @@ parameters.
   against each changed resource's type and address (`azurerm_postgresql_*`, `module.network.*`), an update included.
   It never fails a command; it sets the pipeline output `required`. Omit it to ask on every destroy and replace.
   `review.integration` names a `review` [integration](integration.md) (`type: claude`, on Microsoft Foundry or the
-  Claude API, or `type: copilot`) that adds an advisory, AI-written section: a risk (`low`, `medium`, `high`), a
+  Claude API, or `type: copilot`, through GitHub Models or the GitHub Copilot CLI) that adds an advisory, AI-written section: a risk (`low`, `medium`, `high`), a
   short summary and a note per replace or destroy. Only names are sent, never a value, after every secret value the
   run knows is masked. `ask_for_person.ai_risk` (default `high`, `null` to never) is the AI risk that also sets
   `required`; the AI can add a reason, never remove one. `ask_for_person.when_unavailable` (`continue` by default,

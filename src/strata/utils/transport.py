@@ -162,6 +162,7 @@ def run_command(
     timeout: int = _DEFAULT_COMMAND_TIMEOUT,
     input: str | None = None,
     line_callback: Callable[[str, str], None] | None = None,
+    inherit_env: bool = True,
 ) -> CommandResult:
     """Run `args` and capture its output.
 
@@ -182,7 +183,8 @@ def run_command(
             — not to replace it. v1 passed a complete environment and so had
             to write `{**os.environ, ...}` at every call site; forgetting once
             empties `PATH` and the tool then fails for a reason unrelated to
-            what the caller did.
+            what the caller did. With `inherit_env=False`, `env` is the
+            child's whole environment instead.
         timeout: Seconds before the process is killed.
         input: Text written to the process's stdin before its output is read.
             Never logged and never appears in `args` — used for secret
@@ -203,6 +205,11 @@ def run_command(
             of its own. Only the *order* between stdout and stderr lines is
             unspecified (whichever stream's next line arrives first calls
             back first) — expected for live-streamed output, not a defect.
+        inherit_env: `False` passes `env` alone, nothing of this process's
+            environment: for a child that must not see a developer's or a
+            pipeline's variables (other tokens among them), such as the
+            Copilot CLI (docs/work/copilot-cli-review.md C8). The caller then
+            names every variable the child needs, `PATH` included.
 
     Returns:
         The outcome, including partial output when the timeout fired.
@@ -218,7 +225,7 @@ def run_command(
             stderr=f"executable not found on PATH: {args[0]}",
         )
 
-    merged_env = {**os.environ, **(env or {})}
+    merged_env = {**os.environ, **(env or {})} if inherit_env else dict(env or {})
 
     try:
         process = subprocess.Popen(

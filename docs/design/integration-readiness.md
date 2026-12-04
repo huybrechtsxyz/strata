@@ -47,7 +47,9 @@ connection check supported, `problems` and `warnings`, and `ok`. It never resolv
   [helm-chart-deployment.md](helm-chart-deployment.md#helm-versions)): a class may set `READ_VERSION` (read the
   version without a `spec.version`), return `version_problems()` (readiness problems) and `version_notices()`
   (`warnings`, never counted against `ok`). A problem marked `flags_only` is about the flags strata passes;
-  `deploy destroy` reports it as a warning and lets the step run. Helm is the first user.
+  `deploy destroy` reports it as a warning and lets the step run. Helm is the first user; `copilot` on `platform:
+  cli` the second, with `copilot_cli_too_old` for a CLI older than the one strata was verified on
+  ([ai-output-review.md](ai-output-review.md)).
 
 ### Version constraints
 

@@ -7,6 +7,7 @@ machine the suite runs on, and needs no mocking. HTTP tests stub
 """
 
 import json
+import os
 import sys
 import threading
 import time
@@ -103,6 +104,24 @@ def test_env_overlays_the_current_environment_rather_than_replacing_it():
     lines = result.payload.split()
     assert lines[0] == "set-by-test"
     assert lines[1] == "True", "PATH must survive an env overlay"
+
+
+def test_without_inherit_env_only_the_given_environment_reaches_the_child(monkeypatch):
+    """docs/work/copilot-cli-review.md C8: a parent variable must not reach an agent runtime."""
+    monkeypatch.setenv("STRATA_PARENT_SECRET", "must-not-leak")
+    passed = {"STRATA_PROBE": "passed"}
+    for name in ("SYSTEMROOT", "WINDIR"):  # Python itself needs these on Windows
+        if name in os.environ:
+            passed[name] = os.environ[name]
+
+    result = run_command(
+        _python("import os", "print(os.environ.get('STRATA_PROBE'))", "print(os.environ.get('STRATA_PARENT_SECRET'))"),
+        env=passed,
+        inherit_env=False,
+    )
+
+    assert result.is_successful, result.stderr
+    assert result.payload.split() == ["passed", "None"]
 
 
 def test_undecodable_output_does_not_raise():

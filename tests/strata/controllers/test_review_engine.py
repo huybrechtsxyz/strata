@@ -6,6 +6,7 @@ real `type: claude` document on Foundry with a managed identity, as a consumer w
 """
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -342,6 +343,54 @@ def test_an_endpoint_that_fails_is_left_out_of_the_log_and_never_raises(solution
 
     ((event, fields),) = log.events
     assert event == "plan_review_ai" and fields["endpoint"] is None
+
+
+class _CliReview(_FakeReview):
+    """Reports usage in other units than tokens and the version of its local program, as the Copilot CLI does."""
+
+    provider_version = "1.0.77"
+
+
+def test_the_log_event_carries_the_providers_usage_and_version(solution, monkeypatch):
+    provider = _CliReview()
+    provider.result = replace(_answer(), usage={"premium_requests": 1.0, "ai_units": 2.2268})
+    log = _Log()
+    monkeypatch.setattr(engine, "get_integration", lambda type_, config=None: provider)
+    monkeypatch.setattr(engine, "log", log)
+
+    _run(solution)
+
+    ((_, fields),) = log.events
+    assert fields["usage"] == {"premium_requests": 1.0, "ai_units": 2.2268}
+    assert fields["provider_version"] == "1.0.77"
+
+
+def test_a_provider_without_usage_or_version_adds_neither_to_the_log(solution, monkeypatch, fake):
+    log = _Log()
+    monkeypatch.setattr(engine, "log", log)
+
+    _run(solution)
+
+    ((_, fields),) = log.events
+    assert "usage" not in fields and "provider_version" not in fields
+
+
+class _BrokenVersionReview(_FakeReview):
+    @property
+    def provider_version(self) -> str | None:
+        raise RuntimeError("no version")
+
+
+def test_a_provider_version_that_fails_is_left_out_of_the_log_and_never_raises(solution, monkeypatch):
+    provider = _BrokenVersionReview()
+    log = _Log()
+    monkeypatch.setattr(engine, "get_integration", lambda type_, config=None: provider)
+    monkeypatch.setattr(engine, "log", log)
+
+    reviewed, _ = _run(solution)
+
+    ((_, fields),) = log.events
+    assert reviewed.ai is not None and "provider_version" not in fields
 
 
 def test_settings_passed_by_the_caller_are_used_as_they_are(solution, fake):

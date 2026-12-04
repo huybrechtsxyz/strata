@@ -743,6 +743,12 @@ class ReviewIntegration(Integration):
         `None` while the provider cannot tell (before its client is built)."""
         return None
 
+    @property
+    def provider_version(self) -> str | None:
+        """The version of the local program that made the last call, for the log: the Copilot CLI's. `None` for a
+        provider reached over HTTP, whose version strata cannot see."""
+        return None
+
     @abstractmethod
     def complete(self, request: ReviewRequest) -> ReviewAnswer:
         """Send `request` and return the model's answer, parsed as JSON.

@@ -1,0 +1,1 @@
+--attachment file type not supported (must be an image or native document): C:\Temp\strata-review-0000\system.md
