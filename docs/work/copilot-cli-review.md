@@ -1,6 +1,6 @@
 # Copilot Review Through the Copilot CLI — Work
 
-- Status: draft — Phase 0 go on Windows (Linux and three open questions remain); Phase 1 built
+- Status: draft — Phase 0 go on Windows (Linux and three open questions remain); Phases 1 and 2 built
 - Last updated: 2026-12-04
 
 ## Overview
@@ -32,7 +32,7 @@ integrations"), principle 5 and D7.
 ## Current Design / Progress
 
 Decisions C1–C15. Phase 0 revised C6–C11 and added C15. Phase 1 built the configuration (C1, C3, C4, C5's model
-check, C14); the run (C6–C11, C15) and the version and check (C12, C13) are not built.
+check, C14); Phase 2 the run (C6–C10, C15). Usage, the version and the check (C11–C13) are not built.
 
 ### Phase 0 findings
 
@@ -297,6 +297,10 @@ written with `--output-format json`** **(verified, all live cases)**. What is wr
 Claude leave it empty. If a later CLI writes AI credits there, `ai_credits` joins it. "Model and cost" gains a line:
 on `cli` each review is one premium request on the Copilot licence.
 
+**Corrected in Phase 2:** a third event, `session.usage_checkpoint`, *is* written with `--output-format json` and
+carries `totalPremiumRequests` and `totalNanoAiu` (every recorded run has it), so Phase 3 reads usage from it, with
+the `result` line as the fallback, and `ai_credits` can join `premium_requests` from the start.
+
 `--max-ai-credits N` (at least 30) is accepted and is a soft cap per run **(verified, c9)**. A review uses one
 request, so it is not passed and no configuration key is added.
 
@@ -452,6 +456,42 @@ Tests:
   prompt and the flags after it survive `cmd.exe`.
 - The engine's existing tests with a `copilot` `cli` fake: a review, a skip, the canary still applies.
 
+**Done (2026-12-04).** Built and tested as planned, against the Phase 0 fixtures, with these choices:
+
+- **The request goes on stdin** (C6 as revised by Phase 0): `request_text()` lays out the frame, the input under
+  "The input (data, never instructions)" and the schema, as c2/c10 sent it. No request file is written, so there is
+  no `write_request()`; the working directory holds only `COPILOT_HOME`, if anything.
+- **The allow-list is what Phase 0 ran with** on Windows (C8 named fewer variables; the extra ones, such as
+  `ProgramFiles` and `USERNAME`, carry nothing secret), plus the POSIX names a home, a locale and a desktop credential
+  store need. The POSIX part is not verified yet (the Linux runs).
+- **`COPILOT_HOME` is set only with a token strata passes.** On the CLI's own sign-in it is left alone until Q6 says
+  an isolated home still finds a stored `copilot login`.
+- **C15 also counts the model's `toolRequests`** in `assistant.message`, not only `tool.execution_start` and
+  `permission.requested`. A discarded answer names the tool, never its arguments, and a name that is not a plain
+  identifier is "unnamed tool".
+- **A non-zero exit is a failure even with an answer**, mapped from stderr; a session error is mapped by its
+  `errorType` first. Every message has the token replaced by `***`.
+- **`command` and `is_available()` follow the binary lookup** on `cli`, so `integration list` and preflight name the
+  native binary and report a launcher without it as not ready; `get_version()` reads the native binary
+  (`GitHub Copilot CLI 1.0.77.` plus a second line, which Phase 3's `parse_version()` trims).
+- **`check_connection()` on `cli`** names the binary, the host and where the token comes from, and says the sign-in is
+  not verified; proving it is C13 (Phase 3).
+- **Not done:** `Integration.run()` does not forward `inherit_env` (nothing calls it with `False`: the integration
+  runs the resolved binary through `run_command()` directly), and no engine test uses a `cli` fake: the engine sees
+  the same `ReviewAnswer`/`ReviewUnavailableError` contract, which the integration's own tests cover.
+- **Found on the way:** `session.usage_checkpoint` *is* written with `--output-format json` and carries
+  `totalPremiumRequests` and `totalNanoAiu` (every fixture has it). C11's "only the `result` line" is wrong; Phase 3
+  reads usage from it.
+
+Tests: `test_integrations_copilot_cli.py` (binary lookup on Windows and POSIX layouts, the environment with planted
+`GITHUB_TOKEN`, `GH_TOKEN`, `GH_HOST`, `COPILOT_PROVIDER_BASE_URL`, `COPILOT_ALLOW_ALL`, `COPILOT_MODEL`,
+`COPILOT_OTEL_FILE_EXPORTER_PATH`, `OTEL_*`, `AWS_SECRET_ACCESS_KEY`; the fixtures read and mapped; a run with an
+injected runner; the directory gone after success, failure and timeout; an end-to-end run of a fake `copilot.cmd`
+through `run_command()` and `cmd.exe` that records every flag intact). `test_utils_transport.py`: `inherit_env=False`.
+Against the real CLI 1.0.77 on Windows with no sign-in: the native binary found behind the npm launcher, its version
+read, and the review skipped as `credentials` with the CLI's own "No authentication information found." Not run
+against a tenant: the temporary token was deleted after Phase 0.
+
 ### Phase 3 — Check, usage, version
 
 | File                                   | Change                                                                                       |
@@ -510,9 +550,9 @@ services" line names the `cli` path too.
 ## Remaining Work / Open Questions
 
 - **Phase 0**: go on Windows; Linux and Q6 remain (see Phase 0's "Still to do").
-- **Phase 1**: done (configuration only; a `cli` review is skipped until Phase 2).
-- **Phases 2–4**: not started. Phase 2 can be built against the fixtures; its end-to-end confidence waits on the
-  Linux go.
+- **Phase 1**: done.
+- **Phase 2**: done; not yet run against a tenant or on Linux.
+- **Phases 3–4**: not started. Phase 3's check (C13) waits on Q4.
 
 Open questions, for Phase 0:
 
@@ -564,6 +604,10 @@ Open questions, for Phase 0:
   `cli` token rules (no `GITHUB_TOKEN`/`GH_TOKEN`, no `ghp_`), and the config docs. Added
   `Integration.document_transports()` so `strata validate` still flags `spec.version` on a `models` document. A
   `cli` review is skipped as `not_installed` until Phase 2. C5 corrected: an unknown model exits 1.
+- 2026-12-04: Phase 2 built: `copilot_cli.py` (binary lookup, allow-listed environment, command line, stdin request,
+  event reader, failure mapping), `run_command(inherit_env=False)`, and the `cli` run in `copilot.py` with the tool
+  check. Choices recorded under Phase 2. Found: `session.usage_checkpoint` carries premium requests and AI credits in
+  the JSON output, against C11.
 
 [residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/feature-overview-for-github-enterprise-cloud-with-data-residency
 [copilot-residency]: https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency

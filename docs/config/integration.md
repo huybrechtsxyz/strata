@@ -153,8 +153,13 @@ spec:
   `max_retries` is not used: the CLI retries its own requests. The token must be a fine-grained personal access
   token with the **Copilot Requests** permission or an OAuth token; a classic `ghp_` token is refused before the
   CLI runs. `GITHUB_TOKEN` and `GH_TOKEN` are never passed to the CLI: in GitHub Actions they hold the job's
-  token, which has no Copilot entitlement. Not yet in this version: the document is accepted and checked, and a
-  review on `platform: cli` is skipped (`not_installed`).
+  token, which has no Copilot entitlement. Install the CLI with `npm install -g @github/copilot` (strata runs the
+  native binary the npm package ships, never its `.cmd` or `.ps1` launcher) or name the binary in `spec.command`.
+  Each review is one run of the CLI in a new temporary directory, removed afterwards, with the request on stdin, no
+  tool available, and only an allow-list of the environment (`PATH`, the home and temporary directories, the proxy
+  and CA variables, and the system variables Windows needs); nothing `COPILOT_*`, `GH_*`, `GITHUB_*` or `OTEL_*` is
+  passed on. A run that called a tool is discarded. `strata integration check` names the binary, the host and where
+  the token comes from, but does not yet prove the sign-in.
 
   ```yaml
   kind: integration

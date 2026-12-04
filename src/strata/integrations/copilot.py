@@ -13,21 +13,33 @@ Two platforms, chosen by `configuration.platform` (docs/work/copilot-cli-review.
 - `cli`: the GitHub Copilot CLI, signed in to `configuration.host` (`github.com`, or a GHE.com tenant with data
   residency, where GitHub Models is not offered). Credentials: a `token` key reference, or without an
   `authentication` block `COPILOT_GITHUB_TOKEN`, else the CLI's own `copilot login`; never `GITHUB_TOKEN` or
-  `GH_TOKEN` (C4). The run itself is not built yet (the work doc's Phase 2).
+  `GH_TOKEN` (C4). One run of the native CLI binary per review, in a fresh working directory, with the request on
+  stdin, no tool available and an allow-listed environment; `copilot_cli.py` holds the rules
+  (docs/work/copilot-cli-review.md, C6-C10, C15).
 """
 
 import json
 import os
 import re
+import tempfile
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any, ClassVar
 
+from strata.integrations import copilot_cli
 from strata.integrations.errors import IntegrationCredentialError, IntegrationError, ReviewUnavailableError
 from strata.integrations.model_review import COMMON_CONFIGURATION_KEYS, ModelReviewIntegration, parse_answer_object
 from strata.integrations.review_types import ReviewAnswer, ReviewRequest
 from strata.models.integration_model import Capability, IntegrationModel, IntegrationSpecModel
-from strata.utils.transport import NO_RESPONSE, HttpResult, http_request
+from strata.utils.transport import (
+    EXECUTABLE_NOT_FOUND,
+    NO_RESPONSE,
+    CommandResult,
+    HttpResult,
+    http_request,
+    run_command,
+)
 
 _ROOT = "https://models.github.ai"
 _INFERENCE_PATH = "inference/chat/completions"
@@ -59,9 +71,9 @@ _CLASSIC_PAT_MESSAGE = (
     "a classic personal access token (ghp_) is not accepted by the Copilot CLI: use a fine-grained token with the "
     "Copilot Requests permission, or sign in with `copilot login`"
 )
-#: Until the run is built (docs/work/copilot-cli-review.md, Phase 2), a `cli` document is accepted and checked, and
-#: a review on it is skipped saying so.
-_CLI_NOT_BUILT = "platform: cli is not available in this version of strata yet"
+#: The CLI's working directory; `COPILOT_HOME` is a subdirectory of it when strata passes the token (C8).
+_WORKDIR_PREFIX = "strata-review-"
+_COPILOT_HOME = ".copilot-home"
 
 
 class CopilotIntegration(ModelReviewIntegration):
@@ -78,11 +90,13 @@ class CopilotIntegration(ModelReviewIntegration):
         config: IntegrationModel | None = None,
         *,
         sleep: Callable[[float], None] = time.sleep,
+        runner: Callable[..., CommandResult] = run_command,
     ) -> None:
         """
         Args:
             config: The Integration document. Required in practice: `configuration.model` has no default.
             sleep: Injected for tests; the registry passes only `config`.
+            runner: Injected for tests in place of `run_command()`, for `platform: cli`.
 
         Raises:
             IntegrationError: `integration_configuration_invalid` - an unknown or invalid configuration key, a key
@@ -91,6 +105,7 @@ class CopilotIntegration(ModelReviewIntegration):
         """
         super().__init__(config)
         self._sleep = sleep
+        self._runner = runner
         settings = self._settings
         configuration = (config.spec.configuration or {}) if config is not None else {}
         self._platform = settings.choice("platform", _PLATFORMS, default="models") or "models"
@@ -227,6 +242,116 @@ class CopilotIntegration(ModelReviewIntegration):
             self._sleep(_retry_delay(result, attempt))
 
     # ------------------------------------------------------------------
+    # platform: cli - the binary (C9)
+    # ------------------------------------------------------------------
+
+    def _cli_executable(self) -> str:
+        """The native CLI binary, or `spec.command`'s.
+
+        Raises:
+            ReviewUnavailableError: `not_installed`, naming where strata looked.
+        """
+        command = self.config.spec.command if self.config is not None else None
+        try:
+            return copilot_cli.find_executable(command)
+        except copilot_cli.ExecutableNotFoundError as error:
+            raise ReviewUnavailableError("not_installed", f"{self.name}: {error}") from None
+
+    @property
+    def command(self) -> str | None:
+        """On `cli`, the binary strata runs: the native one behind an npm launcher, so `integration list` names it and
+        the version is read from it. `copilot` (or `spec.command`) when none is found; `is_available()` says so."""
+        if self._platform == "cli":
+            try:
+                return self._cli_executable()
+            except ReviewUnavailableError:
+                pass
+        return super().command
+
+    def is_available(self) -> bool:
+        """On `cli`, whether a usable binary was found: a launcher whose native binary is missing is not one."""
+        if self._platform != "cli":
+            return super().is_available()
+        try:
+            self._cli_executable()
+        except ReviewUnavailableError:
+            return False
+        return True
+
+    # ------------------------------------------------------------------
+    # platform: cli - one run (C6-C10, C15)
+    # ------------------------------------------------------------------
+
+    def _complete_cli(self, request: ReviewRequest, model: str) -> ReviewAnswer:
+        """Run the CLI once with the request on stdin, in a working directory removed afterwards."""
+        token = self._cli_token()
+        executable = self._cli_executable()
+        with tempfile.TemporaryDirectory(prefix=_WORKDIR_PREFIX, ignore_cleanup_errors=True) as directory:
+            work = Path(directory)
+            # With the token strata passes, the CLI's settings and session state stay in the working directory. On
+            # the CLI's own sign-in, `~/.copilot` is left alone until Phase 0's Q6 says an isolated home finds it.
+            home = work / _COPILOT_HOME if token is not None else None
+            env = copilot_cli.child_environment(os.environ, host=self.host or "", token=token, home=home)
+            result = self._runner(
+                [executable, *copilot_cli.command_line(model, with_token=token is not None)],
+                cwd=work,
+                env=env,
+                timeout=self._http_timeout,
+                input=copilot_cli.request_text(request),
+                inherit_env=False,
+            )
+        return self._cli_answer(result, model, token)
+
+    def _cli_answer(self, result: CommandResult, model: str, token: str | None) -> ReviewAnswer:
+        """The answer of one run, or the reason there is none. No message quotes the request or a tool's arguments."""
+
+        def unavailable(reason: str, detail: str) -> ReviewUnavailableError:
+            text = f"{self.name}: {detail}"
+            return ReviewUnavailableError(reason, text.replace(token, "***") if token else text)
+
+        if result.timed_out:
+            raise unavailable("unreachable", f"the Copilot CLI did not finish within {self._http_timeout}s")
+        if result.returncode == EXECUTABLE_NOT_FOUND and not result.stdout:
+            raise unavailable("not_installed", f"the Copilot CLI could not be started: {result.stderr[:200]}")
+        events = copilot_cli.read_events(result.stdout)
+        if events.tool_calls:
+            names = ", ".join(sorted(set(events.tool_calls)))
+            raise unavailable("invalid_answer", f"the Copilot CLI run used a tool ({names}); the answer is discarded")
+        if events.session_error is not None:
+            error_type, message = events.session_error
+            detail = f"the Copilot CLI reported {error_type}"
+            raise unavailable(
+                copilot_cli.session_error_reason(error_type),
+                f"{detail}: {copilot_cli.preview(message)}" if message else detail,
+            )
+        if result.returncode != 0:
+            reason, line = copilot_cli.classify_failure(result.stderr)
+            raise unavailable(reason, f"the Copilot CLI failed (exit {result.returncode}): {line}")
+        if events.answer is None:
+            reason, line = copilot_cli.classify_failure(result.stderr)
+            if not line:
+                raise unavailable("api_error", "the Copilot CLI gave no answer")
+            raise unavailable(reason, f"the Copilot CLI gave no answer: {line}")
+        data = parse_answer_object(events.answer)
+        if data is None:
+            raise unavailable("invalid_answer", "the answer is not one JSON object and nothing else")
+        return ReviewAnswer(data=data, model=events.model or model)
+
+    def _check_cli(self) -> list[str]:
+        """The binary, the host and where the token comes from. The sign-in itself is not proven: that costs a
+        premium request, and C13 (Phase 3) decides how."""
+        try:
+            token = self._cli_token()
+        except ReviewUnavailableError as error:
+            raise IntegrationCredentialError(str(error)) from None
+        try:
+            executable = self._cli_executable()
+        except ReviewUnavailableError as error:
+            raise IntegrationError(str(error)) from None
+        source = "the token given" if token is not None else "the CLI's own sign-in (copilot login)"
+        return [f"review: Copilot CLI {executable}; host {self.host}, signed in with {source} (not verified)"]
+
+    # ------------------------------------------------------------------
     # review
     # ------------------------------------------------------------------
 
@@ -234,8 +359,7 @@ class CopilotIntegration(ModelReviewIntegration):
         """One chat completion; the answer is the first choice's message, parsed as JSON."""
         model = self._required_model()
         if self._platform == "cli":
-            self._cli_token()
-            raise ReviewUnavailableError("not_installed", f"{self.name}: {_CLI_NOT_BUILT}")
+            return self._complete_cli(request, model)
         headers = self._headers(self._token())
         body = {
             "model": model,
@@ -307,11 +431,7 @@ class CopilotIntegration(ModelReviewIntegration):
         except ReviewUnavailableError as error:
             raise IntegrationError(str(error)) from None
         if self._platform == "cli":
-            try:
-                self._cli_token()
-            except ReviewUnavailableError as error:
-                raise IntegrationCredentialError(str(error)) from None
-            raise IntegrationError(f"{self.name}: {_CLI_NOT_BUILT}")
+            return self._check_cli()
         try:
             headers = self._headers(self._token())
         except ReviewUnavailableError as error:

@@ -187,7 +187,7 @@ def test_models_stays_the_default_and_keeps_its_transport_with_copilot_on_path(m
 def test_cli_is_reached_over_the_cli_and_signs_in_to_its_host():
     integration = CopilotIntegration(_cli_document(host="Contoso.GHE.com"))
 
-    assert (integration.platform, integration.transport, integration.command) == ("cli", "cli", "copilot")
+    assert (integration.platform, integration.transport) == ("cli", "cli")
     assert (integration.host, integration.endpoint) == ("contoso.ghe.com", "https://contoso.ghe.com")
     assert CopilotIntegration(_cli_document()).endpoint == "https://github.com"
 
@@ -269,17 +269,6 @@ def test_cli_token_never_reads_github_token_or_gh_token(monkeypatch, authenticat
     integration = _cli_integration(_cli_document(authentication), **credentials)
 
     assert integration._cli_token() == expected
-
-
-def test_cli_review_is_skipped_until_the_run_is_built(http, no_copilot_token_env):
-    fake = http()
-    integration = _cli_integration(_cli_document(_TOKEN_AUTH), GITHUB_MODELS_TOKEN="github_pat_x")
-
-    with pytest.raises(ReviewUnavailableError) as raised:
-        integration.complete(_request())
-    assert raised.value.reason == "not_installed" and "platform: cli" in str(raised.value) and not fake.calls
-    with pytest.raises(IntegrationError, match="platform: cli is not available"):
-        integration.check_connection()
 
 
 # ---------------------------------------------------------------------------
