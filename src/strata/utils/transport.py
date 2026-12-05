@@ -208,7 +208,7 @@ def run_command(
         inherit_env: `False` passes `env` alone, nothing of this process's
             environment: for a child that must not see a developer's or a
             pipeline's variables (other tokens among them), such as the
-            Copilot CLI (docs/work/copilot-cli-review.md C8). The caller then
+            Copilot CLI (docs/design/ai-output-review.md, P4c). The caller then
             names every variable the child needs, `PATH` included.
 
     Returns:

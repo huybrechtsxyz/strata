@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GitHub Copilot's models as a `review` integration (docs/design/ai-output-review.md).
 
-Two platforms, chosen by `configuration.platform` (docs/work/copilot-cli-review.md C1), never by what is on PATH:
+Two platforms, chosen by `configuration.platform`, never by what is on PATH (docs/design/ai-output-review.md, P4c):
 
 - `models` (the default): GitHub Models, a plain HTTP call with no extra package. The request and response shapes
   follow GitHub's own `gh-models` CLI (`internal/azuremodels`): `POST https://models.github.ai/inference/chat/completions`,
@@ -13,9 +13,9 @@ Two platforms, chosen by `configuration.platform` (docs/work/copilot-cli-review.
 - `cli`: the GitHub Copilot CLI, signed in to `configuration.host` (`github.com`, or a GHE.com tenant with data
   residency, where GitHub Models is not offered). Credentials: a `token` key reference, or without an
   `authentication` block `COPILOT_GITHUB_TOKEN`, else the CLI's own `copilot login`; never `GITHUB_TOKEN` or
-  `GH_TOKEN` (C4). One run of the native CLI binary per review, in a fresh working directory, with the request on
+  `GH_TOKEN`. One run of the native CLI binary per review, in a fresh working directory, with the request on
   stdin, no tool available and an allow-listed environment; `copilot_cli.py` holds the rules
-  (docs/work/copilot-cli-review.md, C6-C10, C15).
+  (docs/design/ai-output-review.md, P4c).
 """
 
 import json
@@ -52,31 +52,31 @@ _MAX_RETRY_AFTER = 60
 _BODY_PREVIEW = 200
 _ORGANIZATION_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
 
-#: `configuration.platform`, and the transport each one is reached over (C1).
+#: `configuration.platform`, and the transport each one is reached over.
 _PLATFORMS = ("models", "cli")
 _PLATFORM_TRANSPORT = {"models": "http", "cli": "cli"}
-#: The CLI's host when `configuration.host` is left out (C3).
+#: The CLI's host when `configuration.host` is left out.
 _DEFAULT_HOST = "github.com"
-#: A host name only: dot-separated labels of letters, digits and inner hyphens; no scheme, port, path or user (C3).
+#: A host name only: dot-separated labels of letters, digits and inner hyphens; no scheme, port, path or user.
 _HOST = re.compile(
     r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
 )
-#: On `cli` the model is a command-line argument, so only these characters (C5).
+#: On `cli` the model is a command-line argument, so only these characters.
 _CLI_MODEL = re.compile(r"[A-Za-z0-9._:-]+")
 #: Without an `authentication` block, `cli` reads only this variable; `GITHUB_TOKEN` and `GH_TOKEN` are never
-#: forwarded, since in GitHub Actions they hold the job's token, which has no Copilot entitlement (C4).
+#: forwarded, since in GitHub Actions they hold the job's token, which has no Copilot entitlement.
 _CLI_TOKEN_ENV_VAR = "COPILOT_GITHUB_TOKEN"
-#: A classic personal access token, which the Copilot CLI does not accept (C4).
+#: A classic personal access token, which the Copilot CLI does not accept.
 _CLASSIC_PAT_PREFIX = "ghp_"
 _CLASSIC_PAT_MESSAGE = (
     "a classic personal access token (ghp_) is not accepted by the Copilot CLI: use a fine-grained token with the "
     "Copilot Requests permission, or sign in with `copilot login`"
 )
-#: The CLI's working directory; `COPILOT_HOME` is a subdirectory of it when strata passes the token (C8).
+#: The CLI's working directory; `COPILOT_HOME` is a subdirectory of it when strata passes the token.
 _WORKDIR_PREFIX = "strata-review-"
-#: A readiness problem: the CLI on this machine is older than `copilot_cli.MINIMUM_VERSION` (C12).
+#: A readiness problem: the CLI on this machine is older than `copilot_cli.MINIMUM_VERSION`.
 COPILOT_CLI_TOO_OLD = "copilot_cli_too_old"
-#: `strata integration check`'s one request (C13): constant, so it holds nothing of the user's.
+#: `strata integration check`'s one request: constant, so it holds nothing of the user's.
 _CHECK_REQUEST = ReviewRequest(
     system='You check a connection. Answer with the JSON object {"ok": true} and nothing else.',
     content="ok",
@@ -94,7 +94,7 @@ class CopilotIntegration(ModelReviewIntegration):
     TRANSPORTS: ClassVar[frozenset[str]] = frozenset({"http", "cli"})
     COMMAND: ClassVar[str | None] = "copilot"
     CONFIGURATION_KEYS: ClassVar[frozenset[str]] = COMMON_CONFIGURATION_KEYS | {"platform", "organization", "host"}
-    #: On `cli`, readiness reads the version even without `spec.version`, for strata's own minimum (C12).
+    #: On `cli`, readiness reads the version even without `spec.version`, for strata's own minimum.
     READ_VERSION: ClassVar[bool] = True
 
     def __init__(
@@ -160,7 +160,7 @@ class CopilotIntegration(ModelReviewIntegration):
 
     @classmethod
     def document_transports(cls, spec: IntegrationSpecModel) -> frozenset[str]:
-        """The platform's one transport (C1), so `strata validate` treats a `models` document as networked."""
+        """The platform's one transport, so `strata validate` treats a `models` document as networked."""
         platform = (spec.configuration or {}).get("platform", "models")
         transport = _PLATFORM_TRANSPORT.get(platform) if isinstance(platform, str) else None
         return frozenset({transport}) if transport is not None else cls.TRANSPORTS
@@ -181,7 +181,7 @@ class CopilotIntegration(ModelReviewIntegration):
     @property
     def transport(self) -> str:
         """The platform's transport, never chosen by what is on PATH: installing the Copilot CLI must not move a
-        `models` document's reviews to another service, billing and data path (C1, D7)."""
+        `models` document's reviews to another service, billing and data path (D7)."""
         return _PLATFORM_TRANSPORT[self._platform]
 
     @property
@@ -227,7 +227,7 @@ class CopilotIntegration(ModelReviewIntegration):
 
     def _cli_token(self) -> str | None:
         """The token the Copilot CLI is given as `COPILOT_GITHUB_TOKEN`: the key reference's, else that variable's
-        own; None leaves the CLI to its own `copilot login`. `GITHUB_TOKEN` and `GH_TOKEN` are never read (C4).
+        own; None leaves the CLI to its own `copilot login`. `GITHUB_TOKEN` and `GH_TOKEN` are never read.
 
         Raises:
             ReviewUnavailableError: `credentials` - the reference was not resolved, or the token is a classic
@@ -255,7 +255,7 @@ class CopilotIntegration(ModelReviewIntegration):
             self._sleep(_retry_delay(result, attempt))
 
     # ------------------------------------------------------------------
-    # platform: cli - the binary (C9)
+    # platform: cli - the binary
     # ------------------------------------------------------------------
 
     def _cli_executable(self) -> str:
@@ -292,7 +292,7 @@ class CopilotIntegration(ModelReviewIntegration):
         return True
 
     # ------------------------------------------------------------------
-    # platform: cli - the version (C12)
+    # platform: cli - the version
     # ------------------------------------------------------------------
 
     def get_version(self) -> str | None:
@@ -356,7 +356,7 @@ class CopilotIntegration(ModelReviewIntegration):
         return installed
 
     # ------------------------------------------------------------------
-    # platform: cli - one run (C6-C10, C15)
+    # platform: cli - one run
     # ------------------------------------------------------------------
 
     def _complete_cli(self, request: ReviewRequest, model: str) -> ReviewAnswer:
@@ -367,7 +367,7 @@ class CopilotIntegration(ModelReviewIntegration):
         with tempfile.TemporaryDirectory(prefix=_WORKDIR_PREFIX, ignore_cleanup_errors=True) as directory:
             work = Path(directory)
             # With the token strata passes, the CLI's settings and session state stay in the working directory. On
-            # the CLI's own sign-in, `~/.copilot` is left alone until Phase 0's Q6 says an isolated home finds it.
+            # the CLI's own sign-in, `~/.copilot` is left alone: that an isolated home finds it is not verified.
             home = work / _COPILOT_HOME if token is not None else None
             env = copilot_cli.child_environment(os.environ, host=self.host or "", token=token, home=home)
             result = self._runner(
@@ -422,7 +422,7 @@ class CopilotIntegration(ModelReviewIntegration):
         )
 
     def _check_cli(self) -> list[str]:
-        """The binary, its version, the host and the sign-in. The CLI has no sign-in check that costs nothing (Q4), so
+        """The binary, its version, the host and the sign-in. The CLI has no sign-in check that costs nothing, so
         one constant request proves the token, the Copilot entitlement and the model, and the result says it used a
         premium request.
 

@@ -134,7 +134,7 @@ def test_only_a_token_authenticates():
 
 
 # ---------------------------------------------------------------------------
-# platform: cli - configuration (docs/work/copilot-cli-review.md, Phase 1)
+# platform: cli - configuration (docs/design/ai-output-review.md, P4c)
 # ---------------------------------------------------------------------------
 
 _CLI = {"platform": "cli", "model": "claude-sonnet-5"}
