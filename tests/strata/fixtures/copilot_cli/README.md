@@ -1,7 +1,7 @@
 # GitHub Copilot CLI fixtures
 
-Real output of the GitHub Copilot CLI, recorded by the Phase 0 spike of `copilot-cli-review.md` (work doc) on
-Windows with CLI 1.0.77, run as the design runs it: the native `copilot.exe`, an allow-listed environment, a fresh
+Real output of the GitHub Copilot CLI, recorded before `platform: cli` was built
+([ai-output-review.md](../../../../docs/design/ai-output-review.md), P4c) on Windows with CLI 1.0.77, run as the design runs it: the native `copilot.exe`, an allow-listed environment, a fresh
 working directory, strata's plan-review frame and answer schema, and a fine-grained PAT passed only as
 `COPILOT_GITHUB_TOKEN`.
 

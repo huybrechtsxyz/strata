@@ -1,7 +1,7 @@
 # AI Review of Command Output — Design
 
 - Status: current
-- Last updated: 2026-12-04
+- Last updated: 2026-12-05
 
 ## Overview
 
@@ -131,39 +131,11 @@ Copilot CLIs are agents, so a CLI is used only where no API reaches the model un
   the organization's endpoint), OpenAI-style, `response_format: json_schema`, with a GitHub token. It retries on no
   response, 429 and 5xx, waiting `x-ratelimit-timeremaining`, then `Retry-After`, at most 60 s. No package: one
   POST needs none. This is `configuration.platform: models`, the default.
-- **`type: copilot` with `platform: cli`** runs the GitHub Copilot CLI once per review (`copilot_cli.py`), signed in
-  to `configuration.host` (`github.com` when left out, or `<name>.ghe.com`), billed to the Copilot licence:
-  - **The platform is explicit.** The class declares both `http` and `cli`, but its transport follows
-    `configuration.platform`, never what is on `PATH`; a contradicting `spec.transport` is a configuration error.
-    Installing the CLI must not move a `models` document's reviews to another service, billing and data path (D7).
-  - **The native binary**, found behind the npm launcher (`node_modules/@github/copilot-<os>-<arch>/`), or
-    `spec.command`; never a `.cmd` or `.ps1` launcher. Through `cmd.exe` a newline in an argument drops every later
-    argument and `%NAME%` is expanded, so the command line holds only constants and the model id, which must match
-    `[A-Za-z0-9._:-]+`.
-  - **The request on stdin**, frame, input and schema as one text, with `--available-tools=` (no tool at all), the
-    shell, write and URL tools denied as a second guard, no custom instructions, no MCP server, no remote, no
-    auto-update, `--output-format json`. A fresh temporary working directory, removed afterwards.
-  - **An allow-listed environment** (`run_command(inherit_env=False)`): the path, home, temporary, locale, proxy and
-    CA variables, and those Windows needs (the binary aborts without `SystemRoot`). Nothing `COPILOT_*`, `GH_*`,
-    `GITHUB_*` or `OTEL_*` is passed on: they can send the request to another provider, allow every tool, or export
-    the prompt. strata sets `COPILOT_GH_HOST`, `COPILOT_GITHUB_TOKEN` and, with that token, `COPILOT_HOME` inside the
-    working directory.
-  - **The token**: a `token` key reference, else `COPILOT_GITHUB_TOKEN`, else the CLI's own `copilot login`; never
-    `GITHUB_TOKEN` or `GH_TOKEN` (in GitHub Actions the job's token, with no Copilot entitlement). A classic `ghp_`
-    token is `credentials` before the run: the CLI does not accept it. The token is masked in every message.
-  - **The answer** is the last assistant message in the JSONL; it must be one JSON object and nothing else (the CLI
-    has no `response_format`). Any tool call or permission request discards it (`invalid_answer`, naming the tool,
-    never its arguments). A `session.error` maps by its `errorType`; a failure before a session (exit 1, prose on
-    stderr) maps by pattern: an unknown model is `not_configured`, a sign-in failure `credentials`. A timeout
-    (`http_timeout`, the whole run) is `unreachable`. `max_retries` is rejected: the CLI retries its own requests.
+- **`type: copilot` with `platform: cli`** runs the GitHub Copilot CLI once per review instead, billed to the
+  Copilot licence: see [The Copilot CLI (P4c)](#the-copilot-cli-p4c).
 - `strata integration check` proves the credential and the model without a review: Claude counts the tokens of
   one word (the Models API is not served on Foundry), Copilot on GitHub Models finds the model in the catalog. On
-  the CLI it names the binary and its version, then sends one constant request: the CLI has no sign-in check that
-  costs nothing, so the check proves the sign-in, the entitlement and the model, and says it used one premium
-  request.
-- **The CLI's version**: strata runs 1.0.77 or newer, the version its flags and event reading were verified on;
-  an older one is `copilot_cli_too_old` in readiness and `not_installed` for a review. `spec.version` pins a version
-  as for any tool, and strata never installs or updates the CLI.
+  the CLI it sends one constant request, and says it used a premium request (P4c).
 
 **Where the calls go.** Every `review` integration has an `endpoint`, the URL it calls without any user
 information, query or fragment, named by `strata integration check` and every AI log event. For `claude` it is what the SDK client
@@ -178,6 +150,66 @@ own). All honour `HTTPS_PROXY` and `NO_PROXY`.
 
 A failure the class cannot classify is raised as it is: an outage becomes `ReviewUnavailableError`, a bug does not
 hide behind one. Errors keep the provider's message, never the request's content.
+
+### The Copilot CLI (P4c)
+
+`type: copilot` with `configuration.platform: cli` runs the GitHub Copilot CLI once per review (`copilot_cli.py`),
+signed in to `configuration.host` (`github.com` when left out, or `<name>.ghe.com`), billed to the Copilot licence.
+It exists for a GitHub Enterprise Cloud tenant with data residency, where GitHub Models is not offered and the
+CLI is the only documented way for a program to reach Copilot under the residency policy (principle 5).
+
+- **The platform is explicit.** The class declares both `http` and `cli`, but its transport follows
+  `configuration.platform`, never what is on `PATH`; a contradicting `spec.transport` is a configuration error.
+  Installing the CLI must not move a `models` document's reviews to another service, billing and data path (D7).
+- **The native binary**, found behind the npm launcher (`node_modules/@github/copilot-<os>-<arch>/`), or
+  `spec.command`; never a `.cmd` or `.ps1` launcher. Through `cmd.exe` a newline in an argument drops every later
+  argument and `%NAME%` is expanded, so the command line holds only constants and the model id, which must match
+  `[A-Za-z0-9._:-]+`.
+- **The request on stdin**, frame, input and schema as one text, with `--available-tools=` (no tool at all), the
+  shell, write and URL tools denied as a second guard, no custom instructions, no MCP server, no remote, no
+  auto-update, `--output-format json`. A fresh temporary working directory, removed afterwards.
+- **An allow-listed environment** (`run_command(inherit_env=False)`): the path, home, temporary, locale, proxy and
+  CA variables, and those Windows needs (the binary aborts without `SystemRoot`). Nothing `COPILOT_*`, `GH_*`,
+  `GITHUB_*` or `OTEL_*` is passed on: they can send the request to another provider, allow every tool, or export
+  the prompt. strata sets `COPILOT_GH_HOST`, `COPILOT_GITHUB_TOKEN` and, with that token, `COPILOT_HOME` inside the
+  working directory.
+- **The token**: a `token` key reference, else `COPILOT_GITHUB_TOKEN`, else the CLI's own `copilot login`; never
+  `GITHUB_TOKEN` or `GH_TOKEN` (in GitHub Actions the job's token, with no Copilot entitlement). A classic `ghp_`
+  token is `credentials` before the run: the CLI does not accept it. The token is masked in every message.
+- **The answer** is the last assistant message in the JSONL; it must be one JSON object and nothing else (the CLI
+  has no `response_format`). Any tool call or permission request discards it (`invalid_answer`, naming the tool,
+  never its arguments). A `session.error` maps by its `errorType`; a failure before a session (exit 1, prose on
+  stderr) maps by pattern: an unknown model is `not_configured`, a sign-in failure `credentials`. A timeout
+  (`http_timeout`, the whole run) is `unreachable`. `max_retries` is rejected: the CLI retries its own requests.
+- **Usage**: the CLI reports no token counts with `--output-format json`, so they stay 0. The answer's `usage`
+  holds `premium_requests` and `ai_units` (`totalNanoAiu / 10^9`) from the last `session.usage_checkpoint`, or
+  `premium_requests` from the final `result` line without one. The event schema calls the unit "nano-AI units";
+  that one is one AI credit is not stated, so strata keeps the schema's name. The log event adds `usage` and
+  `provider_version`, the CLI's version, only on this path.
+- **The version**: strata runs 1.0.77 or newer, the version its flags and event reading were verified on. `copilot
+  --version` runs the same binary in the same environment, without the token, once per instance; readiness reads
+  it even without `spec.version`. An older CLI is `copilot_cli_too_old` in readiness, and an older or unreadable one
+  makes a review `not_installed` before the run. `spec.version` pins a version as for any tool; strata never
+  installs or updates the CLI.
+- **`strata integration check`** names the binary and its version, then sends one constant request (`{"ok":
+  true}` asked for) through the same run as a review. CLI 1.0.77 has no sign-in check that costs nothing (its only
+  sign-in command, `login`, signs in), so the check proves the token, the Copilot entitlement and the model
+  together, and names the premium requests the run reported. Only `strata integration check` calls it, never a
+  deploy.
+- **The models** a tenant offers are set by its Copilot model policy; the tenant owner knows them, and strata does
+  not list them. A model the tenant does not offer fails before a session, a `not_configured` review.
+- **Session state**: with the token strata passes, `COPILOT_HOME` is inside the working directory and removed with
+  it. On the CLI's own `copilot login`, `~/.copilot` is used as it is, since whether an isolated home still finds a
+  stored sign-in is not verified.
+
+**What was verified before it was built** (2026-12-04, CLI 1.0.77 on Windows, signed in to a GHE.com tenant with a
+fine-grained token): the request on stdin with no tool answered with no tool call; with the read tool, the CLI
+refused every read outside the working directory, including one beside it in the temporary directory; seven of
+eight answers were one JSON object matching the schema, and the eighth had a sentence of prose before it; an
+unknown model and a wrong host exit 1 with one line on stderr and no event; `--model auto` chose another model at no
+premium request; the token appeared in no output; the CLI unpacks itself under `%LOCALAPPDATA%\copilot\pkg\` and
+loaded no user skill or plugin. The recorded outputs, masked, are the tests' fixtures
+(`tests/strata/fixtures/copilot_cli/`).
 
 ### Configuration
 
@@ -373,7 +405,8 @@ The code cites the parts of this design by the labels below.
 | P1    | The plan as JSON                        | `deploy_controller._write_plan_document()`, `InfraIntegration.plan_document()`         |
 | P2    | The plan review                         | `controllers/plan_review.py`, `utils/ci_output.py`, `models/review_model.py`           |
 | P3    | Redaction                               | `controllers/review_redaction.py`, `utils/secret_values.py`                            |
-| P4a   | The integrations                        | `integrations/claude.py`, `copilot.py`, `copilot_cli.py`, `model_review.py`, `review_types.py` |
+| P4a   | The integrations                        | `integrations/claude.py`, `copilot.py`, `model_review.py`, `review_types.py`           |
+| P4c   | The Copilot CLI                         | `integrations/copilot.py` (`platform: cli`), `copilot_cli.py`, `utils/transport.run_command(inherit_env=False)` |
 | P4    | The call; the plan review's AI section  | `controllers/review_engine.py`, `templates/review/plan_system.md`                      |
 | P4b   | Kept in the audit record                | `audit_run._review_reference()`, `ManifestReviewModel`                                  |
 | P5    | Why a deploy failed, at the failure     | `controllers/deployment_explain.py`, `audit_run._explain()`                            |
@@ -396,7 +429,11 @@ The code cites the parts of this design by the labels below.
 - **Verified against recorded answers and fakes, not yet against live services:** Foundry's regions and
   authentication, GitHub Models' token permission, whether Azure Pipelines reads `##vso` lines from stderr (only
   under `--output json`), and the Copilot CLI path as built: its rules were verified against a GHE.com tenant with
-  CLI 1.0.77 on Windows before it was built, and the built path runs against recorded output and a fake `copilot`.
+  CLI 1.0.77 on Windows before it was built (P4c), and the built path runs against recorded output, a fake
+  `copilot` and the real CLI without a sign-in. Still to run: a review by the requesting team on its tenant, the
+  same on Linux (the POSIX part of the environment allow-list, finding the binary behind the npm script), and
+  whether an isolated `COPILOT_HOME` finds a stored `copilot login`.
+- **GitHub Enterprise Server** for the Copilot CLI: its help names only github.com and GHE.com hosts.
 
 ## Related Decisions
 
@@ -441,6 +478,16 @@ The code cites the parts of this design by the labels below.
   it, and under `auto` the model and the cost move when the tenant's routing does.
 - **The platform is a setting, not a transport**: transport auto-selection picks `cli` whenever the command is on
   `PATH`, which would let installing the CLI move a team's reviews to another provider path (D7).
+- **The CLI's usage is logged, not stored**: the audit and plan records keep their token counts; premium requests
+  and AI units go only to the log event, until a team asks for totals from the audit record.
+- **A minimum CLI version, not a pinned one**: pinning the version that was tested would break on every CLI release;
+  the minimum guards the flags, and `spec.version` lets a team hold a version that works.
+- **The CLI's check spends a premium request**: a check that cannot tell a working sign-in from a missing one was
+  the alternative; `integration check` is run by hand, never by a deploy.
+- **strata does not list the tenant's models**: the model is the team's configuration, and the tenant owner, who
+  sets the Copilot model policy, knows which are allowed.
+- **The CLI path was designed in a work doc** (decisions C1–C15, a spike against the tenant and four build phases),
+  folded into P4c and this History once it shipped (2.15.1).
 - **The README is per deployment, the overview on demand**: one file for the whole sink, rewritten by every
   pipeline, would make every push rebase on it, which is what the sink's layout index avoids.
 - **The README's paragraph is its own switch (`review.readme`)** and sends pin values: they are in the manifest and

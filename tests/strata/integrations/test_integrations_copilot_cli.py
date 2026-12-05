@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Tests for `copilot`'s `platform: cli`: the GitHub Copilot CLI run (docs/work/copilot-cli-review.md, Phase 2).
+"""Tests for `copilot`'s `platform: cli`: the GitHub Copilot CLI run (docs/design/ai-output-review.md, P4c).
 
 Offline. The rules in `copilot_cli.py` are tested on their own; the run through `CopilotIntegration` with an injected
-runner and the CLI's real output, recorded by Phase 0 (`tests/strata/fixtures/copilot_cli/`). One end-to-end test runs
-a fake `copilot` through the real `run_command()`: on Windows a `.cmd`, so the flags are shown to survive `cmd.exe`.
+runner and the CLI's real output, recorded before it was built (`tests/strata/fixtures/copilot_cli/`). One
+end-to-end test runs a fake `copilot` through the real `run_command()`: on Windows a `.cmd`, so the flags are shown
+to survive `cmd.exe`.
 """
 
 import json
@@ -94,7 +95,7 @@ def _ok(stdout: str, stderr: str = "") -> CommandResult:
 
 
 # ---------------------------------------------------------------------------
-# find_executable() (C9)
+# find_executable()
 # ---------------------------------------------------------------------------
 
 
@@ -176,7 +177,7 @@ def test_spec_command_is_used_as_it_is(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# child_environment() (C8), command_line() (C7), request_text() (C6)
+# child_environment(), command_line(), request_text()
 # ---------------------------------------------------------------------------
 
 _PLANTED = {
@@ -236,7 +237,7 @@ def test_the_request_text_holds_the_frame_the_input_and_the_schema():
 
 
 # ---------------------------------------------------------------------------
-# read_events(), classify_failure() (C10, C15) on Phase 0's recorded output
+# read_events(), classify_failure() on the recorded output
 # ---------------------------------------------------------------------------
 
 
@@ -435,7 +436,7 @@ def test_the_binary_found_is_the_command_readiness_names():
 
 
 # ---------------------------------------------------------------------------
-# Usage and version (C11, C12)
+# Usage and version
 # ---------------------------------------------------------------------------
 
 
@@ -549,7 +550,7 @@ def test_the_models_platform_has_no_version_and_no_version_problem():
 
 
 # ---------------------------------------------------------------------------
-# strata integration check (C13)
+# strata integration check
 # ---------------------------------------------------------------------------
 
 

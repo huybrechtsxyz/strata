@@ -107,7 +107,7 @@ def test_env_overlays_the_current_environment_rather_than_replacing_it():
 
 
 def test_without_inherit_env_only_the_given_environment_reaches_the_child(monkeypatch):
-    """docs/work/copilot-cli-review.md C8: a parent variable must not reach an agent runtime."""
+    """docs/design/ai-output-review.md, P4c: a parent variable must not reach an agent runtime."""
     monkeypatch.setenv("STRATA_PARENT_SECRET", "must-not-leak")
     passed = {"STRATA_PROBE": "passed"}
     for name in ("SYSTEMROOT", "WINDIR"):  # Python itself needs these on Windows

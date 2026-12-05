@@ -2034,7 +2034,7 @@ def test_spec_version_with_a_networked_transport_is_an_error(tmp_path):
 
 def test_spec_version_follows_copilots_platform(tmp_path):
     """`copilot` declares http and cli; its `configuration.platform` decides which one a document uses
-    (docs/work/copilot-cli-review.md C1)."""
+    (docs/design/ai-output-review.md, P4c)."""
     root = _base_solution(tmp_path)
     _versioned_integration(root, "copilot-models", "copilot", "  configuration: {model: m}\n")
     _versioned_integration(root, "copilot-cli", "copilot", "  configuration: {model: m, platform: cli}\n")
