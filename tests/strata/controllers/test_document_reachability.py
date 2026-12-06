@@ -168,6 +168,16 @@ def test_an_extended_environment_base_is_not_reported(tmp_path: Path):
     assert _unused_bases(root) == []
 
 
+def test_a_full_environment_a_reached_environment_extends_is_reached(tmp_path: Path):
+    """`shared` is not partial and no deployment names it, but `prd` (which `app` names) extends it, so its file
+    goes into what `app` deploys: the `extends` edge reaches it, though the index holds `prd` resolved."""
+    root = _solution(tmp_path)
+    _write(root, "env-shared.yaml", "environment", "shared", "  {}\n")
+    _write(root, "environment.yaml", "environment", "prd", "  extends: shared\n")
+
+    assert _unreferenced(root) == []
+
+
 def _graph_unreferenced(root: Path, *args: str):
     return CliRunner().invoke(cli, ["graph", str(root), "--unreferenced", *args])
 

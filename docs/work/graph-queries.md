@@ -29,8 +29,8 @@ Verified against the source on 2026-12-05 (2.15.1).
   index order. On `config/`: 35 edges across 36 documents, none unresolved.
 - Edges come only from fields annotated `References(kind)`, through `extract_references()` and
   `references_in()` (`graph_controller.build_reference_graph`), read off each document's *indexed* model. For an
-  environment or a tenant that model is already resolved, and resolution drops `extends` and parameter sets, so
-  those edges are missing (gap 6). The same walk drives
+  environment or a tenant that model is already resolved, and resolution drops `extends`; since 2026-12-06 that
+  field is read from the document as written (gap 6, fixed). The same walk drives
   `validate_references` and the reachability behind `--unreferenced`, so they cannot drift. Since this doc was
   written, more fields carry `References()`: a deployment's `version` (one name or a list), a module service's
   `artifact`, a template's parameter sets, and an asset's integration. On `config/` the edges run from
@@ -75,11 +75,14 @@ Verified against the source on 2026-12-05 (2.15.1).
 4. **No queries.** The only filters are "every edge" and `--unreferenced`. There is no "who points at X", "what
    does X point at", or transitive closure, although the reach of a deployment is computed internally.
 5. **Remote references are omitted** on purpose (a remote is a manifest entry, not a document).
-6. **An environment's or tenant's `extends` and parameter sets have no edge.** `build_reference_graph()` reads
-   the indexed model, which for these kinds is the resolved one. Verified 2026-12-06: a solution with an
-   environment `prd` that `extends: base` gives "found 0 reference(s) across 2 document(s)".
-   `document_reachability.reference_edges(as_written=True)` already adds these edges back from `entry.written`
-   for the same reason; the graph does not. A bug in today's output, not a missing feature.
+6. ~~**An environment's or tenant's `extends` has no edge.**~~ Fixed 2026-12-06 (plan step 1).
+   `build_reference_graph()` read the indexed model, which for these kinds is the resolved one, without `extends`:
+   an environment `prd` that `extends: base` gave "found 0 reference(s) across 2 document(s)". Parameter sets were
+   suspected too, but resolution keeps `meta.params` (a test now guards it). The graph now reads a field from
+   `entry.written` when the resolved document names nothing in it, and every other field from the resolved
+   document: a template keeps fields such as a tenant's `environments` untyped as written, so only the resolved
+   document names their targets. Because reachability reads the same edges, a non-partial environment that only a
+   reached environment extends is now reached; `strata validate` used to report it as `document_unreferenced`.
 
 ## Current Design / Progress
 
@@ -102,7 +105,8 @@ Nothing proposed below is built; `--unreferenced` took the place of G4's `--orph
   variable is `store`, an `${artifact:}` or `${value:}` token is `token`, a pin is `pin`; a module service's
   `artifact` is already an annotated field (`reference`). Pin targets: `images` to the module that runs the
   service, `charts` to the module, `artifacts` and `assets` to that document; `remotes` stay omitted (gap 5).
-  Every edge is read from the document as written (`entry.written or entry.model`), which also closes gap 6.
+  The new edges are read from the document as written, except where a template leaves a field untyped (as the
+  gap 6 fix does).
 - **G3 - A derived edge from a deployment to what it reaches stays a query, not a stored edge.**
   Deployment -> environment -> artifact crosses `extends` and tenant defaults, which
   `resolve_deployment_chains()` already folds. Store direct edges only. "What does deployment X reach"
@@ -288,8 +292,8 @@ An AI asked "can I delete `artifact/example-api`?" reads `in: 3` and the three e
 Reordered 2026-12-06: the conversion comes before anything that adds to the command, so nothing is built on
 the old command and moved.
 
-- [ ] 1. Gap 6 fix: read environments and tenants as written, so `extends` and parameter-set edges appear. A
-  bug fix that can ship on its own, before the conversion
+- [x] 1. Gap 6 fix: read a resolved environment's or tenant's `extends` as written, so the edge appears. A bug
+  fix that can ship on its own, before the conversion (2026-12-06)
 - [ ] 2. The group conversion (G8, ADR-0069): `graph edges|nodes|reach|unreferenced` with `--path`, a clear
   error naming the replacement for the old `graph PATH` and `--unreferenced` forms, `path` (G10) on every row,
   the extension's CLI-version check, and the agent skill
@@ -345,3 +349,5 @@ it changes walks that `validate` and `--unreferenced` rely on.
   called. G5 reconciled with G8 (`graph nodes` separate). New G9 (`graph reach`) and G10 (relative `path`). G8
   gains the extension/CLI version mismatch and the installed agent-skill copies. Plan reordered: gap 6 fix, then
   the conversion, then the additions.
+- 2026-12-06: plan step 1 built: gap 6 fixed (`extends` only; parameter sets were never lost). Reachability
+  follows the new edge, which ends a false `document_unreferenced` on a full environment used only as a base.

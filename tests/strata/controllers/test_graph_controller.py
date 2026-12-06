@@ -162,3 +162,94 @@ def test_deployment_asset_binding_is_an_edge(tmp_path):
         ("spec.assets.0.asset", "contoso-api", True),
         ("spec.assets.1.asset", "ghost", False),
     }
+
+
+# ---------------------------------------------------------------------------
+# Resolved environments and tenants: the edges resolution drops (docs/work/graph-queries.md, gap 6)
+# ---------------------------------------------------------------------------
+
+_HEADER = "apiVersion: strata.huybrechts.xyz/v2\nkind: {kind}\nmeta:\n  name: {name}\n{meta}spec:\n{spec}"
+
+
+def _documents(tmp_path: Path, documents: list[tuple[str, str, str, str]]):
+    """Open a solution of `(kind, name, spec, meta)` documents, each in its own file."""
+    root = tmp_path / "sln"
+    root.mkdir()
+    (root / "strata.yaml").write_text(MANIFEST, encoding="utf-8")
+    for kind, name, spec, meta in documents:
+        text = _HEADER.format(kind=kind, name=name, meta=meta, spec=spec)
+        (root / f"{kind}-{name}.yaml").write_text(text, encoding="utf-8")
+    context = open_solution(root)
+    assert context.diagnostics.ok, context.diagnostics.messages()
+    return context
+
+
+def _edges_from(context, kind: str, name: str) -> list[tuple[str, str, str]]:
+    return [
+        (edge.location, edge.target_kind, edge.target_name)
+        for edge in build_reference_graph(context.controller.index)
+        if (edge.source_kind, edge.source_name) == (kind, name)
+    ]
+
+
+def test_a_resolved_environment_keeps_its_extends_edge(tmp_path):
+    """Resolution indexes `prd` without `extends`; the edge to its base is read from the file."""
+    context = _documents(
+        tmp_path,
+        [
+            ("environment", "base", "  partial: true\n", ""),
+            ("environment", "prd", "  extends: base\n", ""),
+        ],
+    )
+
+    assert _edges_from(context, "environment", "prd") == [("spec.extends", "environment", "base")]
+
+
+def test_a_resolved_environment_keeps_its_parameter_set_edges(tmp_path):
+    context = _documents(
+        tmp_path,
+        [
+            ("parameterset", "c1", "  values: { code: c1 }\n", ""),
+            ("environment", "prd", "  {}\n", "  params: { customer: c1 }\n"),
+        ],
+    )
+
+    assert _edges_from(context, "environment", "prd") == [("meta.params.customer", "parameterset", "c1")]
+
+
+def test_a_resolved_tenant_keeps_extends_and_reads_its_environments_once(tmp_path):
+    """`extends` comes from the file; `environments` from the resolved tenant, so no target is drawn twice."""
+    context = _documents(
+        tmp_path,
+        [
+            ("environment", "prd", "  {}\n", ""),
+            ("tenant", "base", "  partial: true\n  display_name: Base\n  geographies: [europe]\n", ""),
+            ("tenant", "acme", "  extends: base\n  environments: [prd]\n", ""),
+        ],
+    )
+
+    edges = _edges_from(context, "tenant", "acme")
+    assert ("spec.extends", "tenant", "base") in edges
+    assert [edge for edge in edges if edge[1] == "environment"] == [("spec.environments.0", "environment", "prd")]
+
+
+def test_a_template_tenant_names_its_environments_as_resolved_never_as_a_token(tmp_path):
+    """A template keeps `environments` untyped as written: the substituted name is the edge, not `${param:}`."""
+    context = _documents(
+        tmp_path,
+        [
+            ("parameterset", "c1", "  values: { env: prd }\n", ""),
+            ("environment", "prd", "  {}\n", ""),
+            (
+                "tenant",
+                "acme",
+                "  display_name: Acme\n  geographies: [europe]\n  environments: ['${param:customer.env}']\n",
+                "  params: { customer: c1 }\n",
+            ),
+        ],
+    )
+
+    edges = _edges_from(context, "tenant", "acme")
+    assert ("meta.params.customer", "parameterset", "c1") in edges
+    assert ("spec.environments.0", "environment", "prd") in edges
+    assert not [edge for edge in edges if "${" in edge[2]]

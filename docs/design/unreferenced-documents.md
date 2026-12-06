@@ -19,7 +19,9 @@ legitimate, and `--strict` must not fail on it. The code is
 
 From every deployable deployment (not a partial base, has a workspace, resolved through `extends`), following:
 
-- every `References` field: the edges `build_reference_graph()` builds and `strata graph` draws;
+- every `References` field: the edges `build_reference_graph()` builds and `strata graph` draws, with a resolved
+  environment's or tenant's `extends` read from its file (resolution drops it), so a full environment that only a
+  reached environment extends is reached too;
 - the resolved deployment's own fields, because a deployment template's references exist only once its values are
   substituted;
 - every `${value:kind.name...}` token in a reached document, which reads another document by name.

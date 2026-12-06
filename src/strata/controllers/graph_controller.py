@@ -12,12 +12,20 @@ metadata and value-walk `validate_references` uses) rather than re-deriving
 reference locations a second way — two independently-maintained walks over
 the same models is exactly the drift `reference_fields.py`'s own docstring
 describes replacing.
+
+An environment or tenant resolved through `extends` or `${param:}` is indexed
+as what resolution made of it, which no longer names its base or its parameter
+sets. Those edges are read from the document as written (`IndexEntry.written`);
+every other field from the resolved document, since a template keeps fields
+such as a tenant's `environments` untyped as written and names their targets
+only once its values are substituted.
 """
 
 from dataclasses import dataclass
 
 from strata.controllers.references import references_in
-from strata.controllers.solution_controller import DocumentIndex
+from strata.controllers.solution_controller import DocumentIndex, IndexEntry
+from strata.models.common_models import PlatformBaseModel, PlatformKind
 from strata.models.reference_fields import extract_references
 
 
@@ -42,6 +50,11 @@ class GraphEdge:
 def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
     """Return every cross-document reference edge in `index`.
 
+    For a resolved environment or tenant, the fields resolution empties
+    (`extends`, `meta.params`) are read from the document as written, so the
+    edge to its base and to its parameter sets is drawn; every other field is
+    read from the resolved document, as for any other document.
+
     Remote references (`RemoteReference`, `rule.kind is None`) are omitted —
     a remote names an entry in the solution manifest, not a document in this
     graph, and `resolved` would need a second, unrelated lookup to mean
@@ -61,19 +74,33 @@ def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
     """
     edges: list[GraphEdge] = []
     for entry in index.all():
-        for rule in extract_references(type(entry.model)):
-            if rule.kind is None:
-                continue
-            for location, name in references_in(entry.model, rule.path):
-                edges.append(
-                    GraphEdge(
-                        source_kind=entry.ref.kind.value,
-                        source_name=entry.ref.name,
-                        source_path=str(entry.source),
-                        location=location,
-                        target_kind=rule.kind.value,
-                        target_name=name,
-                        resolved=name in index.names_of(rule.kind),
-                    )
-                )
+        found = _references(entry.model)
+        if entry.written is not None:
+            # The fields resolution emptied: named as written, nothing in the resolved document.
+            filled = {path for path, _kind, _location, _name in found}
+            found += [ref for ref in _references(entry.written) if ref[0] not in filled]
+        for _path, kind, location, name in found:
+            edges.append(_edge(index, entry, location, kind, name))
     return edges
+
+
+def _references(model: PlatformBaseModel) -> list[tuple[str, PlatformKind, str, str]]:
+    """`(rule path, target kind, location, name)` of every document reference `model` holds, in field order."""
+    return [
+        (rule.path, rule.kind, location, name)
+        for rule in extract_references(type(model))
+        if rule.kind is not None
+        for location, name in references_in(model, rule.path)
+    ]
+
+
+def _edge(index: DocumentIndex, entry: IndexEntry, location: str, kind: PlatformKind, name: str) -> GraphEdge:
+    return GraphEdge(
+        source_kind=entry.ref.kind.value,
+        source_name=entry.ref.name,
+        source_path=str(entry.source),
+        location=location,
+        target_kind=kind.value,
+        target_name=name,
+        resolved=name in index.names_of(kind),
+    )

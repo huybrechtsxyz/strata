@@ -8,6 +8,14 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`strata values` names the environment each value is declared in.** `values list` rows (live and `--declared-only`) and `values get` carry `source`: the environment whose declaration the deployment uses (the last one in merge order, a tenant's environments before the deployment's own), with its file relative to the solution root. Always in `--output json` (`source` on each row; `data.sources` beside `data.results` for `values get`); on the console, `--show-source` adds the file, for `values get` in `--format table` only, so `raw`, `env` and `export` stay values only.
+
+### Fixed
+
+- **`strata graph` draws an environment's or tenant's `extends`.** Resolution indexes these documents without `extends`, so the edge to their base was missing, and the Graph view did not show it. The same edge feeds reachability: a full (not `partial`) environment that only a reached environment extends is no longer reported as `document_unreferenced` by `strata validate` or listed by `strata graph --unreferenced`.
+
 ## [2.15.1] - 2026-12-04
 
 ### Added

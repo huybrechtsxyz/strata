@@ -93,8 +93,8 @@ def reference_edges(
     """`(kind, name)` -> every `(kind, name)` it names: the reference graph, plus each resolved deployment's own
     references and `${value:}` tokens (a template's references exist only once its values are substituted).
 
-    `as_written` adds what a resolved environment or tenant named before resolution: its `extends` base and its
-    parameter sets. Resolution drops them from the indexed model, but their files went into it.
+    `as_written` adds every reference a resolved environment or tenant named as written, for the chain walks that
+    must see the file's own names (`build_reference_graph()` already draws `extends`, which resolution drops).
     """
     edges: dict[Node, set[Node]] = defaultdict(set)
     for edge in build_reference_graph(index):
