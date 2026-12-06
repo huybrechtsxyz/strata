@@ -81,6 +81,27 @@ export interface GraphData {
     edges: GraphEdge[];
 }
 
+/**
+ * Why `strata graph unreferenced` lists a document: reached by no deployment, a partial base nothing extends, a
+ * version document no deployment lists, an artifact no document names. A newer CLI may add one; show it as written.
+ */
+export type UnreferencedReason = 'unreferenced' | 'base_unused' | 'version_unlisted' | 'artifact_unreferenced';
+
+/** One `strata graph unreferenced` row: a cleanup candidate. */
+export interface UnreferencedRow {
+    kind: string;
+    name: string;
+    /** Relative to the solution root; an older CLI (`graph --unreferenced`) gave the absolute path here. */
+    path: string;
+    /** Absolute; absent from an older CLI. */
+    source_path?: string;
+    reason: UnreferencedReason | string;
+}
+
+export interface UnreferencedData {
+    unreferenced: UnreferencedRow[];
+}
+
 /** One `strata deploy list` row (`DeploymentSummary` in deployment_resolution.py). */
 export interface DeploymentRow {
     name: string;
@@ -309,6 +330,20 @@ export class StrataClient {
             return envelope;
         }
         return this.run<GraphData>(['graph', ...(path ? [path] : [])]);
+    }
+
+    /**
+     * `strata graph unreferenced [--path path]` — the documents nothing uses (cleanup candidates).
+     *
+     * Against a CLI from before ADR-0069 the same fallback as `graph()`: it reads `unreferenced` as its PATH and
+     * answers with `command: 'graph'`, so the old `graph --unreferenced` is asked instead.
+     */
+    async unreferenced(path?: string): Promise<Envelope<UnreferencedData>> {
+        const envelope = await this.run<UnreferencedData>(['graph', 'unreferenced', ...(path ? ['--path', path] : [])]);
+        if (envelope.command !== 'graph') {
+            return envelope;
+        }
+        return this.run<UnreferencedData>(['graph', '--unreferenced', ...(path ? [path] : [])]);
     }
 
     /** `strata sln update` — rewrites `.strata/` and creates missing scaffold files; never overwrites a user-owned one. */

@@ -370,7 +370,12 @@ the old command and moved.
   usage error; a spec nothing matches (no document, no edge target) is the information `graph_query_unmatched`.
   `graph reach NAME` takes a name or `deployment/NAME`, any deployment (partial included); an unknown one exits 2,
   naming the deployments, and points at `strata validate` when documents did not load
-- [ ] 7. Graph view: colour or group by `via`, and show `graph unreferenced`
+- [x] 7. Graph view: colour or group by `via`, and show `graph unreferenced` (2026-12-06). Coloured and tagged, not
+  grouped: an edge found as `store`, `token` or `pin` gets its own icon, colour and tag, and a tooltip saying what
+  it means; a `reference` edge looks as before. An **Unreferenced** group at the top lists `graph unreferenced`'s
+  rows with the CLI's reason text, opening the file. `strataClient.unreferenced()` falls back to `graph
+  --unreferenced` for an old CLI as `graph()` does; when the list cannot be had, the group is left out rather than
+  shown empty
 - [ ] 8. Docs, release notes (how to refresh an installed agent skill) and the agent skill: the subcommands, the
   queries, and `via` meanings
 
@@ -432,3 +437,5 @@ it changes walks that `validate` and `--unreferenced` rely on.
   `graph edges` draws; the nodes example is real output.
 - 2026-12-06: plan step 6 built: `graph edges --from/--to/--depth/--via` and `graph reach` (`graph_query.py`); the
   `--to`, `--from --depth` and `reach` examples are real output.
+- 2026-12-06: plan step 7 built: the Graph view tags and colours edges by `via` and shows an **Unreferenced** group
+  from `graph unreferenced`.
