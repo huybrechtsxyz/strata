@@ -27,7 +27,8 @@ Verified against the source on 2026-12-05 (2.15.1).
 
 - Since plan step 2 (2026-12-06), `strata graph` is a group: `graph edges [--path PATH]` lists edges grouped by
   source document, in index order, and `graph unreferenced` is the former `--unreferenced`. Before, it was the flat
-  `strata graph [PATH]`; the rest of this section describes the edges, which did not change. On `config/`: 35 edges across 36 documents, none unresolved.
+  `strata graph [PATH]`; the rest of this section describes the edges as they were before step 4. On `config/`: 35 edges across 36
+  documents, none unresolved; 43 since step 4 added the conditional edges.
 - Edges come only from fields annotated `References(kind)`, through `extract_references()` and
   `references_in()` (`graph_controller.build_reference_graph`), read off each document's *indexed* model. For an
   environment or a tenant that model is already resolved, and resolution drops `extends`; since 2026-12-06 that
@@ -60,8 +61,9 @@ Verified against the source on 2026-12-05 (2.15.1).
 
 ### Gaps
 
-1. **Conditional references have no edge.** A field is a reference only when a sibling says so, or the name is
-   inside a string, so it cannot carry `References()`. Each is validated by a dedicated check instead:
+1. ~~**Conditional references have no edge.**~~ Drawn since plan step 4 (2026-12-06), `via` `store`, `token` or
+   `pin` (`conditional_references.py`). A field is a reference only when a sibling says so, or the name is
+   inside a string, so it cannot carry `References()`. Each is validated by a dedicated check:
    - `store: artifact` variable `value` -> artifact (it is also what links a deployment to an artifact)
    - `${artifact:NAME.FIELD}` tokens -> artifact
    - `kind: version` pins, keyed by image (module service), chart (module), remote, artifact or asset name
@@ -167,10 +169,11 @@ Nothing proposed below is built; `--unreferenced` took the place of G4's `--orph
 
 ### Examples on `config/`
 
-Today's output is real (2.15.1). The proposed output is illustrative: the format follows today's, and the field
-names and commands are the ones G1, G4, G5 and G8 propose.
+The first example is real output. The `--to`, `--from` and JSON-with-nodes examples are illustrative until steps 5
+and 6: the format follows `graph edges`, and the field names and commands are the ones G1, G4, G5 and G8 propose.
 
-**The gap, today.** `artifact/example-api` is used three times, but `strata graph config` has no edge into it:
+**The gap, as it was before step 4.** `artifact/example-api` is used three times, but `strata graph` had no edge
+into it:
 
 ```yaml
 # environments/prd.yaml - a store: artifact variable (gap 1)
@@ -186,9 +189,26 @@ pins:
     example-api: 1.4.2
 ```
 
-The only artifact edge today comes from an annotated field: `module/portainer spec.services.0.artifact ->
-artifact/portainer`. `--unreferenced` still counts `example-api` as used, because it calls
-`referenced_artifacts()`, not the edges.
+The only artifact edge came from an annotated field: `module/portainer spec.services.0.artifact ->
+artifact/portainer`. Since step 4, `strata graph edges --path config` draws all three (real output, in among the
+other edges):
+
+```text
+workspace/main  (workspaces/main.yaml)
+    spec.custom.api_image -> artifact/example-api  [token]
+version/prd  (versions/prd.yaml)
+    spec.pins.images.db -> module/authentik  [pin]
+    spec.pins.charts.authentik -> module/authentik  [pin]
+    spec.pins.artifacts.example-api -> artifact/example-api  [pin]
+    spec.pins.artifacts.portainer -> artifact/portainer  [pin]
+    spec.pins.assets.contoso-api -> asset/contoso-api  [pin]
+environment/contoso-env  (environments/contoso-env.yaml)
+    spec.variables.0.value -> tenant/contoso  [token]
+environment/prd  (environments/prd.yaml)
+    spec.variables.2.value -> artifact/example-api  [store]
+```
+
+`graph unreferenced` counts `example-api` as used through `referenced_artifacts()`, which now reads the same walks.
 
 **"What uses this artifact?"** (G1, G2, G4):
 
@@ -301,8 +321,13 @@ the old command and moved.
   with their own steps (5, 6) rather than as empty subcommands now
 - [x] 3. `via` on `GraphEdge`, `reference` only; the Graph view type and tests (2026-12-06). The console tags an
   edge only when `via` is not `reference`; the Graph view does not use `via` yet (step 7)
-- [ ] 4. The walks yield `(source, location, target)` (G2), their current callers adapted; then the edges:
-  `store` and artifact `token` first (they link deployments to artifacts), then `pin`, then `${value:}` `token`
+- [x] 4. The walks yield `(source, location, target)` (G2), their current callers adapted; then the edges:
+  `store`, artifact and `${value:}` `token`, `pin` (2026-12-06). One module, `conditional_references.py`;
+  `referenced_artifacts()` and reachability's `${value:}` targets read it. The edges are opt-in
+  (`build_reference_graph(conditional=True)`, which `graph edges` passes): reachability keeps to annotated edges,
+  since a pin does not deploy what it names, so `validate` and `graph unreferenced` are unchanged. Read from the
+  document as written; a name still holding `${...}` (a template's value before its parameter sets fill it in) is
+  left out, and an `images` pin no module runs draws nothing (`stale_pin` reports it)
 - [ ] 5. `graph nodes` with in/out counts (G5)
 - [ ] 6. `--from`, `--to`, `--depth`, `--via` on `graph edges` (G4); `graph reach` (G9)
 - [ ] 7. Graph view: colour or group by `via`, and show `graph unreferenced`
@@ -360,3 +385,6 @@ it changes walks that `validate` and `--unreferenced` rely on.
   commands.
 - 2026-12-06: plan step 3 built: `GraphEdge.via` (`EdgeVia`: `reference`, `store`, `pin`, `token`), always
   `reference` until step 4; JSON carries it, the console tags only the other kinds, the extension's type has it.
+- 2026-12-06: plan step 4 built: gap 1 closed. `conditional_references.py` walks `store`, `token` and `pin`
+  references with their locations; `referenced_artifacts()` and reachability read it; `graph edges` draws them
+  (`config/`: 35 to 43 edges). Reachability still follows annotated edges only.

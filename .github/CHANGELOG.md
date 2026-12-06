@@ -10,7 +10,7 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ### Added
 
-- **`strata graph edges` says how each edge was found.** JSON edges gain `via`: `reference` for a field that always names a document. `store` (a `store: artifact` variable), `pin` (a version pin) and `token` (a `${value:}` or `${artifact:}` token) are reserved for the references the graph does not draw yet; the console will tag those as `[store]`, `[pin]` or `[token]`, and leaves a `reference` edge unmarked.
+- **`strata graph edges` draws every reference a document makes, and says how it was found.** Besides the fields that always name a document (`via: reference`), it now draws a `store: artifact` variable to its artifact (`store`), an `${artifact:}` or `${value:}` token to the document it reads (`token`), and a version pin to the module, artifact or asset it pins (`pin`; an `images` pin through the module that runs the service, `remotes` left out). JSON edges carry `via`; the console tags such an edge `[store]`, `[token]` or `[pin]` and leaves a `reference` edge unmarked. `strata validate` and `graph unreferenced` are unchanged: a pin does not make what it names deployed.
 - **`strata values` names the environment each value is declared in.** `values list` rows (live and `--declared-only`) and `values get` carry `source`: the environment whose declaration the deployment uses (the last one in merge order, a tenant's environments before the deployment's own), with its file relative to the solution root. Always in `--output json` (`source` on each row; `data.sources` beside `data.results` for `values get`); on the console, `--show-source` adds the file, for `values get` in `--format table` only, so `raw`, `env` and `export` stay values only.
 
 ### Changed

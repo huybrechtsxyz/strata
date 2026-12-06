@@ -119,7 +119,7 @@ def graph_edges(path: Path | None, output: str, quiet: bool, verbose: bool) -> N
         # Phase 1 (schema) only — a graph of *what resolves to what* needs no
         # cross-document resolution pass of its own; `resolved` below is
         # computed directly against the index.
-        edges = build_reference_graph(context.controller.index)
+        edges = build_reference_graph(context.controller.index, conditional=True)
         run.step(f"found {len(edges)} reference(s) across {document_count} document(s)")
 
         if output == "console":

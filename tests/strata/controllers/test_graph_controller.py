@@ -263,3 +263,48 @@ def test_every_edge_today_is_found_through_an_annotated_field(tmp_path):
 
     assert edges
     assert {edge.via for edge in edges} == {"reference"}
+
+
+# ---------------------------------------------------------------------------
+# Conditional edges: store, token, pin (docs/work/graph-queries.md, G1/G2)
+# ---------------------------------------------------------------------------
+
+
+def _conditional_solution(tmp_path: Path):
+    return _documents(
+        tmp_path,
+        [
+            ("artifact", "api", "  image_name: acme/api\n  image_tag: '1.0'\n", ""),
+            ("tenant", "acme", "  display_name: Acme\n  geographies: [europe]\n", ""),
+            (
+                "environment",
+                "prd",
+                "  variables:\n"
+                "    - key: API_TAG\n      store: artifact\n      value: api\n      field: image_tag\n"
+                "    - key: CODE\n      store: constant\n      value: '${value:tenant.acme.meta.name}'\n",
+                "",
+            ),
+            ("version", "rel", "  pins:\n    artifacts:\n      api: '2.0'\n      ghost: '1.0'\n", ""),
+        ],
+    )
+
+
+def test_conditional_edges_say_how_they_were_found(tmp_path):
+    context = _conditional_solution(tmp_path)
+
+    edges = {
+        (edge.source_name, edge.location, edge.target_kind, edge.target_name, edge.via, edge.resolved)
+        for edge in build_reference_graph(context.controller.index, conditional=True)
+    }
+
+    assert ("prd", "spec.variables.0.value", "artifact", "api", "store", True) in edges
+    assert ("prd", "spec.variables.1.value", "tenant", "acme", "token", True) in edges
+    assert ("rel", "spec.pins.artifacts.api", "artifact", "api", "pin", True) in edges
+    assert ("rel", "spec.pins.artifacts.ghost", "artifact", "ghost", "pin", False) in edges  # dangling, still drawn
+
+
+def test_conditional_edges_are_left_out_by_default(tmp_path):
+    """Reachability reads `build_reference_graph()` without them: a pin does not deploy what it names."""
+    context = _conditional_solution(tmp_path)
+
+    assert {edge.via for edge in build_reference_graph(context.controller.index)} <= {"reference"}

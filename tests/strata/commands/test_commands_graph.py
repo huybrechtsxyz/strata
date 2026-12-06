@@ -169,3 +169,22 @@ def test_json_output_on_empty_solution(runner, tmp_path):
     assert result.exit_code == EXIT_SUCCESS
     envelope = json.loads(result.output)
     assert envelope["data"]["edges"] == []
+
+
+def test_graph_edges_draws_the_conditional_references(runner, tmp_path):
+    """`graph edges` includes the edges no annotation carries; a pin to a missing artifact is drawn, unresolved."""
+    root = tmp_path / "sln"
+    root.mkdir()
+    (root / "strata.yaml").write_text(MANIFEST, encoding="utf-8")
+    (root / "version.yaml").write_text(
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: version\nmeta:\n  name: rel\n"
+        "spec:\n  pins:\n    artifacts:\n      ghost: '1.0'\n",
+        encoding="utf-8",
+    )
+
+    result = _run(runner, root, "--output", "json")
+    edges = json.loads(result.output)["data"]["edges"]
+    assert [(e["location"], e["target_kind"], e["target_name"], e["via"], e["resolved"]) for e in edges] == [
+        ("spec.pins.artifacts.ghost", "artifact", "ghost", "pin", False)
+    ]
+    assert "-> artifact/ghost  [pin]" in _run(runner, root).output

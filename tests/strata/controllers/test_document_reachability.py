@@ -178,6 +178,16 @@ def test_a_full_environment_a_reached_environment_extends_is_reached(tmp_path: P
     assert _unreferenced(root) == []
 
 
+def test_a_module_only_a_version_pin_names_is_still_reported(tmp_path: Path):
+    """The graph draws a pin as an edge (`via: pin`), but a pin does not deploy the module: reachability ignores it."""
+    root = _solution(tmp_path)
+    _write(root, "spare.yaml", "module", "spare", "  type: compose\n  source:\n    source_path: spare\n")
+    _write(root, "version.yaml", "version", "rel", "  pins:\n    charts:\n      spare: '1.0'\n")
+    _write(root, "app.yaml", "deployment", "app", "  workspace: main\n  version: rel\n  environments:\n    - prd\n")
+
+    assert _unreferenced(root) == ["Module 'spare' is reached by no deployment."]
+
+
 def _graph_unreferenced(root: Path, *args: str):
     return CliRunner().invoke(cli, ["graph", "unreferenced", "--path", str(root), *args])
 
