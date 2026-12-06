@@ -62,7 +62,7 @@ src/vscode/
 │   ├── fieldLocation.ts              # Dotted field-path -> editor Range heuristic
 │   └── providers/
 │       ├── diagnosticsProvider.ts    # `strata validate` -> Problems panel
-│       ├── graphViewProvider.ts      # `strata graph` -> "Graph" tree view
+│       ├── graphViewProvider.ts      # `strata graph edges` -> "Graph" tree view
 │       └── statusBarProvider.ts      # `strata version` -> status bar item
 ├── resources/
 │   ├── icon.svg                      # Activity Bar container icon

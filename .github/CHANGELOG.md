@@ -8,6 +8,10 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Changed
+
+- **`strata graph` is a command group (breaking; [ADR-0069](../docs/decisions/0069-strata-graph-becomes-a-command-group.md)).** `strata graph PATH` is now `strata graph edges --path PATH`, and `strata graph --unreferenced` is now `strata graph unreferenced [--path PATH]`; output and exit codes are otherwise unchanged. The old forms exit 2 with a message naming the command to run instead, and bare `strata graph` shows the subcommands. JSON rows gain `path`, the file relative to the solution root, beside the absolute `source_path`; on `graph unreferenced`, `path` was absolute and is now relative (`source_path` holds the absolute one). The envelope's `command` is `graph edges` or `graph unreferenced`. The VS Code extension asks `graph edges`, and falls back to `strata graph` for an older CLI. Refresh a solution's agent skill (`.claude/skills/strata/SKILL.md`) with `strata sln update`; a copy without strata's marker is the team's to edit.
+
 ### Added
 
 - **`strata values` names the environment each value is declared in.** `values list` rows (live and `--declared-only`) and `values get` carry `source`: the environment whose declaration the deployment uses (the last one in merge order, a tenant's environments before the deployment's own), with its file relative to the solution root. Always in `--output json` (`source` on each row; `data.sources` beside `data.results` for `values get`); on the console, `--show-source` adds the file, for `values get` in `--format table` only, so `raw`, `env` and `export` stay values only.

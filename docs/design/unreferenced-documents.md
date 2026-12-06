@@ -10,7 +10,7 @@ Documents are found by kind and name ([ADR-0015](../decisions/0015-solution-mani
 without a check such a document is invisible: a module whose namespace reference was misspelled simply never
 deploys.
 
-`strata validate` reports such documents as **information**, with a hint, and `strata graph --unreferenced` lists
+`strata validate` reports such documents as **information**, with a hint, and `strata graph unreferenced` lists
 every cleanup candidate in one place. Information, not a warning: a document staged for a deployment still to come is
 legitimate, and `--strict` must not fail on it. The code is
 [document_reachability.py](../../src/strata/controllers/document_reachability.py), run from `run_semantic_checks()`.
@@ -45,10 +45,12 @@ base by mistake. It is read from the documents as written (`IndexEntry.as_writte
 resolved environments and tenants, which no longer carry `extends`. In a chain, only the unused end is reported: a
 base extended by another base counts as extended.
 
-## `strata graph --unreferenced`
+## `strata graph unreferenced`
 
 Every cleanup candidate as one list, one line per document with the reason and the file. JSON
-`data.unreferenced[]` has `kind`, `name`, `path` and `reason`:
+`data.unreferenced[]` has `kind`, `name`, `path` (relative to the solution root), `source_path` (absolute) and
+`reason`. Until `strata graph` became a group (ADR-0069) this was `strata graph --unreferenced`, and `path` was
+absolute.
 
 | `reason`                | Console                                                    | The `strata validate` finding                                   |
 | ----------------------- | ---------------------------------------------------------- | --------------------------------------------------------------- |

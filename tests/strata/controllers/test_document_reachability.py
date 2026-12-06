@@ -179,7 +179,7 @@ def test_a_full_environment_a_reached_environment_extends_is_reached(tmp_path: P
 
 
 def _graph_unreferenced(root: Path, *args: str):
-    return CliRunner().invoke(cli, ["graph", str(root), "--unreferenced", *args])
+    return CliRunner().invoke(cli, ["graph", "unreferenced", "--path", str(root), *args])
 
 
 def test_graph_unreferenced_lists_every_kind_of_cleanup_candidate_in_json(tmp_path: Path):
@@ -199,7 +199,9 @@ def test_graph_unreferenced_lists_every_kind_of_cleanup_candidate_in_json(tmp_pa
         ("module", "spare", "unreferenced"),
         ("version", "old-prd", "version_unlisted"),
     ]
-    assert rows[2]["path"].endswith("spare.yaml")
+    assert rows[2]["path"] == "spare.yaml"  # relative to the solution root (ADR-0069, G10)
+    assert Path(rows[2]["source_path"]).is_absolute()
+    assert json.loads(result.output)["command"] == "graph unreferenced"
 
 
 def test_graph_unreferenced_leaves_out_a_staged_artifact_and_a_listed_version(tmp_path: Path):

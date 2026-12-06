@@ -341,7 +341,7 @@ def _unlisted_documents(index: DocumentIndex, resolved: dict[str, DeploymentMode
 def unlisted_versions(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> list[IndexEntry]:
     """Every version document no deployment (a partial base included) lists, tagged or not: what `strata validate`
     reports as `version_document_unlisted` (untagged) and `promotion_orphan_ring` (tagged), and what `strata graph
-    --unreferenced` lists."""
+    unreferenced` lists."""
     listed = {name for entry in index.all_of(PlatformKind.DEPLOYMENT) for name in _listed_names(entry, resolved)}
     return [entry for entry in index.all_of(PlatformKind.VERSION) if entry.ref.name not in listed]
 

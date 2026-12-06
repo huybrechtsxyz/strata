@@ -25,8 +25,9 @@ the edges and querying them. Not in `docs/design/` because none of that is built
 
 Verified against the source on 2026-12-05 (2.15.1).
 
-- `strata graph [PATH]` is a flat command, not a group. It lists edges grouped by source document, in
-  index order. On `config/`: 35 edges across 36 documents, none unresolved.
+- Since plan step 2 (2026-12-06), `strata graph` is a group: `graph edges [--path PATH]` lists edges grouped by
+  source document, in index order, and `graph unreferenced` is the former `--unreferenced`. Before, it was the flat
+  `strata graph [PATH]`; the rest of this section describes the edges, which did not change. On `config/`: 35 edges across 36 documents, none unresolved.
 - Edges come only from fields annotated `References(kind)`, through `extract_references()` and
   `references_in()` (`graph_controller.build_reference_graph`), read off each document's *indexed* model. For an
   environment or a tenant that model is already resolved, and resolution drops `extends`; since 2026-12-06 that
@@ -149,8 +150,8 @@ Nothing proposed below is built; `--unreferenced` took the place of G4's `--orph
   has two users, both reachable directly, so a break ships in a minor release with an ADR and a clear error rather
   than waiting for 3.0. Two consequences the precedent does not cover (both in ADR-0069 too):
   - The extension is versioned on its own (2.0.0) and runs whatever `strata` is on PATH, so a new extension can
-    meet an old CLI and the reverse. It checks the CLI version (`strataClient.version()` exists) and calls
-    `graph edges --path` or the old `graph PATH` to match.
+    meet an old CLI and the reverse. It asks `graph edges` and, when the envelope's `command` is `graph` (an old
+    CLI that read `edges` as its `PATH`), asks the old `graph PATH` instead. Built in step 2.
   - The agent skill is a template copied into each solution's repo (`templates/agent/strata/SKILL.md`). Copies
     already installed keep naming `graph PATH` until they are refreshed; the release notes say how.
 
@@ -294,9 +295,10 @@ the old command and moved.
 
 - [x] 1. Gap 6 fix: read a resolved environment's or tenant's `extends` as written, so the edge appears. A bug
   fix that can ship on its own, before the conversion (2026-12-06)
-- [ ] 2. The group conversion (G8, ADR-0069): `graph edges|nodes|reach|unreferenced` with `--path`, a clear
+- [x] 2. The group conversion (G8, ADR-0069): `graph edges` and `graph unreferenced` with `--path`, a clear
   error naming the replacement for the old `graph PATH` and `--unreferenced` forms, `path` (G10) on every row,
-  the extension's CLI-version check, and the agent skill
+  the extension's fallback for an old CLI, and the agent skill (2026-12-06). `nodes` and `reach` join the group
+  with their own steps (5, 6) rather than as empty subcommands now
 - [ ] 3. `via` on `GraphEdge`, `reference` only; the Graph view type and tests
 - [ ] 4. The walks yield `(source, location, target)` (G2), their current callers adapted; then the edges:
   `store` and artifact `token` first (they link deployments to artifacts), then `pin`, then `${value:}` `token`
@@ -351,3 +353,7 @@ it changes walks that `validate` and `--unreferenced` rely on.
   the conversion, then the additions.
 - 2026-12-06: plan step 1 built: gap 6 fixed (`extends` only; parameter sets were never lost). Reachability
   follows the new edge, which ends a false `document_unreferenced` on a full environment used only as a base.
+- 2026-12-06: plan step 2 built: `strata graph` is a group with `edges` and `unreferenced` (`nodes` and `reach`
+  join in steps 5 and 6), `--path`, `path` on every JSON row, old forms exit 2 naming the replacement, the
+  extension's fallback recognises an old CLI from the envelope's `command`, and the agent skill names the new
+  commands.

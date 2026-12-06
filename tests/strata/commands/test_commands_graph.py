@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for `strata graph`."""
+"""Tests for `strata graph` (a group since ADR-0069: `graph edges`, `graph unreferenced`)."""
 
 import json
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -56,8 +57,9 @@ def solution(tmp_path):
     return root
 
 
-def _run(runner, *args):
-    return runner.invoke(cli, ["graph", *[str(a) for a in args]])
+def _run(runner, root, *args):
+    """`strata graph edges --path ROOT ...`."""
+    return runner.invoke(cli, ["graph", "edges", "--path", str(root), *[str(a) for a in args]])
 
 
 def test_valid_solution_exits_zero(runner, solution):
@@ -93,7 +95,7 @@ def test_console_output_marks_unresolved(runner, tmp_path):
 
 
 def test_json_output_carries_edges(runner, solution):
-    result = runner.invoke(cli, ["graph", str(solution), "--output", "json"])
+    result = _run(runner, solution, "--output", "json")
     assert result.exit_code == EXIT_SUCCESS
     envelope = json.loads(result.output)
     assert envelope["ok"] is True
@@ -105,13 +107,57 @@ def test_json_output_carries_edges(runner, solution):
     assert edge["target_kind"] == "provider"
     assert edge["target_name"] == "azure-main"
     assert edge["resolved"] is True
+    assert envelope["command"] == "graph edges"
+
+
+def test_json_edges_carry_a_path_relative_to_the_solution_root(runner, solution):
+    """`path` is the one to quote (stable across machines); `source_path` stays absolute (ADR-0069, G10)."""
+    edge = json.loads(_run(runner, solution, "--output", "json").output)["data"]["edges"][0]
+    assert edge["path"] == "workspace.yaml"
+    assert Path(edge["source_path"]).is_absolute()
+
+
+def test_bare_graph_shows_the_subcommands(runner):
+    result = runner.invoke(cli, ["graph"])
+    assert result.exit_code == EXIT_SUCCESS
+    assert "edges" in result.output
+    assert "unreferenced" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["sln"], ["sln", "--output", "json"], ["."]],
+)
+def test_the_old_path_form_names_its_replacement(runner, args):
+    """`strata graph PATH` (before ADR-0069) fails with the command to run instead, not Click's "no such command"."""
+    result = runner.invoke(cli, ["graph", *args])
+    assert result.exit_code == EXIT_USAGE
+    assert "was replaced by 'strata graph edges --path PATH'" in result.output
+    assert f"strata graph edges --path {args[0]}" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["--unreferenced"], ["--unreferenced", "-o", "json"], ["--unreferenced", "--path", "sln"]],
+)
+def test_the_old_unreferenced_flag_names_its_replacement(runner, args):
+    result = runner.invoke(cli, ["graph", *args])
+    assert result.exit_code == EXIT_USAGE
+    assert "was replaced by 'strata graph unreferenced [--path PATH]'" in result.output
+
+
+def test_a_subcommand_still_rejects_an_unknown_option(runner, solution):
+    """Only the group lets unknown options through, to name an old form's replacement."""
+    result = _run(runner, solution, "--bogus")
+    assert result.exit_code == EXIT_USAGE
+    assert "No such option" in result.output
 
 
 def test_json_output_on_empty_solution(runner, tmp_path):
     root = tmp_path / "sln"
     root.mkdir()
     (root / "strata.yaml").write_text(MANIFEST, encoding="utf-8")
-    result = runner.invoke(cli, ["graph", str(root), "--output", "json"])
+    result = _run(runner, root, "--output", "json")
     assert result.exit_code == EXIT_SUCCESS
     envelope = json.loads(result.output)
     assert envelope["data"]["edges"] == []

@@ -167,7 +167,7 @@ the folder that contains the manifest (or a parent of it).
 - Run **Strata: Refresh Graph**. The view doesn't refresh by itself yet.
 - The solution may have no cross-document references yet. A lone provider that nothing uses
   produces an empty graph, which is correct.
-- If `strata graph` fails, a notification explains why.
+- If `strata graph edges` fails, a notification explains why.
 
 </details>
 

@@ -6,7 +6,7 @@ staged ahead of its first use. `strata validate` reports it as information, `doc
 `--strict` never fails on it.
 
 Reached means: from a deployable deployment (no partial base, resolved through `extends`), following every
-reference strata knows by name — every `References` field (`build_reference_graph()`, the edges `strata graph`
+reference strata knows by name — every `References` field (`build_reference_graph()`, the edges `strata graph edges`
 draws), the resolved deployment's own fields (a template's references exist only once its values are substituted),
 and every `${value:kind.name...}` token in a reached document.
 
@@ -216,7 +216,7 @@ def unreferenced_documents(index: DocumentIndex, resolved: dict[str, DeploymentM
 
 
 def cleanup_candidates(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> list[tuple[IndexEntry, str]]:
-    """`(entry, reason)` for every document `strata graph --unreferenced` lists from the index alone:
+    """`(entry, reason)` for every document `strata graph unreferenced` lists from the index alone:
     `unreferenced` (no deployment reaches it), `base_unused` (a partial base nothing extends) and `version_unlisted`
     (a version document no deployment lists; CI may still use it through `--pin`). The same sets `strata validate`
     reports. Unused artifacts need the solution context and are added by the command (`artifact_unreferenced`)."""
@@ -236,7 +236,7 @@ def check_unreferenced_documents(index: DocumentIndex, resolved: dict[str, Deplo
             location="meta.name",
             code="document_unreferenced",
             hint="Nothing to do if it is staged for a deployment still to come; otherwise check the name where it "
-            "should be used ('strata graph' shows what references what; 'strata graph --unreferenced' lists every "
+            "should be used ('strata graph edges' shows what references what; 'strata graph unreferenced' lists every "
             "such document), or delete it.",
         )
     return diagnostics

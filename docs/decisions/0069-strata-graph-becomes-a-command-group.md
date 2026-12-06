@@ -43,8 +43,9 @@ the same upgrade.
   (`graph edges --path PATH`, `graph unreferenced --path PATH`), not the framework's generic "no such command".
 - The VS Code extension and the agent skill move to the new commands in the same release.
 - The extension is versioned on its own and runs whatever `strata` is on PATH, so a new extension can meet an old
-  CLI and the reverse. It reads the CLI version (`strata version`) and calls `graph edges --path` or the old
-  `graph PATH` to match.
+  CLI and the reverse. It asks `graph edges` first; a CLI from before the change reads `edges` as its `PATH` and
+  still answers with an envelope, whose `command` is `graph` rather than `graph edges`, and then the extension asks
+  the old `graph PATH`. No version number to keep in step with the release that ships the change.
 - The agent skill is a template copied into each solution's repository, so copies already installed keep naming
   `graph PATH` until they are refreshed. The release notes say how to refresh them.
 

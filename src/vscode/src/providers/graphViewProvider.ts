@@ -1,6 +1,6 @@
 /**
  * graphViewProvider.ts — "Graph" tree view: every cross-document reference
- * in the solution, from `strata graph --output json`.
+ * in the solution, from `strata graph edges --output json`.
  *
  * Deliberately a thin renderer. Everything about *what* references what —
  * including whether a reference resolves — is computed once, server-side,
@@ -69,7 +69,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         this._client = client;
     }
 
-    /** Re-run `strata graph` and refresh the view. */
+    /** Re-run `strata graph edges` and refresh the view. */
     async refresh(): Promise<void> {
         if (!this._client) return;
         try {

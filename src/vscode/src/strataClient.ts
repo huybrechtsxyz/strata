@@ -55,11 +55,14 @@ export interface Envelope<T> {
     data: T;
 }
 
-/** One edge from `strata graph`'s `data.edges` — mirrors `GraphEdge` in graph_controller.py. */
+/** One edge from `strata graph edges`'s `data.edges` — mirrors `GraphEdge` in graph_controller.py. */
 export interface GraphEdge {
     source_kind: string;
     source_name: string;
+    /** Absolute. */
     source_path: string;
+    /** The source file relative to the solution root; absent from a CLI before `strata graph` became a group. */
+    path?: string;
     location: string;
     target_kind: string;
     target_name: string;
@@ -284,8 +287,19 @@ export class StrataClient {
         return this.run<Record<string, never>>(['validate', ...(path ? [path] : [])]);
     }
 
-    /** `strata graph [path]` — every cross-document reference, resolved or not. */
+    /**
+     * `strata graph edges [--path path]` — every cross-document reference, resolved or not.
+     *
+     * The extension is versioned apart from the CLI and runs whatever `strata` it finds, so the CLI may predate
+     * `strata graph` becoming a group (ADR-0069). Such a CLI reads `edges` as its positional PATH and still answers
+     * with an envelope, whose `command` is `graph` rather than `graph edges`: then the old form is asked instead.
+     * One extra call, only against an old CLI, and no version number to keep in step.
+     */
     async graph(path?: string): Promise<Envelope<GraphData>> {
+        const envelope = await this.run<GraphData>(['graph', 'edges', ...(path ? ['--path', path] : [])]);
+        if (envelope.command !== 'graph') {
+            return envelope;
+        }
         return this.run<GraphData>(['graph', ...(path ? [path] : [])]);
     }
 
