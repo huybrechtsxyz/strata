@@ -143,7 +143,7 @@ Nothing proposed below is built; `--unreferenced` took the place of G4's `--orph
   subcommand name, so there is no transition through a release that accepts both. The VS Code extension
   (`strataClient.ts`) and the agent skill move in the same release. This follows the precedent of ADR-0065: strata
   has two users, both reachable directly, so a break ships in a minor release with an ADR and a clear error rather
-  than waiting for 3.0. Two consequences the precedent does not cover:
+  than waiting for 3.0. Two consequences the precedent does not cover (both in ADR-0069 too):
   - The extension is versioned on its own (2.0.0) and runs whatever `strata` is on PATH, so a new extension can
     meet an old CLI and the reverse. It checks the CLI version (`strataClient.version()` exists) and calls
     `graph edges --path` or the old `graph PATH` to match.

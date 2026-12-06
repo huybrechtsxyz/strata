@@ -42,6 +42,11 @@ the same upgrade.
 - `strata graph PATH` and `strata graph --unreferenced` fail with a message that names the replacement
   (`graph edges --path PATH`, `graph unreferenced --path PATH`), not the framework's generic "no such command".
 - The VS Code extension and the agent skill move to the new commands in the same release.
+- The extension is versioned on its own and runs whatever `strata` is on PATH, so a new extension can meet an old
+  CLI and the reverse. It reads the CLI version (`strata version`) and calls `graph edges --path` or the old
+  `graph PATH` to match.
+- The agent skill is a template copied into each solution's repository, so copies already installed keep naming
+  `graph PATH` until they are refreshed. The release notes say how to refresh them.
 
 ### Consequences
 
@@ -51,3 +56,6 @@ the same upgrade.
 - Bad, because the change is breaking within a minor release: a script or an extension build that runs
   `strata graph PATH` or `--unreferenced` fails until it is changed. Acceptable with two known users; the
   CHANGELOG says so under `Changed`, and the extension ships its update with it.
+- Bad, because the extension carries both call forms for as long as it supports a CLI from before the change.
+- Bad, because an agent working from an installed copy of the skill that was not refreshed runs a command that
+  no longer exists. The error names the replacement, so the agent can recover, but only after a failed call.
