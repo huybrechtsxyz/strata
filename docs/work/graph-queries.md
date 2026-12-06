@@ -299,7 +299,8 @@ the old command and moved.
   error naming the replacement for the old `graph PATH` and `--unreferenced` forms, `path` (G10) on every row,
   the extension's fallback for an old CLI, and the agent skill (2026-12-06). `nodes` and `reach` join the group
   with their own steps (5, 6) rather than as empty subcommands now
-- [ ] 3. `via` on `GraphEdge`, `reference` only; the Graph view type and tests
+- [x] 3. `via` on `GraphEdge`, `reference` only; the Graph view type and tests (2026-12-06). The console tags an
+  edge only when `via` is not `reference`; the Graph view does not use `via` yet (step 7)
 - [ ] 4. The walks yield `(source, location, target)` (G2), their current callers adapted; then the edges:
   `store` and artifact `token` first (they link deployments to artifacts), then `pin`, then `${value:}` `token`
 - [ ] 5. `graph nodes` with in/out counts (G5)
@@ -357,3 +358,5 @@ it changes walks that `validate` and `--unreferenced` rely on.
   join in steps 5 and 6), `--path`, `path` on every JSON row, old forms exit 2 naming the replacement, the
   extension's fallback recognises an old CLI from the envelope's `command`, and the agent skill names the new
   commands.
+- 2026-12-06: plan step 3 built: `GraphEdge.via` (`EdgeVia`: `reference`, `store`, `pin`, `token`), always
+  `reference` until step 4; JSON carries it, the console tags only the other kinds, the extension's type has it.

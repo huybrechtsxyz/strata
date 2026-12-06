@@ -67,7 +67,15 @@ export interface GraphEdge {
     target_kind: string;
     target_name: string;
     resolved: boolean;
+    /**
+     * How the edge was found: an annotated field (`reference`), a `store: artifact` variable (`store`), a version
+     * pin (`pin`) or a `${value:}`/`${artifact:}` token (`token`). Absent from an older CLI; treat as
+     * `reference`.
+     */
+    via?: GraphEdgeVia;
 }
+
+export type GraphEdgeVia = 'reference' | 'store' | 'pin' | 'token';
 
 export interface GraphData {
     edges: GraphEdge[];

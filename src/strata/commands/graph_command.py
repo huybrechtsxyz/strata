@@ -249,4 +249,6 @@ def _print_graph(edges: list[GraphEdge], root: Path) -> None:
         )
         for edge in group:
             marker = " " if edge.resolved else click.style("!", fg="red")
-            click.echo(f"  {marker} {edge.location} -> {edge.target_kind}/{edge.target_name}")
+            # An annotated field is the common case and goes unmarked; any other way of finding an edge is named.
+            via = "" if edge.via == "reference" else f"  [{edge.via}]"
+            click.echo(f"  {marker} {edge.location} -> {edge.target_kind}/{edge.target_name}{via}")

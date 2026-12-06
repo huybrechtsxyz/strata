@@ -85,6 +85,13 @@ def test_console_output_shows_source_and_target(runner, solution):
     assert "provider/azure-main" in result.output
 
 
+def test_console_output_leaves_a_reference_edge_unmarked(runner, solution):
+    """Only an edge found some other way than an annotated field is tagged (`[store]`, `[pin]`, `[token]`)."""
+    output = _run(runner, solution).output
+    assert "-> provider/azure-main\n" in output
+    assert "[reference]" not in output
+
+
 def test_console_output_marks_unresolved(runner, tmp_path):
     root = tmp_path / "sln"
     root.mkdir()
@@ -107,6 +114,7 @@ def test_json_output_carries_edges(runner, solution):
     assert edge["target_kind"] == "provider"
     assert edge["target_name"] == "azure-main"
     assert edge["resolved"] is True
+    assert edge["via"] == "reference"
     assert envelope["command"] == "graph edges"
 
 

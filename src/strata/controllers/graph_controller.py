@@ -22,11 +22,17 @@ only once its values are substituted.
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 from strata.controllers.references import references_in
 from strata.controllers.solution_controller import DocumentIndex, IndexEntry
 from strata.models.common_models import PlatformBaseModel, PlatformKind
 from strata.models.reference_fields import extract_references
+
+#: How an edge was found (docs/work/graph-queries.md, G1): `reference`, a field annotated `References(kind)`;
+#: `store`, a `store: artifact` variable; `pin`, a version document's pin; `token`, a `${value:}` or `${artifact:}`
+#: token in a string. Only `reference` edges are built so far; the others come with the conditional edges (G2).
+EdgeVia = Literal["reference", "store", "pin", "token"]
 
 
 @dataclass(frozen=True)
@@ -36,6 +42,10 @@ class GraphEdge:
     `resolved` is computed against the index at build time rather than left
     for a consumer to re-derive — a tree view wants to colour a dangling
     reference immediately, not reimplement the lookup.
+
+    `via` says how the edge was found (`EdgeVia`), so a consumer can tell a
+    field that is always a reference from one that is a reference only by
+    what a sibling says, or a name inside a string.
     """
 
     source_kind: str
@@ -45,6 +55,7 @@ class GraphEdge:
     target_kind: str
     target_name: str
     resolved: bool
+    via: EdgeVia = "reference"
 
 
 def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
@@ -103,4 +114,5 @@ def _edge(index: DocumentIndex, entry: IndexEntry, location: str, kind: Platform
         target_kind=kind.value,
         target_name=name,
         resolved=name in index.names_of(kind),
+        via="reference",
     )

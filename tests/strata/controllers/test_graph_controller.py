@@ -253,3 +253,13 @@ def test_a_template_tenant_names_its_environments_as_resolved_never_as_a_token(t
     assert ("meta.params.customer", "parameterset", "c1") in edges
     assert ("spec.environments.0", "environment", "prd") in edges
     assert not [edge for edge in edges if "${" in edge[2]]
+
+
+def test_every_edge_today_is_found_through_an_annotated_field(tmp_path):
+    """`via` is `reference` for every edge until the conditional edges (store, pin, token) are built."""
+    context = open_solution(_solution(tmp_path))
+
+    edges = build_reference_graph(context.controller.index)
+
+    assert edges
+    assert {edge.via for edge in edges} == {"reference"}
