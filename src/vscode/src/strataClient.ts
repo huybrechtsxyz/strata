@@ -322,14 +322,14 @@ export class StrataClient {
      * The extension is versioned apart from the CLI and runs whatever `strata` it finds, so the CLI may predate
      * `strata graph` becoming a group (ADR-0069). Such a CLI reads `edges` as its positional PATH and still answers
      * with an envelope, whose `command` is `graph` rather than `graph edges`: then the old form is asked instead.
-     * One extra call, only against an old CLI, and no version number to keep in step.
+     * Given a path, such a CLI rejects `--path` before printing any envelope: that failure is tried against the old
+     * form too. One extra call, only against an old CLI, and no version number to keep in step.
      */
     async graph(path?: string): Promise<Envelope<GraphData>> {
-        const envelope = await this.run<GraphData>(['graph', 'edges', ...(path ? ['--path', path] : [])]);
-        if (envelope.command !== 'graph') {
-            return envelope;
-        }
-        return this.run<GraphData>(['graph', ...(path ? [path] : [])]);
+        return this.withLegacyFallback<GraphData>(
+            ['graph', 'edges', ...(path ? ['--path', path] : [])],
+            ['graph', ...(path ? [path] : [])],
+        );
     }
 
     /**
@@ -339,11 +339,30 @@ export class StrataClient {
      * answers with `command: 'graph'`, so the old `graph --unreferenced` is asked instead.
      */
     async unreferenced(path?: string): Promise<Envelope<UnreferencedData>> {
-        const envelope = await this.run<UnreferencedData>(['graph', 'unreferenced', ...(path ? ['--path', path] : [])]);
-        if (envelope.command !== 'graph') {
-            return envelope;
+        return this.withLegacyFallback<UnreferencedData>(
+            ['graph', 'unreferenced', ...(path ? ['--path', path] : [])],
+            ['graph', '--unreferenced', ...(path ? [path] : [])],
+        );
+    }
+
+    /**
+     * Ask `current`; ask `legacy` (the form before ADR-0069) when the answer comes from an old CLI: an envelope
+     * whose `command` is `graph`, or a failure with no envelope at all (an old CLI rejecting `--path`). When the
+     * legacy form fails too, the first failure is the one reported: against a new CLI it is the real one.
+     */
+    private async withLegacyFallback<T>(current: string[], legacy: string[]): Promise<Envelope<T>> {
+        let envelope: Envelope<T>;
+        try {
+            envelope = await this.run<T>(current);
+        } catch (err) {
+            if (!(err instanceof StrataCLIError)) throw err;
+            try {
+                return await this.run<T>(legacy);
+            } catch {
+                throw err;
+            }
         }
-        return this.run<UnreferencedData>(['graph', '--unreferenced', ...(path ? [path] : [])]);
+        return envelope.command === 'graph' ? this.run<T>(legacy) : envelope;
     }
 
     /** `strata sln update` — rewrites `.strata/` and creates missing scaffold files; never overwrites a user-owned one. */
