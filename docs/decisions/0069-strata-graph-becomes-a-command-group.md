@@ -1,0 +1,53 @@
+# `strata graph` becomes a command group, breaking `graph PATH` in a minor release
+
+- Status: accepted
+- Date: 2026-12-06
+- Related: [ADR-0065](0065-remove-version-spec-workspace-in-2-7.md) (the precedent for a break in a minor
+  release), `graph-queries.md` (work doc, decision G8),
+  [unreferenced-documents.md](../design/unreferenced-documents.md) (`--unreferenced`)
+
+## Context and Problem Statement
+
+`strata graph [PATH]` is a flat command: it lists a solution's reference edges, and `--unreferenced` switches it
+to cleanup candidates instead. The graph is to answer more questions: which edges point at or leave a document
+(with a depth), which documents exist with how many edges in and out, and what one deployment reaches. As flags on
+one command, these are several outputs behind switches, some of which (`--unreferenced`) combine with none of the
+others.
+
+Subcommands (`graph edges`, `graph nodes`, `graph reach`, `graph unreferenced`) fit those outputs, but the
+positional `PATH` would then be read as a subcommand name, so `strata graph config` cannot keep working. The
+"before 2.0.0" window for breaking changes has passed (2.15.1). The VS Code extension calls `strata graph [path]`,
+and the agent skill lists `strata graph [PATH]` and `--unreferenced`. Commands are also mixed today: `validate` and
+`graph` take a positional `PATH`, while `deploy list`, `render` and the other newer commands take `--path`.
+
+Should the graph's queries be flags on today's command, or a group of subcommands, and when may the break land?
+
+## Considered Options
+
+- **Flags on `strata graph`**: `--from`, `--to`, `--depth`, `--via`, beside `--unreferenced`. No break.
+- **Group in a major release**: add `--path` beside the positional first, move the extension, convert in 3.0.
+- **Group now**: convert in the release that adds the queries, with `--path`, and move the extension and the
+  agent skill in the same release.
+
+## Decision Outcome
+
+Chosen: **group now**, because each question gets its own command and output shape, `graph` takes `--path` like
+the newer commands, and, as with ADR-0065, strata's two users are reachable directly and can change their calls in
+the same upgrade.
+
+- `strata graph` has the subcommands `edges` (the edge listing, with `--from`, `--to`, `--depth`, `--via`), `nodes`
+  (every document with its in/out counts), `reach deployment/NAME` (what one deployment reaches, `extends` and
+  tenant defaults resolved) and `unreferenced` (today's `--unreferenced`, same output). Each takes `--path`.
+- Bare `strata graph` shows the group's help; it does not default to `edges`.
+- `strata graph PATH` and `strata graph --unreferenced` fail with a message that names the replacement
+  (`graph edges --path PATH`, `graph unreferenced --path PATH`), not the framework's generic "no such command".
+- The VS Code extension and the agent skill move to the new commands in the same release.
+
+### Consequences
+
+- Good, because each query has its own command, help and JSON `data` shape, instead of switches on one command
+  that combine only in some ways.
+- Good, because `graph` takes `--path` like the newer commands.
+- Bad, because the change is breaking within a minor release: a script or an extension build that runs
+  `strata graph PATH` or `--unreferenced` fails until it is changed. Acceptable with two known users; the
+  CHANGELOG says so under `Changed`, and the extension ships its update with it.

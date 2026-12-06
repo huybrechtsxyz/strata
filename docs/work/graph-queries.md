@@ -1,7 +1,7 @@
 # Querying the solution graph - Work
 
 - Status: draft
-- Last updated: 2026-12-05
+- Last updated: 2026-12-06
 
 ## Overview
 
@@ -92,14 +92,12 @@ Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. 
   `resolve_deployment_chains()` already folds. Store direct edges only. "What does deployment X reach"
   is computed over them plus that resolution, as `reached_documents()` already does for every deployment at
   once; the query runs it for one.
-- **G4 - Queries are flags on the existing command, not subcommands.** `strata graph` takes a
-  positional `PATH` that the extension passes, so turning it into a group would break it. Add, all
-  optional and combinable:
+- **G4 - Queries are flags on `graph edges`.** All optional and combinable:
   - `--to kind[/name]`: edges pointing at it
   - `--from kind[/name]`: edges leaving it
   - `--depth N` with `--from`/`--to`: follow edges N levels (default 1)
   - `--via reference|store|pin|token`: restrict by edge type
-  - `--unreferenced` (built) stays the way to find unused documents; it does not combine with the others.
+  Finding unused documents is `graph unreferenced` (today's `--unreferenced`, G8); it takes none of these.
 - **G5 - Output gains nodes.** `data.nodes[]` (`kind`, `name`, `source_path`, `in`, `out` counts) beside
   `data.edges[]`, so a document with no edges is visible and a consumer does not have to infer the node set from
   edges. Additive.
@@ -109,12 +107,127 @@ Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. 
 - **G7 - Deployment attributes and effective values are not graph facts.** `deploy list` (tenant,
   version, ring, filters), `deploy images` (the tag after a pin, where it came from) and `deploy status` (whether
   a deployment runs its pins) report attributes and derived values. See
-  [effective-images.md](../design/effective-images.md). The graph answers relationships.
-- **G8 - Subcommands (`graph nodes`, `graph edges`, `graph reach`) only with a deliberate break.** The
-  positional `PATH` would become a subcommand name. The "before 2.0.0" window has passed (2.15.1), and commands
-  are mixed today: `validate` and `graph` take a positional `PATH`, while `deploy list`, `render` and the other
-  newer commands take `--path`. A route without a break: add `--path` to `graph` beside the positional, move the
-  extension to it, and only then consider subcommands in a major release.
+  [effective-images.md](../design/effective-images.md). The graph answers relationships. The same holds for
+  asking for one value ("what is `API_IMAGE_TAG` for this deployment?"): that is `strata values get` on a
+  deployment, which resolves layering, tokens and stores. The graph can say *which* documents feed a value
+  (`graph edges --to`), not what it resolves to. A general query language over documents and their values (in the
+  style of a GraphQL API) would be a different feature, not an extension of this one.
+- **G8 - `strata graph` becomes a group, and the break is accepted (decided 2026-12-06).** Subcommands, each
+  taking `--path` like `deploy list`, `render` and the other newer commands:
+  - `graph edges`: today's edge listing, with the G4 queries
+  - `graph nodes`: every document with its in/out counts (G5)
+  - `graph reach deployment/NAME`: what one deployment reaches, through `reached_documents()` (G3)
+  - `graph unreferenced`: today's `--unreferenced`, same output
+
+  Bare `strata graph` shows the group's help; it does not default to `edges`, so a script that still passes a path
+  fails visibly instead of being reinterpreted. `strata graph [PATH]` and `strata graph --unreferenced` stop
+  working: the positional `PATH` would be read as a
+  subcommand name, so there is no transition through a release that accepts both. The VS Code extension
+  (`strataClient.ts`) and the agent skill move in the same release. This follows the precedent of ADR-0065: strata
+  has two users, both reachable directly, so a break ships in a minor release with an ADR and a clear error rather
+  than waiting for 3.0. Recorded in
+  [ADR-0069](../decisions/0069-strata-graph-becomes-a-command-group.md).
+
+### Examples on `config/`
+
+Today's output is real (2.15.1). The proposed output is illustrative: the format follows today's, and the field
+names and commands are the ones G1, G4, G5 and G8 propose.
+
+**The gap, today.** `artifact/example-api` is used three times, but `strata graph config` has no edge into it:
+
+```yaml
+# environments/prd.yaml - a store: artifact variable (gap 1)
+- key: API_IMAGE_TAG
+  store: artifact
+  value: example-api
+# workspaces/main.yaml - an ${artifact:} token (gap 1)
+custom:
+  api_image: ${artifact:example-api.image_ref}
+# versions/prd.yaml - a version pin (gap 1)
+pins:
+  artifacts:
+    example-api: 1.4.2
+```
+
+The only artifact edge today comes from an annotated field: `module/portainer spec.services.0.artifact ->
+artifact/portainer`. `--unreferenced` still counts `example-api` as used, because it calls
+`referenced_artifacts()`, not the edges.
+
+**"What uses this artifact?"** (G1, G2, G4):
+
+```text
+$ strata graph edges --path config --to artifact/example-api
+environment/prd  (environments/prd.yaml)
+    spec.variables.2.value -> artifact/example-api  [store]
+workspace/main  (workspaces/main.yaml)
+    spec.custom.api_image -> artifact/example-api  [token]
+version/prd  (versions/prd.yaml)
+    spec.pins.artifacts.example-api -> artifact/example-api  [pin]
+```
+
+**"What does this deployment reach?"** (G3, G4). With `--depth 2`, the edges of what it points at are followed too:
+
+```text
+$ strata graph edges --path config --from deployment/prd-contoso-deployment --depth 2
+deployment/prd-contoso-deployment  (deployments/prd-contoso.yaml)
+    spec.extends -> deployment/deploy-base
+    spec.environments.0 -> environment/prd
+    spec.tenant -> tenant/contoso
+    spec.version.0 -> version/platform
+    spec.version.1 -> version/prd
+    spec.assets.0.asset -> asset/contoso-api
+deployment/deploy-base  (deployments/base.yaml)
+    spec.workspace -> workspace/main
+environment/prd  (environments/prd.yaml)
+    spec.variables.2.value -> artifact/example-api  [store]
+tenant/contoso  (customers/contoso.yaml)
+    spec.environments.0 -> environment/contoso-env
+version/prd  (versions/prd.yaml)
+    spec.pins.images.db -> module/authentik  [pin]
+    spec.pins.charts.authentik -> module/authentik  [pin]
+    spec.pins.artifacts.example-api -> artifact/example-api  [pin]
+    spec.pins.artifacts.portainer -> artifact/portainer  [pin]
+asset/contoso-api  (assets/contoso-api.yaml)
+    spec.location.integration -> integration/git-customers
+```
+
+`version/platform` has no line of its own: its only pin names the `infra` remote, which is not a document (gap 5).
+Without `--depth`, only the first block is shown. The same walk without a depth limit is
+`strata graph reach --path config deployment/prd-contoso-deployment`: `reached_documents()` for this one deployment.
+
+**A `${value:}` token** (G1). `environments/contoso-env.yaml` holds `value: "${value:tenant.contoso.meta.name}"`,
+which becomes:
+
+```text
+environment/contoso-env  (environments/contoso-env.yaml)
+    spec.variables.0.value -> tenant/contoso  [token]
+```
+
+**The JSON** (G1, G5). Each edge gains `via`, and `data.nodes[]` (`graph nodes`) lists every document, including
+those with no edges:
+
+```json
+{
+  "data": {
+    "edges": [
+      {
+        "source_kind": "environment", "source_name": "prd", "source_path": "E:/.../config/environments/prd.yaml",
+        "location": "spec.variables.2.value",
+        "target_kind": "artifact", "target_name": "example-api",
+        "resolved": true, "via": "store"
+      }
+    ],
+    "nodes": [
+      { "kind": "artifact", "name": "example-api", "source_path": "E:/.../config/artifacts/example-api.yaml",
+        "in": 3, "out": 0 },
+      { "kind": "providerconfig", "name": "azure", "source_path": "E:/.../config/registries/azure.yaml",
+        "in": 1, "out": 0 }
+    ]
+  }
+}
+```
+
+An AI asked "can I delete `artifact/example-api`?" reads `in: 3` and the three edges, and needs no other file.
 
 ### For AI readers
 
@@ -135,6 +248,7 @@ Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. 
 - [ADR-0019](../decisions/0019-version-pinning.md) - version pins
 - [ADR-0026](../decisions/0026-pinnable-artifact-references.md) - `store: artifact`
 - [ADR-0065](../decisions/0065-remove-version-spec-workspace-in-2-7.md) - `Version.spec.workspace` removed
+- [ADR-0069](../decisions/0069-strata-graph-becomes-a-command-group.md) - `strata graph` becomes a command group
 - [unreferenced-documents.md](../design/unreferenced-documents.md) - `--unreferenced` and the reachability walk
 
 ## Remaining Work / Open Questions
@@ -145,18 +259,21 @@ Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. 
 - [ ] 2. Conditional edges: `store` and artifact `token` first, from `referenced_artifacts()` (it links
   deployments to artifacts), then `pin`, then `${value:}` `token`
 - [ ] 3. `data.nodes[]` with in/out counts (unused documents: done, `--unreferenced`)
-- [ ] 4. `--from`, `--to`, `--depth`, `--via`; `--from deployment/NAME` reach through `reached_documents()`
-- [ ] 5. Graph view: colour or group by `via`, and show `--unreferenced`; no new CLI calls beyond that one
-- [ ] 6. Docs and the agent skill: the queries, and `via` meanings
-- [ ] 7. `--path` on `graph` beside the positional `PATH` (G8), and the extension moved to it
+- [ ] 4. `--from`, `--to`, `--depth`, `--via` on `graph edges`; `graph reach` through `reached_documents()`
+- [ ] 5. Graph view: colour or group by `via`, and show `graph unreferenced`; no new CLI calls beyond that one
+- [ ] 6. Docs and the agent skill: the subcommands, the queries, and `via` meanings
+- [ ] 7. The group conversion (G8): `graph edges|nodes|reach|unreferenced` with `--path`, a clear error for the
+  old `graph PATH` and `--unreferenced` forms, the extension moved in the same release (ADR-0069)
 
 ### Open questions
 
 - Do same-document references (step `depends_on`) belong in the graph? It means nodes below document
   level, with ids like `workspace/main#step/plan`.
-- `--depth` on a graph that crosses `extends`: follow the raw edge, or the resolved one? `reached_documents()`
-  follows the resolved deployment; a raw `--depth` would follow `extends` as an edge.
-- Group conversion (G8): in a major release after `--path`, or never?
+- ~~`--depth` on a graph that crosses `extends`: follow the raw edge, or the resolved one?~~ Both, through two
+  subcommands: `graph edges --depth` follows the edges as written, `extends` included as an edge;
+  `graph reach` follows the resolved deployment (`extends` and tenant defaults folded), as `reached_documents()`
+  does. `edges --from --depth` stays the generic form for any kind; `reach` is for deployments only.
+- ~~What does bare `strata graph` do after the group conversion?~~ Shows help (G8).
 - ~~Is `Version.spec.workspace` (a plain reference) enough, or should the "every referrer agrees" rule
   also appear as an edge?~~ Moot: the field was removed in 2.7 (ADR-0065).
 - ~~Should `--orphans` ignore kinds that are roots by design (solution-level documents, a deployment
@@ -166,8 +283,9 @@ Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. 
 
 ### Release fit
 
-Completing the edges and adding queries is new, additive capability: a minor release. Steps 1 and 3 are small
-and could go first; step 4's reach is mostly exposing `reached_documents()`.
+Completing the edges and adding queries is new, additive capability. The group conversion (G8) is a breaking
+change, accepted for a minor release on the ADR-0065 precedent: the extension and the agent skill must ship with
+it. Steps 1 and 3 are small and could go first, before the conversion; step 4's reach is mostly exposing `reached_documents()`.
 
 ## Changelog
 
@@ -178,3 +296,9 @@ and could go first; step 4's reach is mostly exposing `reached_documents()`.
   template's parameter sets, an asset's integration); `${artifact:}` tokens join gap 1; G2 reuses
   `referenced_artifacts()` and G3 `reached_documents()`; G8's "before 2.0.0" window has passed, with `--path`
   proposed instead; the release fit no longer names rc2.
+- 2026-12-05: examples on `config/` added: today's gap, `--to`, `--from --depth`, a `${value:}` token, the JSON.
+- 2026-12-06: G8 decided: `strata graph` becomes a group (`edges`, `nodes`, `reach`, `unreferenced`) with
+  `--path`, breaking `graph PATH` and `--unreferenced` in a minor release on the ADR-0065 precedent. G4's flags
+  move to `graph edges`; the examples, plan step 7 and release fit follow; the G8 open question is closed.
+- 2026-12-06: `--depth` answered (`edges` raw, `reach` resolved); bare `strata graph` shows help; G7 notes that
+  asking for one value is `values get`, not a graph query.
