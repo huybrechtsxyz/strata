@@ -30,6 +30,8 @@ from strata.controllers.value_controller import (
     ResolveRow,
     SecretStatusRow,
     ValueListRow,
+    ValueSource,
+    key_sources,
     list_values,
     resolve_diagnostic,
     resolve_values,
@@ -80,6 +82,13 @@ def values_command() -> None:
     "always show the store (there is nothing else substantive to show).",
 )
 @click.option(
+    "--show-source",
+    is_flag=True,
+    default=False,
+    help="Console only: add the file of the environment each value is declared in (the last one in merge order). "
+    "JSON always carries it as `source`.",
+)
+@click.option(
     "--unresolved",
     "unresolved_only",
     is_flag=True,
@@ -95,6 +104,7 @@ def values_list(
     type_filter: str | None,
     declared_only: bool,
     show_store: bool,
+    show_source: bool,
     unresolved_only: bool,
     output: str,
     quiet: bool,
@@ -134,9 +144,9 @@ def values_list(
 
         if output == "console":
             if declared_only:
-                _print_declared_list(rows)  # type: ignore[arg-type]
+                _print_declared_list(rows, show_source=show_source)  # type: ignore[arg-type]
             else:
-                _print_value_list(rows, show_store=show_store)  # type: ignore[arg-type]
+                _print_value_list(rows, show_store=show_store, show_source=show_source)  # type: ignore[arg-type]
 
         run.report(diagnostics, root=context.root)
         if isinstance(run.reporter, JsonReporter):
@@ -148,9 +158,14 @@ def values_list(
         run.ok = diagnostics.ok
 
 
-def _print_declared_list(rows: list[DeclaredValueRow]) -> None:
-    """Render `values list --declared-only` rows: key, kind, store, and
-    (secrets only) a `generate`/`rotate` spec summary."""
+def _source_text(source: ValueSource | None) -> str:
+    return source.path if source is not None else "-"
+
+
+def _print_declared_list(rows: list[DeclaredValueRow], *, show_source: bool = False) -> None:
+    """Render `values list --declared-only` rows: key, kind, store, optionally
+    the source file (`--show-source`), and (secrets only) a `generate`/`rotate`
+    spec summary."""
     if not rows:
         click.echo("  (no variables, secrets, or features declared)")
         return
@@ -158,19 +173,23 @@ def _print_declared_list(rows: list[DeclaredValueRow]) -> None:
     key_w = max(len(row.key) for row in rows)
     kind_w = max(len(row.kind) for row in rows)
     store_w = max(len(row.store) for row in rows)
+    source_w = max(len(_source_text(row.source)) for row in rows) if show_source else 0
     for row in rows:
         parts = [f"  {row.key.ljust(key_w)}  {row.kind.ljust(kind_w)}  {row.store.ljust(store_w)}"]
+        if show_source:
+            parts.append(_source_text(row.source).ljust(source_w))
         if row.generate:
             parts.append(f"generate:{row.generate}")
         if row.rotate:
             parts.append(f"rotate:{row.rotate}")
-        click.echo("  ".join(parts))
+        click.echo("  ".join(parts).rstrip())
 
 
-def _print_value_list(rows: list[ValueListRow], *, show_store: bool) -> None:
+def _print_value_list(rows: list[ValueListRow], *, show_store: bool, show_source: bool = False) -> None:
     """Render `values list` (live) rows: key, kind, resolved value (masked
-    for secrets), optionally the store (`--show-store`), and the failure
-    reason for anything that didn't resolve."""
+    for secrets), optionally the store (`--show-store`) and the source file
+    (`--show-source`), and the failure reason for anything that didn't
+    resolve."""
     if not rows:
         click.echo("  (no variables, secrets, or features declared)")
         return
@@ -178,10 +197,13 @@ def _print_value_list(rows: list[ValueListRow], *, show_store: bool) -> None:
     key_w = max(len(row.key) for row in rows)
     kind_w = max(len(row.kind) for row in rows)
     store_w = max(len(row.store) for row in rows) if show_store else 0
+    source_w = max(len(_source_text(row.source)) for row in rows) if show_source else 0
     for row in rows:
         parts = [f"  {row.key.ljust(key_w)}  {row.kind.ljust(kind_w)}"]
         if show_store:
             parts.append(row.store.ljust(store_w))
+        if show_source:
+            parts.append(_source_text(row.source).ljust(source_w))
         parts.append(row.value if row.ok and row.value is not None else f"(unresolved — {row.reason})")
         click.echo("  ".join(parts))
 
@@ -205,6 +227,13 @@ def _print_value_list(rows: list[ValueListRow], *, show_store: bool) -> None:
     "export (export KEY='value'). With raw, env and export the run's report goes to stderr, so stdout holds only "
     "the values. Ignored when --output json.",
 )
+@click.option(
+    "--show-source",
+    is_flag=True,
+    default=False,
+    help="--format table only: add the file of the environment each KEY is declared in (the last one in merge "
+    "order). JSON always carries it under `sources`.",
+)
 @output_option
 @quiet_option
 @verbose_option
@@ -213,6 +242,7 @@ def values_get(
     keys: tuple[str, ...],
     path: Path | None,
     value_format: str,
+    show_source: bool,
     output: str,
     quiet: bool,
     verbose: bool,
@@ -243,34 +273,47 @@ def values_get(
         )
 
         result = resolve_values(context, deployment, list(keys))
+        sources = key_sources(context, deployment, list(keys))
         run.step(f"resolved {sum(key in result.values for key in keys)} of {len(keys)} keys")
 
         if output == "console":
-            _print_console(result.values, keys, value_format)
+            _print_console(result.values, keys, value_format, sources if show_source else None)
 
         run.report(result.diagnostics, root=context.root)
         if isinstance(run.reporter, JsonReporter):
             run.reporter.data = {
                 "deployment": deployment,
                 "results": {key: result.values.get(key) for key in keys},
+                "sources": {key: asdict(sources[key]) if key in sources else None for key in keys},
             }
         run.ok = result.diagnostics.ok
 
 
-def _print_console(values: dict[str, str], keys: tuple[str, ...], value_format: str) -> None:
+def _print_console(
+    values: dict[str, str],
+    keys: tuple[str, ...],
+    value_format: str,
+    sources: dict[str, ValueSource] | None = None,
+) -> None:
     """Render resolved values for the console, per `--format`.
 
     `raw`/`env`/`export` are meant for direct shell/script consumption — never
     emit anything for these when a key failed to resolve, so a script can't
     mistake a partial result for a complete one. `table` always shows every
     requested key, marking failures inline (the actual reason is in the
-    diagnostics block `run.report()` prints separately).
+    diagnostics block `run.report()` prints separately). With `sources`
+    (`--show-source`), `table` adds each key's source file before the value;
+    the shell formats never do.
     """
     if value_format == "table":
         width = max((len(key) for key in keys), default=3)
+        source_w = max((len(_source_text(sources.get(key))) for key in keys), default=1) if sources is not None else 0
         for key in keys:
             rendered = values.get(key, "(unresolved — see below)")
-            click.echo(f"  {key.ljust(width)}  {rendered}")
+            if sources is not None:
+                click.echo(f"  {key.ljust(width)}  {_source_text(sources.get(key)).ljust(source_w)}  {rendered}")
+            else:
+                click.echo(f"  {key.ljust(width)}  {rendered}")
         return
 
     if any(key not in values for key in keys):
