@@ -169,8 +169,7 @@ Nothing proposed below is built; `--unreferenced` took the place of G4's `--orph
 
 ### Examples on `config/`
 
-The first example and the nodes are real output. The `--to` and `--from` examples are illustrative until step 6:
-the format follows `graph edges`, and the flags are the ones G4 proposes.
+Every example is real output (the nodes abridged).
 
 **The gap, as it was before step 4.** `artifact/example-api` is used three times, but `strata graph` had no edge
 into it:
@@ -214,13 +213,16 @@ environment/prd  (environments/prd.yaml)
 
 ```text
 $ strata graph edges --path config --to artifact/example-api
-environment/prd  (environments/prd.yaml)
-    spec.variables.2.value -> artifact/example-api  [store]
 workspace/main  (workspaces/main.yaml)
     spec.custom.api_image -> artifact/example-api  [token]
 version/prd  (versions/prd.yaml)
     spec.pins.artifacts.example-api -> artifact/example-api  [pin]
+environment/prd  (environments/prd.yaml)
+    spec.variables.2.value -> artifact/example-api  [store]
 ```
+
+The edges keep the order `graph edges` lists them in (discovery order), level by level. JSON rows gain `depth`,
+the level each edge was found at, whenever `--from` or `--to` is given.
 
 **"What does this deployment reach?"** (G3, G4). With `--depth 2`, the edges of what it points at are followed too:
 
@@ -233,24 +235,45 @@ deployment/prd-contoso-deployment  (deployments/prd-contoso.yaml)
     spec.version.0 -> version/platform
     spec.version.1 -> version/prd
     spec.assets.0.asset -> asset/contoso-api
-deployment/deploy-base  (deployments/base.yaml)
-    spec.workspace -> workspace/main
-environment/prd  (environments/prd.yaml)
-    spec.variables.2.value -> artifact/example-api  [store]
-tenant/contoso  (customers/contoso.yaml)
-    spec.environments.0 -> environment/contoso-env
 version/prd  (versions/prd.yaml)
     spec.pins.images.db -> module/authentik  [pin]
     spec.pins.charts.authentik -> module/authentik  [pin]
     spec.pins.artifacts.example-api -> artifact/example-api  [pin]
     spec.pins.artifacts.portainer -> artifact/portainer  [pin]
+    spec.pins.assets.contoso-api -> asset/contoso-api  [pin]
+environment/prd  (environments/prd.yaml)
+    spec.variables.2.value -> artifact/example-api  [store]
+deployment/deploy-base  (deployments/base.yaml)
+    spec.workspace -> workspace/main
+tenant/contoso  (customers/contoso.yaml)
+    spec.environments.0 -> environment/contoso-env
 asset/contoso-api  (assets/contoso-api.yaml)
     spec.location.integration -> integration/git-customers
 ```
 
 `version/platform` has no line of its own: its only pin names the `infra` remote, which is not a document (gap 5).
-Without `--depth`, only the first block is shown. The same walk without a depth limit is
-`strata graph reach --path config deployment/prd-contoso-deployment`: `reached_documents()` for this one deployment.
+Without `--depth`, only the first block is shown. `--via reference` leaves out the pins and the `store` edge, and
+the walk follows only what is left.
+
+**"Everything this deployment deploys"** (G3, G9). The same walk without a depth limit, but over the resolved
+deployment and without pins, is `graph reach`: `reached_documents()` for this one deployment, the walk `validate`
+judges `document_unreferenced` by:
+
+```text
+$ strata graph reach prd-contoso-deployment --path config
+  artifact/portainer  (artifacts/portainer.yaml)
+  asset/api-default  (assets/api-default.yaml)
+  asset/contoso-api  (assets/contoso-api.yaml)
+  deployment/deploy-base  (deployments/base.yaml)
+  ...
+  version/prd  (versions/prd.yaml)
+  workspace/main  (workspaces/main.yaml)
+```
+
+20 documents. `artifact/example-api` is not among them: reachability does not follow a `store` variable or a pin
+(an artifact's use is judged separately, by `referenced_artifacts()`). Everything past depth 2 is: the workspace's
+namespaces, modules, resources and assets (`asset/api-default`, from `workspace/main`). A name nothing indexes is
+listed with a red `!` (`resolved: false` in JSON).
 
 **A `${value:}` token** (G1). `environments/contoso-env.yaml` holds `value: "${value:tenant.contoso.meta.name}"`,
 which becomes:
@@ -302,7 +325,7 @@ the console, `strata graph nodes --path config` prints one line per document (re
 - The JSON envelope is already the stable contract (`{ok, command, version, context, summary,
   diagnostics, data}`); the extension relies on it.
 - `--to`/`--from`/`--depth` keep a query small, so a model asks "what uses artifact catalog" and gets a
-  few edges instead of the whole graph.
+  few edges instead of the whole graph. `graph reach` answers "what does this deployment deploy" in one call.
 - Absolute `source_path` values tie an edge to a file; `path` (G10) is the one an AI should quote.
 - The agent skill already lists `strata graph` and `--unreferenced`; the queries join that line when they are
   built.
@@ -341,7 +364,12 @@ the old command and moved.
   left out, and an `images` pin no module runs draws nothing (`stale_pin` reports it)
 - [x] 5. `graph nodes` with in/out counts (G5) (2026-12-06). `build_nodes()` counts over the edges `graph edges`
   draws (`conditional=True`), each occurrence once; sorted by kind and name; the console dims a node with `in 0`
-- [ ] 6. `--from`, `--to`, `--depth`, `--via` on `graph edges` (G4); `graph reach` (G9)
+- [x] 6. `--from`, `--to`, `--depth`, `--via` on `graph edges` (G4); `graph reach` (G9) (2026-12-06). One module,
+  `graph_query.py`. `--via` filters before the walk; a walk expands each document once (a cycle ends) and follows
+  only resolved targets; `--from` with `--to` selects the edges between them, depth 1 only. An unknown kind is a
+  usage error; a spec nothing matches (no document, no edge target) is the information `graph_query_unmatched`.
+  `graph reach NAME` takes a name or `deployment/NAME`, any deployment (partial included); an unknown one exits 2,
+  naming the deployments, and points at `strata validate` when documents did not load
 - [ ] 7. Graph view: colour or group by `via`, and show `graph unreferenced`
 - [ ] 8. Docs, release notes (how to refresh an installed agent skill) and the agent skill: the subcommands, the
   queries, and `via` meanings
@@ -402,3 +430,5 @@ it changes walks that `validate` and `--unreferenced` rely on.
   (`config/`: 35 to 43 edges). Reachability still follows annotated edges only.
 - 2026-12-06: plan step 5 built: `graph nodes` (`build_nodes()`), every document with `in`/`out` over the edges
   `graph edges` draws; the nodes example is real output.
+- 2026-12-06: plan step 6 built: `graph edges --from/--to/--depth/--via` and `graph reach` (`graph_query.py`); the
+  `--to`, `--from --depth` and `reach` examples are real output.

@@ -212,3 +212,100 @@ def test_graph_nodes_console_shows_counts_and_file(runner, solution):
 
 def test_bare_graph_lists_nodes(runner):
     assert "nodes" in runner.invoke(cli, ["graph"]).output
+
+
+def test_graph_edges_to_selects_and_json_rows_carry_depth(runner, solution):
+    result = _run(runner, solution, "--to", "provider/azure-main", "--output", "json")
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    edges = json.loads(result.output)["data"]["edges"]
+    assert [(e["source_name"], e["target_name"], e["depth"]) for e in edges] == [("main", "azure-main", 1)]
+
+
+def test_graph_edges_without_a_query_has_no_depth(runner, solution):
+    edge = json.loads(_run(runner, solution, "--output", "json").output)["data"]["edges"][0]
+    assert "depth" not in edge
+
+
+def test_graph_edges_via_filters(runner, solution):
+    result = _run(runner, solution, "--via", "pin")
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "(no edge matches)" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--to", "artefact/api"], "unknown kind 'artefact'"),
+        (["--depth", "2"], "--depth follows edges from --from or --to"),
+        (["--from", "workspace", "--to", "provider", "--depth", "2"], "not both"),
+    ],
+)
+def test_graph_edges_bad_query_exits_two(runner, solution, args, message):
+    result = _run(runner, solution, *args)
+    assert result.exit_code == EXIT_USAGE
+    assert message in result.output
+
+
+def test_graph_edges_names_a_spec_nothing_matches(runner, solution):
+    result = _run(runner, solution, "--to", "module/nope", "--output", "json")
+    assert result.exit_code == EXIT_SUCCESS
+    envelope = json.loads(result.output)
+    assert envelope["data"]["edges"] == []
+    assert "graph_query_unmatched" in [d["code"] for d in envelope["diagnostics"]]
+
+
+def test_graph_edges_to_a_dangling_target_is_not_unmatched(runner, tmp_path):
+    root = tmp_path / "sln"
+    root.mkdir()
+    (root / "strata.yaml").write_text(MANIFEST, encoding="utf-8")
+    (root / "workspace.yaml").write_text(WORKSPACE.format(provider="ghost"), encoding="utf-8")
+    envelope = json.loads(_run(runner, root, "--to", "provider/ghost", "-o", "json").output)
+    assert len(envelope["data"]["edges"]) == 1
+    assert "graph_query_unmatched" not in [d["code"] for d in envelope["diagnostics"]]
+
+
+def _deployment(root: Path, spec: str = "  partial: true\n  workspace: main\n") -> None:
+    """A deployment `app`; partial by default, so it loads without an environment (and `reach` allows a base)."""
+    (root / "app.yaml").write_text(
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: deployment\nmeta:\n  name: app\nspec:\n" + spec,
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("name", ["app", "deployment/app"])
+def test_graph_reach_json(runner, solution, name):
+    _deployment(solution)
+    result = runner.invoke(cli, ["graph", "reach", name, "--path", str(solution), "-o", "json"])
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    envelope = json.loads(result.output)
+    assert envelope["command"] == "graph reach"
+    assert envelope["data"]["deployment"] == "app"
+    assert [(r["kind"], r["name"], r["path"], r["resolved"]) for r in envelope["data"]["reached"]] == [
+        ("provider", "azure-main", "provider.yaml", True),
+        ("workspace", "main", "workspace.yaml", True),
+    ]
+
+
+def test_graph_reach_console(runner, solution):
+    _deployment(solution)
+    result = runner.invoke(cli, ["graph", "reach", "app", "--path", str(solution)])
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "  workspace/main  (workspace.yaml)" in result.output
+
+
+def test_graph_reach_of_a_deployment_that_did_not_load_says_so(runner, solution):
+    """Without `environments` or `partial`, `app` does not load: the error must point at why, not only "not indexed"."""
+    _deployment(solution, spec="  workspace: main\n")
+    result = runner.invoke(cli, ["graph", "reach", "app", "--path", str(solution)])
+    assert result.exit_code == EXIT_USAGE
+    assert "run 'strata validate' to see why" in result.output
+
+
+def test_graph_reach_of_an_unknown_deployment_exits_two(runner, solution):
+    result = runner.invoke(cli, ["graph", "reach", "nope", "--path", str(solution)])
+    assert result.exit_code == EXIT_USAGE
+    assert "No deployment named 'nope'" in result.output
+
+
+def test_bare_graph_lists_reach(runner):
+    assert "reach" in runner.invoke(cli, ["graph"]).output

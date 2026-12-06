@@ -4,7 +4,9 @@
 A group (ADR-0069), one question per subcommand, each taking `--path` like the
 other newer commands:
 
-- `graph edges`: every cross-document reference, resolved or not.
+- `graph edges`: every cross-document reference, resolved or not; `--from`, `--to`, `--depth` and `--via`
+  narrow it to a question ("what uses this artifact?").
+- `graph reach`: what one deployment reaches, as `validate` judges reachability.
 - `graph nodes`: every document, with how many edges leave it and point at it.
 - `graph unreferenced`: the cleanup candidates (documents nothing uses).
 
@@ -37,10 +39,12 @@ from strata.controllers.artifact_usage import unreferenced_artifacts
 from strata.controllers.deployment_resolution import resolve_deployment_chains
 from strata.controllers.document_reachability import cleanup_candidates
 from strata.controllers.graph_controller import GraphEdge, GraphNode, build_nodes, build_reference_graph
+from strata.controllers.graph_query import Reached, parse_node_spec, query_edges, reach, spec_is_known
 from strata.controllers.solution_context import open_solution
 from strata.controllers.solution_controller import IndexEntry
 from strata.models.common_models import PlatformKind
 from strata.utils.diagnostics import Diagnostics
+from strata.utils.errors import UsageError
 from strata.utils.layout import display_path
 
 _PATH_HELP = "Where to start looking for the solution. Defaults to the current directory."
@@ -83,6 +87,7 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
     \b
     strata graph edges         every cross-document reference, resolved or not
     strata graph nodes         every document, with its in/out edge counts
+    strata graph reach NAME    what one deployment reaches
     strata graph unreferenced  the documents nothing uses (cleanup candidates)
     """
     if unreferenced:  # with no subcommand; with one, `resolve_command()` has already said so
@@ -95,15 +100,46 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
 
 @graph_command.command("edges")
 @click.option("--path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
+@click.option("--from", "from_text", metavar="KIND[/NAME]", default=None, help="Only the edges leaving it.")
+@click.option("--to", "to_text", metavar="KIND[/NAME]", default=None, help="Only the edges pointing at it.")
+@click.option(
+    "--depth",
+    type=click.IntRange(min=1),
+    default=None,
+    help="With --from or --to: follow the edges this many levels (default 1).",
+)
+@click.option(
+    "--via",
+    "via",
+    type=click.Choice(["reference", "store", "token", "pin"]),
+    multiple=True,
+    help="Only edges found this way (repeatable).",
+)
 @output_option
 @quiet_option
 @verbose_option
-def graph_edges(path: Path | None, output: str, quiet: bool, verbose: bool) -> None:
+def graph_edges(
+    path: Path | None,
+    from_text: str | None,
+    to_text: str | None,
+    depth: int | None,
+    via: tuple[str, ...],
+    output: str,
+    quiet: bool,
+    verbose: bool,
+) -> None:
     """Show every cross-document reference in the solution.
 
     Walks up from --path (default: the current directory) to find the solution
     root, then lists every reference each document declares — which document
     it points at, and whether that target actually exists.
+
+    \b
+    --to artifact/api           what uses artifact api
+    --from deployment/prd       what deployment prd names
+    --from deployment/prd --depth 3
+                                and what those name, three levels down
+    --to module --via pin       every pin on a module
 
     \b
     Exit codes:
@@ -113,23 +149,100 @@ def graph_edges(path: Path | None, output: str, quiet: bool, verbose: bool) -> N
       1  system failure
     """
     with command_run("graph edges", output=output, quiet=quiet, verbose=verbose) as run:
+        from_spec = parse_node_spec(from_text) if from_text else None
+        to_spec = parse_node_spec(to_text) if to_text else None
+        querying = from_spec is not None or to_spec is not None
+        if depth is not None and not querying:
+            raise UsageError("--depth follows edges from --from or --to: give one of them.")
         context = open_solution(resolve_work_path(path))
         solution = context.controller.solution
-        document_count = len(context.controller.index)
+        index = context.controller.index
         run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root)
 
         # Phase 1 (schema) only — a graph of *what resolves to what* needs no
         # cross-document resolution pass of its own; `resolved` below is
         # computed directly against the index.
-        edges = build_reference_graph(context.controller.index, conditional=True)
-        run.step(f"found {len(edges)} reference(s) across {document_count} document(s)")
+        edges = build_reference_graph(index, conditional=True)
+        selected = query_edges(
+            edges,
+            from_spec=from_spec,
+            to_spec=to_spec,
+            depth=depth or 1,
+            via=frozenset(via) if via else None,  # type: ignore[arg-type]  # Choice limits it to EdgeVia
+        )
+        run.step(f"found {len(selected)} reference(s) across {len(index)} document(s)")
+
+        findings = Diagnostics()
+        findings.extend(context.diagnostics)
+        for spec in (from_spec, to_spec):
+            if spec is not None and not spec_is_known(index, edges, spec):
+                findings.info(
+                    f"Nothing in the solution is '{spec}': no document, and no reference names it.",
+                    code="graph_query_unmatched",
+                    hint="Check the spelling; 'strata graph nodes' lists every document.",
+                )
 
         if output == "console":
-            _print_graph(edges, context.root)
+            _print_graph(
+                [edge for edge, _level in selected],
+                context.root,
+                empty="(no edge matches)" if querying or via else None,
+            )
 
-        run.report(context.diagnostics, root=context.root, document_count=document_count)
+        run.report(findings, root=context.root, document_count=len(index))
         if isinstance(run.reporter, JsonReporter):
-            run.reporter.data = {"edges": [_edge_row(edge, context.root) for edge in edges]}
+            run.reporter.data = {
+                "edges": [_edge_row(edge, context.root, level if querying else None) for edge, level in selected]
+            }
+        run.ok = True
+
+
+@graph_command.command("reach")
+@click.argument("deployment", metavar="DEPLOYMENT")
+@click.option("--path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
+@output_option
+@quiet_option
+@verbose_option
+def graph_reach(deployment: str, path: Path | None, output: str, quiet: bool, verbose: bool) -> None:
+    """List what one deployment reaches: every document its deploy reads.
+
+    DEPLOYMENT is a deployment's name (or deployment/NAME). The walk is the
+    one 'strata validate' uses to judge document_unreferenced, for this one
+    deployment: its resolved chain (extends and tenant defaults folded), the
+    references of each document reached and their ${value:} tokens. A version
+    pin is not followed (it does not deploy what it names); 'strata graph
+    edges --from deployment/NAME --depth N' shows every edge, pins included.
+    A partial deployment may be asked about too.
+
+    \b
+    Exit codes:
+      0  always — a name nothing indexes is listed with resolved false
+      2  not inside a solution, no such deployment, or bad arguments
+      1  system failure
+    """
+    with command_run("graph reach", output=output, quiet=quiet, verbose=verbose) as run:
+        name = deployment.removeprefix(f"{PlatformKind.DEPLOYMENT.value}/")
+        context = open_solution(resolve_work_path(path))
+        solution = context.controller.solution
+        index = context.controller.index
+        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root)
+
+        try:
+            reached = reach(index, name)
+        except UsageError as exc:
+            if context.ok:
+                raise
+            raise UsageError(f"{exc} Some documents did not load: run 'strata validate' to see why.") from exc
+        run.step(f"deployment/{name} reaches {len(reached)} document(s)")
+        if output == "console":
+            _print_reached(reached, context.root)
+
+        run.report(context.diagnostics, root=context.root, document_count=len(index))
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.data = {
+                "deployment": name,
+                "reached": [_reached_row(item, context.root) for item in reached],
+            }
         run.ok = True
 
 
@@ -240,12 +353,39 @@ def graph_unreferenced(path: Path | None, output: str, quiet: bool, verbose: boo
         run.ok = True
 
 
-def _edge_row(edge: GraphEdge, root: Path) -> dict[str, Any]:
+def _edge_row(edge: GraphEdge, root: Path, level: int | None = None) -> dict[str, Any]:
     """An edge for JSON: `GraphEdge` plus `path`, the source file relative to the solution root (absolute when it is
-    outside it), the one to quote; `source_path` stays absolute."""
+    outside it), the one to quote; `source_path` stays absolute. With `--from` or `--to`, `depth`: the level the
+    walk found it at (1: touching the document asked about)."""
     row = asdict(edge)
     row["path"] = display_path(edge.source_path, root)
+    if level is not None:
+        row["depth"] = level
     return row
+
+
+def _reached_row(item: Reached, root: Path) -> dict[str, Any]:
+    """A reached document for JSON. `resolved: false` is a name nothing indexes; it has no `path`."""
+    source = str(item.entry.source) if item.entry is not None else None
+    return {
+        "kind": item.kind,
+        "name": item.name,
+        "path": display_path(source, root) if source else None,
+        "source_path": source,
+        "resolved": item.entry is not None,
+    }
+
+
+def _print_reached(reached: list[Reached], root: Path) -> None:
+    """One line per reached document, a name nothing indexes marked with a red `!`."""
+    if not reached:
+        click.echo("  (it reaches no other document)")
+        return
+    for item in reached:
+        if item.entry is None:
+            click.echo(f"{click.style('!', fg='red')} {item.kind}/{item.name}  (not found)")
+        else:
+            click.echo(f"  {item.kind}/{item.name}  ({display_path(str(item.entry.source), root)})")
 
 
 def _node_row(node: GraphNode, root: Path) -> dict[str, Any]:
@@ -293,7 +433,7 @@ def _print_candidates(candidates: list[tuple[IndexEntry, str]], root: Path) -> N
         )
 
 
-def _print_graph(edges: list[GraphEdge], root: Path) -> None:
+def _print_graph(edges: list[GraphEdge], root: Path, *, empty: str | None = None) -> None:
     """Render edges grouped by the document that declared them.
 
     Mirrors `format_console()`'s own grouping convention (one header per
@@ -301,7 +441,7 @@ def _print_graph(edges: list[GraphEdge], root: Path) -> None:
     layout for the same kind of report.
     """
     if not edges:
-        click.echo("  (no cross-document references found)")
+        click.echo(f"  {empty or '(no cross-document references found)'}")
         return
 
     grouped: dict[tuple[str, str, str], list[GraphEdge]] = {}
