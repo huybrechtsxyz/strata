@@ -5,6 +5,7 @@ A group (ADR-0069), one question per subcommand, each taking `--path` like the
 other newer commands:
 
 - `graph edges`: every cross-document reference, resolved or not.
+- `graph nodes`: every document, with how many edges leave it and point at it.
 - `graph unreferenced`: the cleanup candidates (documents nothing uses).
 
 Not a validator. `validate` already reports an unresolved reference as an
@@ -35,7 +36,7 @@ from strata.commands.run import command_run
 from strata.controllers.artifact_usage import unreferenced_artifacts
 from strata.controllers.deployment_resolution import resolve_deployment_chains
 from strata.controllers.document_reachability import cleanup_candidates
-from strata.controllers.graph_controller import GraphEdge, build_reference_graph
+from strata.controllers.graph_controller import GraphEdge, GraphNode, build_nodes, build_reference_graph
 from strata.controllers.solution_context import open_solution
 from strata.controllers.solution_controller import IndexEntry
 from strata.models.common_models import PlatformKind
@@ -81,6 +82,7 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
 
     \b
     strata graph edges         every cross-document reference, resolved or not
+    strata graph nodes         every document, with its in/out edge counts
     strata graph unreferenced  the documents nothing uses (cleanup candidates)
     """
     if unreferenced:  # with no subcommand; with one, `resolve_command()` has already said so
@@ -128,6 +130,43 @@ def graph_edges(path: Path | None, output: str, quiet: bool, verbose: bool) -> N
         run.report(context.diagnostics, root=context.root, document_count=document_count)
         if isinstance(run.reporter, JsonReporter):
             run.reporter.data = {"edges": [_edge_row(edge, context.root) for edge in edges]}
+        run.ok = True
+
+
+@graph_command.command("nodes")
+@click.option("--path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
+@output_option
+@quiet_option
+@verbose_option
+def graph_nodes(path: Path | None, output: str, quiet: bool, verbose: bool) -> None:
+    """List every document of the solution, with how many edges leave it and point at it.
+
+    A document with no edge is listed too. The counts are over the edges
+    'strata graph edges' shows, whatever way they were found (a field, a
+    store: artifact variable, a token, a pin); a reference that does not
+    resolve counts as going out, and is not a document of its own.
+
+    \b
+    Exit codes:
+      0  always — run `strata validate` for pass/fail
+      2  not inside a solution, or bad arguments
+      1  system failure
+    """
+    with command_run("graph nodes", output=output, quiet=quiet, verbose=verbose) as run:
+        context = open_solution(resolve_work_path(path))
+        solution = context.controller.solution
+        index = context.controller.index
+        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root)
+
+        nodes = build_nodes(index, build_reference_graph(index, conditional=True))
+        run.step(f"found {len(nodes)} document(s)")
+
+        if output == "console":
+            _print_nodes(nodes, context.root)
+
+        run.report(context.diagnostics, root=context.root, document_count=len(index))
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.data = {"nodes": [_node_row(node, context.root) for node in nodes]}
         run.ok = True
 
 
@@ -207,6 +246,32 @@ def _edge_row(edge: GraphEdge, root: Path) -> dict[str, Any]:
     row = asdict(edge)
     row["path"] = display_path(edge.source_path, root)
     return row
+
+
+def _node_row(node: GraphNode, root: Path) -> dict[str, Any]:
+    """A node for JSON: `kind`, `name`, `path` (relative, the one to quote), `source_path`, `in`, `out` (G5)."""
+    return {
+        "kind": node.kind,
+        "name": node.name,
+        "path": display_path(node.source_path, root),
+        "source_path": node.source_path,
+        "in": node.in_count,
+        "out": node.out_count,
+    }
+
+
+def _print_nodes(nodes: list[GraphNode], root: Path) -> None:
+    """One line per document: kind/name, its counts, and the file. A document nothing points at stands out."""
+    if not nodes:
+        click.echo("  (no documents found)")
+        return
+    width = max(len(f"{node.kind}/{node.name}") for node in nodes)
+    for node in nodes:
+        label = f"{node.kind}/{node.name}".ljust(width)
+        counts = f"in {node.in_count:>3}  out {node.out_count:>3}"
+        if node.in_count == 0:
+            counts = click.style(counts, dim=True)
+        click.echo(f"  {label}  {counts}  ({display_path(node.source_path, root)})")
 
 
 _REASONS = {

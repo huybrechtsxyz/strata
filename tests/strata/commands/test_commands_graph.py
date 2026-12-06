@@ -188,3 +188,27 @@ def test_graph_edges_draws_the_conditional_references(runner, tmp_path):
         ("spec.pins.artifacts.ghost", "artifact", "ghost", "pin", False)
     ]
     assert "-> artifact/ghost  [pin]" in _run(runner, root).output
+
+
+def test_graph_nodes_json_lists_every_document_with_counts(runner, solution):
+    result = runner.invoke(cli, ["graph", "nodes", "--path", str(solution), "-o", "json"])
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    envelope = json.loads(result.output)
+    assert envelope["command"] == "graph nodes"
+    nodes = envelope["data"]["nodes"]
+    assert [(n["kind"], n["name"], n["in"], n["out"], n["path"]) for n in nodes] == [
+        ("provider", "azure-main", 1, 0, "provider.yaml"),
+        ("workspace", "main", 0, 1, "workspace.yaml"),
+    ]
+    assert Path(nodes[0]["source_path"]).is_absolute()
+    assert "edges" not in envelope["data"]
+
+
+def test_graph_nodes_console_shows_counts_and_file(runner, solution):
+    result = runner.invoke(cli, ["graph", "nodes", "--path", str(solution)])
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "provider/azure-main  in   1  out   0  (provider.yaml)" in result.output
+
+
+def test_bare_graph_lists_nodes(runner):
+    assert "nodes" in runner.invoke(cli, ["graph"]).output

@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from strata.controllers.graph_controller import build_reference_graph
+from strata.controllers.graph_controller import build_nodes, build_reference_graph
 from strata.controllers.solution_context import open_solution
 
 MANIFEST = """apiVersion: strata.huybrechts.xyz/v2
@@ -308,3 +308,44 @@ def test_conditional_edges_are_left_out_by_default(tmp_path):
     context = _conditional_solution(tmp_path)
 
     assert {edge.via for edge in build_reference_graph(context.controller.index)} <= {"reference"}
+
+
+def test_nodes_list_every_document_with_its_counts(tmp_path):
+    """A node with no edge is listed; a dangling target is not a node but its edge still counts as going out."""
+    root = _solution(tmp_path, provider="does-not-exist")
+    (root / "spare.yaml").write_text(PROVIDER.replace("azure-main", "spare"), encoding="utf-8")
+    context = open_solution(root)
+
+    index = context.controller.index
+    nodes = build_nodes(index, build_reference_graph(index))
+
+    assert [(n.kind, n.name, n.in_count, n.out_count) for n in nodes] == [
+        ("provider", "azure-main", 0, 0),
+        ("provider", "spare", 0, 0),
+        ("workspace", "main", 0, 1),
+    ]
+
+
+def test_node_counts_include_every_via_and_count_each_edge(tmp_path):
+    """Two pins naming the same artifact count twice; a pin counts like an annotated field."""
+    root = _solution(tmp_path)
+    (root / "artifact.yaml").write_text(
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: artifact\nmeta:\n  name: api\nspec:\n  image_name: acme/api\n",
+        encoding="utf-8",
+    )
+    for name in ("a", "b"):
+        (root / f"version-{name}.yaml").write_text(
+            f"apiVersion: strata.huybrechts.xyz/v2\nkind: version\nmeta:\n  name: {name}\n"
+            "spec:\n  pins:\n    artifacts:\n      api: '1.0'\n",
+            encoding="utf-8",
+        )
+    index = open_solution(root).controller.index
+
+    counts = {
+        (n.kind, n.name): (n.in_count, n.out_count)
+        for n in build_nodes(index, build_reference_graph(index, conditional=True))
+    }
+
+    assert counts[("artifact", "api")] == (2, 0)
+    assert counts[("version", "a")] == (0, 1)
+    assert counts[("provider", "azure-main")] == (1, 0)

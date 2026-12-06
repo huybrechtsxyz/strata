@@ -169,8 +169,8 @@ Nothing proposed below is built; `--unreferenced` took the place of G4's `--orph
 
 ### Examples on `config/`
 
-The first example is real output. The `--to`, `--from` and JSON-with-nodes examples are illustrative until steps 5
-and 6: the format follows `graph edges`, and the field names and commands are the ones G1, G4, G5 and G8 propose.
+The first example and the nodes are real output. The `--to` and `--from` examples are illustrative until step 6:
+the format follows `graph edges`, and the flags are the ones G4 proposes.
 
 **The gap, as it was before step 4.** `artifact/example-api` is used three times, but `strata graph` had no edge
 into it:
@@ -260,8 +260,8 @@ environment/contoso-env  (environments/contoso-env.yaml)
     spec.variables.0.value -> tenant/contoso  [token]
 ```
 
-**The JSON** (G1, G5). Each edge gains `via`, and `data.nodes[]` (`graph nodes`) lists every document, including
-those with no edges:
+**The JSON** (G1, G5). Each edge (`graph edges`) carries `via`, and `data.nodes[]` (`graph nodes`) lists every
+document, including those with no edges. The two come from separate commands; they are shown together here:
 
 ```json
 {
@@ -275,16 +275,27 @@ those with no edges:
       }
     ],
     "nodes": [
-      { "kind": "artifact", "name": "example-api", "source_path": "E:/.../config/artifacts/example-api.yaml",
-        "in": 3, "out": 0 },
-      { "kind": "providerconfig", "name": "azure", "source_path": "E:/.../config/registries/azure.yaml",
-        "in": 1, "out": 0 }
+      { "kind": "artifact", "name": "example-api", "path": "artifacts/example-api.yaml",
+        "source_path": "E:/.../config/artifacts/example-api.yaml", "in": 3, "out": 0 },
+      { "kind": "providerconfig", "name": "azure", "path": "registries/azure.yaml",
+        "source_path": "E:/.../config/registries/azure.yaml", "in": 1, "out": 0 }
     ]
   }
 }
 ```
 
-An AI asked "can I delete `artifact/example-api`?" reads `in: 3` and the three edges, and needs no other file.
+An AI asked "can I delete `artifact/example-api`?" reads `in: 3` and the three edges, and needs no other file. On
+the console, `strata graph nodes --path config` prints one line per document (real output, abridged and with the name column narrowed):
+
+```text
+  artifact/example-api            in   3  out   0  (artifacts/example-api.yaml)
+  deployment/deploy-base          in   4  out   1  (deployments/base.yaml)
+  integration/terraform           in   0  out   0  (integrations/terraform.yaml)
+  workspace/main                  in   1  out   9  (workspaces/main.yaml)
+```
+
+`in 0` is not "unused": a deployment is a starting point, and kinds bound by type (`integration`,
+`attributeconfig`) are never named. `graph unreferenced` is the cleanup question.
 
 ### For AI readers
 
@@ -328,7 +339,8 @@ the old command and moved.
   since a pin does not deploy what it names, so `validate` and `graph unreferenced` are unchanged. Read from the
   document as written; a name still holding `${...}` (a template's value before its parameter sets fill it in) is
   left out, and an `images` pin no module runs draws nothing (`stale_pin` reports it)
-- [ ] 5. `graph nodes` with in/out counts (G5)
+- [x] 5. `graph nodes` with in/out counts (G5) (2026-12-06). `build_nodes()` counts over the edges `graph edges`
+  draws (`conditional=True`), each occurrence once; sorted by kind and name; the console dims a node with `in 0`
 - [ ] 6. `--from`, `--to`, `--depth`, `--via` on `graph edges` (G4); `graph reach` (G9)
 - [ ] 7. Graph view: colour or group by `via`, and show `graph unreferenced`
 - [ ] 8. Docs, release notes (how to refresh an installed agent skill) and the agent skill: the subcommands, the
@@ -388,3 +400,5 @@ it changes walks that `validate` and `--unreferenced` rely on.
 - 2026-12-06: plan step 4 built: gap 1 closed. `conditional_references.py` walks `store`, `token` and `pin`
   references with their locations; `referenced_artifacts()` and reachability read it; `graph edges` draws them
   (`config/`: 35 to 43 edges). Reachability still follows annotated edges only.
+- 2026-12-06: plan step 5 built: `graph nodes` (`build_nodes()`), every document with `in`/`out` over the edges
+  `graph edges` draws; the nodes example is real output.

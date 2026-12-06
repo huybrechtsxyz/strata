@@ -54,7 +54,24 @@ class GraphEdge:
     via: EdgeVia = "reference"
 
 
-__all__ = ["EdgeVia", "GraphEdge", "build_reference_graph"]
+@dataclass(frozen=True)
+class GraphNode:
+    """One indexed document, with how many edges leave it and point at it (docs/work/graph-queries.md, G5).
+
+    Listed whether or not it has an edge, so a document nothing names and that names nothing is visible. A
+    dangling target is not a node: it is an edge with `resolved: false`.
+    """
+
+    kind: str
+    name: str
+    source_path: str
+    in_count: int
+    """Edges pointing at this document, whatever their `via`."""
+    out_count: int
+    """Edges this document declares, resolved or not, whatever their `via`."""
+
+
+__all__ = ["EdgeVia", "GraphEdge", "GraphNode", "build_nodes", "build_reference_graph"]
 
 
 def build_reference_graph(index: DocumentIndex, *, conditional: bool = False) -> list[GraphEdge]:
@@ -103,6 +120,31 @@ def build_reference_graph(index: DocumentIndex, *, conditional: bool = False) ->
             for reference in conditional_references(entry.as_written, services):
                 edges.append(_edge(index, entry, reference.location, reference.kind, reference.name, reference.via))
     return edges
+
+
+def build_nodes(index: DocumentIndex, edges: list[GraphEdge]) -> list[GraphNode]:
+    """Every indexed document, sorted by kind and name, with its in/out counts over `edges`.
+
+    An edge counts once per occurrence: a document naming the same target from two fields counts twice, as
+    `graph edges` lists it twice.
+    """
+    ins: dict[tuple[str, str], int] = {}
+    outs: dict[tuple[str, str], int] = {}
+    for edge in edges:
+        outs[(edge.source_kind, edge.source_name)] = outs.get((edge.source_kind, edge.source_name), 0) + 1
+        if edge.resolved:
+            ins[(edge.target_kind, edge.target_name)] = ins.get((edge.target_kind, edge.target_name), 0) + 1
+    entries = sorted(index.all(), key=lambda entry: (entry.ref.kind.value, entry.ref.name))
+    return [
+        GraphNode(
+            kind=entry.ref.kind.value,
+            name=entry.ref.name,
+            source_path=str(entry.source),
+            in_count=ins.get((entry.ref.kind.value, entry.ref.name), 0),
+            out_count=outs.get((entry.ref.kind.value, entry.ref.name), 0),
+        )
+        for entry in entries
+    ]
 
 
 def _references(model: PlatformBaseModel) -> list[tuple[str, PlatformKind, str, str]]:
