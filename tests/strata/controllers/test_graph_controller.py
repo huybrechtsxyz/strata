@@ -165,7 +165,7 @@ def test_deployment_asset_binding_is_an_edge(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Resolved environments and tenants: the edges resolution drops (docs/work/graph-queries.md, gap 6)
+# Resolved environments and tenants: the edges resolution drops (docs/design/graph-command.md, Edges)
 # ---------------------------------------------------------------------------
 
 _HEADER = "apiVersion: strata.huybrechts.xyz/v2\nkind: {kind}\nmeta:\n  name: {name}\n{meta}spec:\n{spec}"
@@ -266,7 +266,7 @@ def test_every_edge_today_is_found_through_an_annotated_field(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Conditional edges: store, token, pin (docs/work/graph-queries.md, G1/G2)
+# Conditional edges: store, token, pin (docs/design/graph-command.md, Edges)
 # ---------------------------------------------------------------------------
 
 

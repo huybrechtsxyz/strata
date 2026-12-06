@@ -119,7 +119,7 @@ def test_json_output_carries_edges(runner, solution):
 
 
 def test_json_edges_carry_a_path_relative_to_the_solution_root(runner, solution):
-    """`path` is the one to quote (stable across machines); `source_path` stays absolute (ADR-0069, G10)."""
+    """`path` is the one to quote (stable across machines); `source_path` stays absolute (ADR-0069)."""
     edge = json.loads(_run(runner, solution, "--output", "json").output)["data"]["edges"][0]
     assert edge["path"] == "workspace.yaml"
     assert Path(edge["source_path"]).is_absolute()

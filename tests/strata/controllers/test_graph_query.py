@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the graph queries: `graph edges --from/--to/--depth/--via` and `graph reach` (graph-queries.md G4, G9)."""
+"""Tests for the graph queries: `graph edges --from/--to/--depth/--via` and `graph reach` (docs/design/graph-command.md)."""
 
 from pathlib import Path
 

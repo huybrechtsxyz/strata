@@ -209,7 +209,7 @@ def test_graph_unreferenced_lists_every_kind_of_cleanup_candidate_in_json(tmp_pa
         ("module", "spare", "unreferenced"),
         ("version", "old-prd", "version_unlisted"),
     ]
-    assert rows[2]["path"] == "spare.yaml"  # relative to the solution root (ADR-0069, G10)
+    assert rows[2]["path"] == "spare.yaml"  # relative to the solution root (ADR-0069)
     assert Path(rows[2]["source_path"]).is_absolute()
     assert json.loads(result.output)["command"] == "graph unreferenced"
 

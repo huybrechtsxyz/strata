@@ -19,12 +19,16 @@ legitimate, and `--strict` must not fail on it. The code is
 
 From every deployable deployment (not a partial base, has a workspace, resolved through `extends`), following:
 
-- every `References` field: the edges `build_reference_graph()` builds and `strata graph` draws, with a resolved
+- every `References` field: the `reference` edges `build_reference_graph()` builds and `strata graph edges` draws
+  (not its `store`, `token` or `pin` edges: a pin does not deploy what it names), with a resolved
   environment's or tenant's `extends` read from its file (resolution drops it), so a full environment that only a
   reached environment extends is reached too;
 - the resolved deployment's own fields, because a deployment template's references exist only once its values are
   substituted;
 - every `${value:kind.name...}` token in a reached document, which reads another document by name.
+
+`strata graph reach DEPLOYMENT` runs this walk from one deployment and lists what it reaches
+([graph-command.md](graph-command.md#reach)).
 
 ## `document_unreferenced`
 
@@ -74,6 +78,8 @@ resolves deployment chains only.
   reported, and the hint says this case exists; an annotation (`strata.unreferenced: ok`, say) waits for a real case.
 
 ## Related Decisions
+
+- [graph-command.md](graph-command.md) — the rest of `strata graph`: edges, queries, nodes and reach.
 
 - [ADR-0015](../decisions/0015-solution-manifest-and-document-discovery.md) — documents are found by kind and name,
   so a name nothing uses is invisible without this check.

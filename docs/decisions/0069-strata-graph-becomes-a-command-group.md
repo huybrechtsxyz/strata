@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-06
 - Related: [ADR-0065](0065-remove-version-spec-workspace-in-2-7.md) (the precedent for a break in a minor
-  release), `graph-queries.md` (work doc, decision G8),
+  release), [graph-command.md](../design/graph-command.md) (the design),
   [unreferenced-documents.md](../design/unreferenced-documents.md) (`--unreferenced`)
 
 ## Context and Problem Statement

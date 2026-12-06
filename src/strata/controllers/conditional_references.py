@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The references a document makes that no `References(kind)` annotation can carry (docs/work/graph-queries.md, G2).
+"""The references a document makes that no `References(kind)` annotation can carry (docs/design/graph-command.md).
 
 A field is a document reference only when a sibling says so, or the name sits inside a string:
 

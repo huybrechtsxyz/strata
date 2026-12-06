@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the references no `References(kind)` annotation carries (docs/work/graph-queries.md, G2)."""
+"""Tests for the references no `References(kind)` annotation carries (docs/design/graph-command.md)."""
 
 from strata.controllers.conditional_references import (
     ConditionalReference,

@@ -56,7 +56,7 @@ class GraphEdge:
 
 @dataclass(frozen=True)
 class GraphNode:
-    """One indexed document, with how many edges leave it and point at it (docs/work/graph-queries.md, G5).
+    """One indexed document, with how many edges leave it and point at it (docs/design/graph-command.md, Nodes).
 
     Listed whether or not it has an edge, so a document nothing names and that names nothing is visible. A
     dangling target is not a node: it is an edge with `resolved: false`.

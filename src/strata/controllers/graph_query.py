@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Questions asked of the reference graph (docs/work/graph-queries.md, G4 and G9).
+"""Questions asked of the reference graph (docs/design/graph-command.md, Queries and Reach).
 
 - `query_edges()`: the edges of `strata graph edges --from/--to/--depth/--via`, a walk over the edges as
   `build_reference_graph()` draws them, `extends` and pins included as edges of their own.
@@ -121,7 +121,7 @@ class Reached:
 def reach(index: DocumentIndex, deployment: str) -> list[Reached]:
     """What deployment `deployment` reaches (itself left out), sorted by kind and name.
 
-    Any deployment, partial or without a workspace: asking what a base reaches is a fair question (G9). A
+    Any deployment, partial or without a workspace: asking what a base reaches is a fair question. A
     deployment that did not resolve is walked as written.
 
     Raises:

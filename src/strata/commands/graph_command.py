@@ -389,7 +389,7 @@ def _print_reached(reached: list[Reached], root: Path) -> None:
 
 
 def _node_row(node: GraphNode, root: Path) -> dict[str, Any]:
-    """A node for JSON: `kind`, `name`, `path` (relative, the one to quote), `source_path`, `in`, `out` (G5)."""
+    """A node for JSON: `kind`, `name`, `path` (relative, the one to quote), `source_path`, `in`, `out`."""
     return {
         "kind": node.kind,
         "name": node.name,
