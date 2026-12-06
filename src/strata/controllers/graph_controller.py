@@ -80,7 +80,8 @@ def build_reference_graph(index: DocumentIndex, *, conditional: bool = False) ->
     With `conditional`, also the references no annotation carries
     (`conditional_references`): `store: artifact` variables (`via="store"`),
     `${artifact:}` and `${value:}` tokens (`token`) and version pins (`pin`),
-    each read from the document as written. Off by default: reachability
+    each read from the document as written; a `store` name a parameter set
+    fills in is read from the resolved document. Off by default: reachability
     (`document_reachability`) reads the annotated edges only, since a pin
     does not deploy what it names, and it follows `${value:}` tokens itself.
 
@@ -117,7 +118,8 @@ def build_reference_graph(index: DocumentIndex, *, conditional: bool = False) ->
         for _path, kind, location, name in found:
             edges.append(_edge(index, entry, location, kind.value, name, "reference"))
         if conditional:
-            for reference in conditional_references(entry.as_written, services):
+            resolved = entry.model if entry.written is not None else None
+            for reference in conditional_references(entry.as_written, services, resolved=resolved):
                 edges.append(_edge(index, entry, reference.location, reference.kind, reference.name, reference.via))
     return edges
 

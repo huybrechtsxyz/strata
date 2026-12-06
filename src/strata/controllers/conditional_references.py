@@ -16,7 +16,7 @@ One walk per kind of reference, each yielding where it found the name: the graph
 """
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from strata.models.common_models import PlatformKind
@@ -115,13 +115,10 @@ def pin_references(
     return found
 
 
-def conditional_references(
+def _raw_references(
     model: Any, services: dict[str, list[tuple[str, ModuleServiceModel]]]
 ) -> list[ConditionalReference]:
-    """Every conditional reference of one document: `store` and artifact `token` references outside `meta` (as
-    `artifact_usage.referenced_artifacts()` reads them), `${value:}` tokens anywhere (as reachability reads them),
-    then the pins of a version document. A name that still holds a `${...}` token (a template's value before its
-    parameter sets fill it in) names no document yet and is left out."""
+    """`conditional_references()` before a name still holding `${...}` is dropped or filled in."""
     dumped = model.model_dump(by_alias=True, mode="json")
     without_meta = {key: value for key, value in dumped.items() if key != "meta"}
     found = (
@@ -129,4 +126,57 @@ def conditional_references(
     )
     if isinstance(model, VersionModel):
         found += pin_references(model, services)
-    return [reference for reference in found if "${" not in reference.name]
+    return found
+
+
+def conditional_references(
+    model: Any,
+    services: dict[str, list[tuple[str, ModuleServiceModel]]],
+    *,
+    resolved: Any | None = None,
+) -> list[ConditionalReference]:
+    """Every conditional reference of one document: `store` and artifact `token` references outside `meta` (as
+    `artifact_usage.referenced_artifacts()` reads them), `${value:}` tokens anywhere (as reachability reads them),
+    then the pins of a version document.
+
+    A name that still holds a `${...}` token is a template's value before its parameter sets fill it in: a
+    `store: artifact` variable's `value: ${param:...}` (a token cannot nest one, so only a `store` name can be
+    templated). With `resolved` (the document resolution made of `model`), the name is read from there, at the same
+    place (a list item matched by its `key`, since an `extends` merge can reorder a list), and the reference keeps
+    the location as written. Without it, or when the place is not found, the name is left out: it names no document
+    yet."""
+    found = _raw_references(model, services)
+    kept = [reference for reference in found if "${" not in reference.name]
+    templated = [reference for reference in found if "${" in reference.name and reference.via == "store"]
+    if resolved is None or not templated:
+        return kept
+    written_dump = model.model_dump(by_alias=True, mode="json")
+    resolved_dump = resolved.model_dump(by_alias=True, mode="json")
+    for reference in templated:
+        name = _same_place(reference.location, written_dump, resolved_dump)
+        if isinstance(name, str) and name and "${" not in name:
+            kept.append(replace(reference, name=name))
+    return kept
+
+
+def _same_place(location: str, written: Any, resolved: Any) -> Any:
+    """The node of `resolved` at the place `location` names in `written`, or `None`. A list position is matched by
+    the item's `key` when the written item has one (an environment's `variables`, say), else taken as is."""
+    written_node, resolved_node = written, resolved
+    for part in location.split(".") if location else []:
+        if isinstance(written_node, dict) and isinstance(resolved_node, dict):
+            written_node, resolved_node = written_node.get(part), resolved_node.get(part)
+        elif isinstance(written_node, list) and isinstance(resolved_node, list) and part.isdigit():
+            position = int(part)
+            if position >= len(written_node):
+                return None
+            written_node = written_node[position]
+            key = written_node.get("key") if isinstance(written_node, dict) else None
+            if isinstance(key, str):
+                matches = [item for item in resolved_node if isinstance(item, dict) and item.get("key") == key]
+                resolved_node = matches[0] if matches else None
+            else:
+                resolved_node = resolved_node[position] if position < len(resolved_node) else None
+        else:
+            return None
+    return resolved_node

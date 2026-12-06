@@ -125,11 +125,27 @@ def test_json_edges_carry_a_path_relative_to_the_solution_root(runner, solution)
     assert Path(edge["source_path"]).is_absolute()
 
 
-def test_bare_graph_shows_the_subcommands(runner):
+def test_bare_graph_fails_naming_graph_edges_and_the_subcommands(runner):
+    """Bare `strata graph` listed every edge before ADR-0069: a script still running it must not exit 0 on help."""
     result = runner.invoke(cli, ["graph"])
+    assert result.exit_code == EXIT_USAGE
+    assert "now 'strata graph edges'" in result.output
+    assert "edges, nodes, reach, unreferenced" in result.output
+
+
+def test_graph_help_still_exits_zero(runner):
+    result = runner.invoke(cli, ["graph", "--help"])
     assert result.exit_code == EXIT_SUCCESS
-    assert "edges" in result.output
-    assert "unreferenced" in result.output
+    assert "strata graph edges" in result.output
+
+
+@pytest.mark.parametrize("args", [["-o", "json"], ["--output", "json"], ["-q"]])
+def test_the_old_options_without_a_path_name_their_replacement(runner, args):
+    """`strata graph -o json` is what a 2.15-era VS Code extension runs: not Click's "No such command '-o'"."""
+    result = runner.invoke(cli, ["graph", *args])
+    assert result.exit_code == EXIT_USAGE
+    assert "was replaced by 'strata graph edges [OPTIONS]'" in result.output
+    assert f"strata graph edges {' '.join(args)}" in result.output
 
 
 @pytest.mark.parametrize(

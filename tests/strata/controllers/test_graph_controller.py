@@ -349,3 +349,40 @@ def test_node_counts_include_every_via_and_count_each_edge(tmp_path):
     assert counts[("artifact", "api")] == (2, 0)
     assert counts[("version", "a")] == (0, 1)
     assert counts[("provider", "azure-main")] == (1, 0)
+
+
+def test_a_template_environment_draws_the_store_name_its_parameter_set_fills_in(tmp_path):
+    """As written the name is `${param:}`; the resolved environment holds it filled in. The edge carries the name a
+    deployment would use and the location as written, and the base's variable is not drawn from `prd`."""
+    context = _documents(
+        tmp_path,
+        [
+            ("parameterset", "c1", "  values: { artifact: api }\n", ""),
+            ("artifact", "api", "  image_name: acme/api\n", ""),
+            ("artifact", "base-img", "  image_name: acme/base\n", ""),
+            (
+                "environment",
+                "base",
+                "  partial: true\n  variables:\n"
+                "    - { key: BASE_IMG, store: artifact, value: base-img, field: image_tag }\n",
+                "",
+            ),
+            (
+                "environment",
+                "prd",
+                "  extends: base\n  variables:\n"
+                "    - { key: IMG, store: artifact, value: '${param:customer.artifact}', field: image_tag }\n",
+                "  params: { customer: c1 }\n",
+            ),
+        ],
+    )
+
+    edges = [
+        (edge.location, edge.target_kind, edge.target_name, edge.via, edge.resolved)
+        for edge in build_reference_graph(context.controller.index, conditional=True)
+        if (edge.source_kind, edge.source_name) == ("environment", "prd") and edge.via != "reference"
+    ]
+
+    assert edges == [
+        ("spec.variables.0.value", "artifact", "api", "store", True),
+    ]

@@ -38,8 +38,10 @@ the same upgrade.
 - `strata graph` has the subcommands `edges` (the edge listing, with `--from`, `--to`, `--depth`, `--via`), `nodes`
   (every document with its in/out counts), `reach deployment/NAME` (what one deployment reaches, `extends` and
   tenant defaults resolved) and `unreferenced` (today's `--unreferenced`, same output). Each takes `--path`.
-- Bare `strata graph` shows the group's help; it does not default to `edges`.
-- `strata graph PATH` and `strata graph --unreferenced` fail with a message that names the replacement
+- Bare `strata graph` exits 2 naming `graph edges` and the subcommands; it does not default to `edges`, and it
+  does not show help with exit 0, which a script that used to get the edge list would take for success.
+- `strata graph PATH`, `strata graph -o json` (options, no `PATH`) and `strata graph --unreferenced` fail with a
+  message that names the replacement
   (`graph edges --path PATH`, `graph unreferenced --path PATH`), not the framework's generic "no such command".
 - The VS Code extension and the agent skill move to the new commands in the same release.
 - The extension is versioned on its own and runs whatever `strata` is on PATH, so a new extension can meet an old

@@ -28,9 +28,11 @@ question per subcommand. Each takes `--path` (where to start looking for the sol
 | `graph reach DEPLOYMENT`        | Everything one deployment deploys                               | `data.reached[]`    |
 | `graph unreferenced`            | The documents nothing uses (cleanup candidates)                 | `data.unreferenced[]` |
 
-Bare `strata graph` shows the group's help. The flat forms it replaced fail with exit 2 and a message naming the
-command to run instead: `strata graph PATH` (now `graph edges --path PATH`) and `strata graph --unreferenced` (now
-`graph unreferenced`).
+The flat forms it replaced fail with exit 2 and a message naming the command to run instead: `strata graph PATH`
+(now `graph edges --path PATH`), `strata graph -o json` (now `graph edges -o json`), `strata graph --unreferenced`
+(now `graph unreferenced`), and bare `strata graph`, which listed every edge and now names `graph edges` and the
+subcommands. Bare `strata graph` does not show help and exit 0: a script that used to get the edge list would take
+that for success. `strata graph --help` shows the subcommands.
 
 All four are schema-only: they open the solution without `require_valid()` and resolve no more than they need. A
 graph of what points at what is meaningful even when another document is broken, and an AI exploring a
@@ -62,8 +64,11 @@ as written and names their targets only once its parameter sets fill them in.
 
 The other three come from `conditional_references.py`: one walk per kind of reference, each yielding where it found
 the name. `artifact_usage.referenced_artifacts()` and the reachability walk read the same walks. They read the
-document as written. A name that still holds `${...}` (a template's value before its parameter sets fill it in)
-names no document yet and draws no edge, and an `images` pin no module runs draws nothing (`stale_pin` reports it).
+document as written. A `store: artifact` value that still holds `${param:...}` (a template's value before its
+parameter sets fill it in) is read from the resolved document instead, at the same variable (matched by `key`, since
+an `extends` merge can reorder the list), so the edge names the artifact a deployment would use; the edge keeps the
+location as written. A token cannot nest a `${param:}`, so no other name is templated. An `images` pin no module
+runs draws nothing (`stale_pin` reports it).
 A `${value:}` token may name a kind strata does not know; the edge is drawn, unresolved.
 
 `build_reference_graph()` draws them only when asked (`conditional=True`, which every `graph` subcommand passes).

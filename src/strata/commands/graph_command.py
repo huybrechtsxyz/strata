@@ -62,10 +62,18 @@ class _GraphGroup(click.Group):
                 ctx=ctx,
             )
         name = args[0] if args else None
-        if name is not None and not name.startswith("-") and self.get_command(ctx, name) is None:
+        subcommands = ", ".join(self.list_commands(ctx))
+        if name is not None and name.startswith("-"):
+            # `strata graph -o json`: the old flat form's options with no PATH (what a 2.15-era extension runs).
+            raise click.UsageError(
+                f"'strata graph [OPTIONS]' was replaced by 'strata graph edges [OPTIONS]': "
+                f"run 'strata graph edges {' '.join(args)}'. Subcommands: {subcommands}.",
+                ctx=ctx,
+            )
+        if name is not None and self.get_command(ctx, name) is None:
             raise click.UsageError(
                 f"'strata graph PATH' was replaced by 'strata graph edges --path PATH': "
-                f"run 'strata graph edges --path {name}'. Subcommands: {', '.join(self.list_commands(ctx))}.",
+                f"run 'strata graph edges --path {name}'. Subcommands: {subcommands}.",
                 ctx=ctx,
             )
         return super().resolve_command(ctx, args)
@@ -75,8 +83,8 @@ class _GraphGroup(click.Group):
     "graph",
     cls=_GraphGroup,
     invoke_without_command=True,
-    # An option of an old flat form (`--unreferenced -o json`, `--path`) must reach `resolve_command()`, which names
-    # the replacement, instead of stopping at "no such option".
+    # An option of an old flat form (`-o json`, `--unreferenced -o json`) must reach `resolve_command()`, which names
+    # the replacement, instead of stopping at "no such option" or "no such command".
     context_settings={"ignore_unknown_options": True},
 )
 @click.option("--unreferenced", is_flag=True, default=False, hidden=True)
@@ -95,7 +103,13 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
             "'strata graph --unreferenced' was replaced by 'strata graph unreferenced [--path PATH]'.", ctx=ctx
         )
     if ctx.invoked_subcommand is None:
-        click.echo(ctx.get_help())
+        # Bare `strata graph` listed every edge before ADR-0069: a script still running it must fail, not get help
+        # text and exit 0.
+        raise click.UsageError(
+            f"'strata graph' needs a subcommand; the edge list it printed is now 'strata graph edges'. "
+            f"Subcommands: {', '.join(graph_command.list_commands(ctx))}.",
+            ctx=ctx,
+        )
 
 
 @graph_command.command("edges")

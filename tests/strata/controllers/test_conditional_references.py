@@ -118,3 +118,30 @@ def test_a_name_still_holding_a_token_names_no_document():
 
     assert store_references(_Template().model_dump())[0].name == "${param:app.artifact}"  # the walk finds it
     assert conditional_references(_Template(), {}) == []  # and it is left out
+
+
+def test_a_templated_name_is_read_from_the_resolved_document_at_the_same_key():
+    """The resolved list may be reordered by an `extends` merge: the item is matched by its `key`."""
+
+    class _Dumped:
+        def __init__(self, dumped):
+            self._dumped = dumped
+
+        def model_dump(self, **_kwargs):
+            return self._dumped
+
+    written = _Dumped({"spec": {"variables": [{"key": "IMG", "store": "artifact", "value": "${param:c.artifact}"}]}})
+    resolved = _Dumped(
+        {
+            "spec": {
+                "variables": [
+                    {"key": "BASE", "store": "artifact", "value": "base-img"},
+                    {"key": "IMG", "store": "artifact", "value": "api"},
+                ]
+            }
+        }
+    )
+
+    found = conditional_references(written, {}, resolved=resolved)
+
+    assert [(r.location, r.name, r.via) for r in found] == [("spec.variables.0.value", "api", "store")]
