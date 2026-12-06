@@ -27,6 +27,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 
+from strata.controllers.conditional_references import token_references
 from strata.controllers.deployment_resolution import deployment_of
 from strata.controllers.graph_controller import build_reference_graph
 from strata.controllers.references import references_in
@@ -36,7 +37,6 @@ from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import AnyDeploymentModel, DeploymentModel
 from strata.models.reference_fields import extract_references
 from strata.utils.diagnostics import Diagnostics
-from strata.utils.value_tokens import extract_value_tokens
 
 #: The kinds whose documents a deployment reaches by name.
 CHECKED_KINDS = (
@@ -57,24 +57,10 @@ Node = tuple[str, str]
 
 
 def _value_token_targets(model: Any) -> set[Node]:
-    """`(kind, name)` of every `${value:kind.name...}` token in a document's strings."""
-    targets: set[Node] = set()
-    for text in _strings(model.model_dump(by_alias=True, mode="json")):
-        for token_kind, key in extract_value_tokens(text):
-            parts = key.split(".")
-            if token_kind == "value" and len(parts) >= 2:
-                targets.add((parts[0], parts[1]))
-    return targets
-
-
-def _strings(node: Any) -> list[str]:
-    if isinstance(node, str):
-        return [node]
-    if isinstance(node, dict):
-        return [text for value in node.values() for text in _strings(value)]
-    if isinstance(node, list):
-        return [text for value in node for text in _strings(value)]
-    return []
+    """`(kind, name)` of every `${value:kind.name...}` token in a document's strings: the walk the graph draws its
+    `${value:}` `token` edges from (`conditional_references.token_references()`)."""
+    dumped = model.model_dump(by_alias=True, mode="json")
+    return {(reference.kind, reference.name) for reference in token_references(dumped, "value")}
 
 
 def _model_edges(model: BaseModel) -> set[Node]:

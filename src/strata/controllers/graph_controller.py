@@ -22,17 +22,13 @@ only once its values are substituted.
 """
 
 from dataclasses import dataclass
-from typing import Literal
 
+from strata.controllers.conditional_references import EdgeVia, conditional_references
 from strata.controllers.references import references_in
 from strata.controllers.solution_controller import DocumentIndex, IndexEntry
+from strata.controllers.version_pins import services_by_name
 from strata.models.common_models import PlatformBaseModel, PlatformKind
 from strata.models.reference_fields import extract_references
-
-#: How an edge was found (docs/work/graph-queries.md, G1): `reference`, a field annotated `References(kind)`;
-#: `store`, a `store: artifact` variable; `pin`, a version document's pin; `token`, a `${value:}` or `${artifact:}`
-#: token in a string. Only `reference` edges are built so far; the others come with the conditional edges (G2).
-EdgeVia = Literal["reference", "store", "pin", "token"]
 
 
 @dataclass(frozen=True)
@@ -58,8 +54,18 @@ class GraphEdge:
     via: EdgeVia = "reference"
 
 
-def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
+__all__ = ["EdgeVia", "GraphEdge", "build_reference_graph"]
+
+
+def build_reference_graph(index: DocumentIndex, *, conditional: bool = False) -> list[GraphEdge]:
     """Return every cross-document reference edge in `index`.
+
+    With `conditional`, also the references no annotation carries
+    (`conditional_references`): `store: artifact` variables (`via="store"`),
+    `${artifact:}` and `${value:}` tokens (`token`) and version pins (`pin`),
+    each read from the document as written. Off by default: reachability
+    (`document_reachability`) reads the annotated edges only, since a pin
+    does not deploy what it names, and it follows `${value:}` tokens itself.
 
     For a resolved environment or tenant, the fields resolution empties
     (`extends`, `meta.params`) are read from the document as written, so the
@@ -84,6 +90,7 @@ def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
         where they were found.
     """
     edges: list[GraphEdge] = []
+    services = services_by_name(index) if conditional else {}
     for entry in index.all():
         found = _references(entry.model)
         if entry.written is not None:
@@ -91,7 +98,10 @@ def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
             filled = {path for path, _kind, _location, _name in found}
             found += [ref for ref in _references(entry.written) if ref[0] not in filled]
         for _path, kind, location, name in found:
-            edges.append(_edge(index, entry, location, kind, name))
+            edges.append(_edge(index, entry, location, kind.value, name, "reference"))
+        if conditional:
+            for reference in conditional_references(entry.as_written, services):
+                edges.append(_edge(index, entry, reference.location, reference.kind, reference.name, reference.via))
     return edges
 
 
@@ -105,14 +115,18 @@ def _references(model: PlatformBaseModel) -> list[tuple[str, PlatformKind, str, 
     ]
 
 
-def _edge(index: DocumentIndex, entry: IndexEntry, location: str, kind: PlatformKind, name: str) -> GraphEdge:
+_KIND_VALUES = frozenset(kind.value for kind in PlatformKind)
+
+
+def _edge(index: DocumentIndex, entry: IndexEntry, location: str, kind: str, name: str, via: EdgeVia) -> GraphEdge:
+    """An edge from `entry`. A `${value:}` token may name a kind strata does not know: never resolved."""
     return GraphEdge(
         source_kind=entry.ref.kind.value,
         source_name=entry.ref.name,
         source_path=str(entry.source),
         location=location,
-        target_kind=kind.value,
+        target_kind=kind,
         target_name=name,
-        resolved=name in index.names_of(kind),
-        via="reference",
+        resolved=kind in _KIND_VALUES and name in index.names_of(PlatformKind(kind)),
+        via=via,
     )
