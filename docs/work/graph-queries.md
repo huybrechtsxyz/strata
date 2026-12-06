@@ -28,7 +28,9 @@ Verified against the source on 2026-12-05 (2.15.1).
 - `strata graph [PATH]` is a flat command, not a group. It lists edges grouped by source document, in
   index order. On `config/`: 35 edges across 36 documents, none unresolved.
 - Edges come only from fields annotated `References(kind)`, through `extract_references()` and
-  `references_in()` (`graph_controller.build_reference_graph`). The same walk drives
+  `references_in()` (`graph_controller.build_reference_graph`), read off each document's *indexed* model. For an
+  environment or a tenant that model is already resolved, and resolution drops `extends` and parameter sets, so
+  those edges are missing (gap 6). The same walk drives
   `validate_references` and the reachability behind `--unreferenced`, so they cannot drift. Since this doc was
   written, more fields carry `References()`: a deployment's `version` (one name or a list), a module service's
   `artifact`, a template's parameter sets, and an asset's integration. On `config/` the edges run from
@@ -73,20 +75,34 @@ Verified against the source on 2026-12-05 (2.15.1).
 4. **No queries.** The only filters are "every edge" and `--unreferenced`. There is no "who points at X", "what
    does X point at", or transitive closure, although the reach of a deployment is computed internally.
 5. **Remote references are omitted** on purpose (a remote is a manifest entry, not a document).
+6. **An environment's or tenant's `extends` and parameter sets have no edge.** `build_reference_graph()` reads
+   the indexed model, which for these kinds is the resolved one. Verified 2026-12-06: a solution with an
+   environment `prd` that `extends: base` gives "found 0 reference(s) across 2 document(s)".
+   `document_reachability.reference_edges(as_written=True)` already adds these edges back from `entry.written`
+   for the same reason; the graph does not. A bug in today's output, not a missing feature.
 
 ## Current Design / Progress
 
-Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. Proposed decisions:
+Nothing proposed below is built; `--unreferenced` took the place of G4's `--orphans`. G8 is decided
+(ADR-0069); the rest are proposed:
 
 - **G1 - Edges carry how they were found.** Add `via` to `GraphEdge`: `reference` (an annotated field,
   today's edges), `store` (a `store: artifact` variable), `pin` (a version pin), `token` (a `${value:}` or
   `${artifact:}` token). Additive JSON: the Graph view keeps working, and can colour by `via`.
-- **G2 - Conditional edges reuse the existing walks.** Edge building calls the lookups that already find these
-  references, instead of a second walk, for the reason `graph_controller.py` already gives:
-  `referenced_artifacts()` for every edge into an artifact (its `variable:`, `token:`, `service:` and `pin:`
-  prefixes map to `store`, `token`, `reference` and `pin`), `check_version_pins` in `version_pins.py` for the
-  pins of the other kinds, and the value-token walk `document_reachability` uses (`_value_token_targets()`)
-  for `${value:}` tokens.
+- **G2 - Conditional edges come from the existing walks, extended to say where.** One walk per kind of
+  reference, shared by the graph and today's callers, for the reason `graph_controller.py` already gives. As they
+  stand the walks lose what an edge needs (verified 2026-12-06):
+  - `referenced_artifacts()` reports a `store: artifact` variable as `variable:KEY`, without the document that
+    declares it, and a token as `token:KIND/NAME`, without its location.
+  - `_value_token_targets()` returns targets only, with no location.
+  - `check_version_pins()` returns diagnostics, not targets. Pins are read from `pins.iter_pins()` instead.
+
+  So each walk is extended to yield `(source document, location, target)`, and its current callers
+  (`--unreferenced`, `artifact_unused`, reachability) take what they need from that. Mapping: a `store: artifact`
+  variable is `store`, an `${artifact:}` or `${value:}` token is `token`, a pin is `pin`; a module service's
+  `artifact` is already an annotated field (`reference`). Pin targets: `images` to the module that runs the
+  service, `charts` to the module, `artifacts` and `assets` to that document; `remotes` stay omitted (gap 5).
+  Every edge is read from the document as written (`entry.written or entry.model`), which also closes gap 6.
 - **G3 - A derived edge from a deployment to what it reaches stays a query, not a stored edge.**
   Deployment -> environment -> artifact crosses `extends` and tenant defaults, which
   `resolve_deployment_chains()` already folds. Store direct edges only. "What does deployment X reach"
@@ -98,9 +114,11 @@ Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. 
   - `--depth N` with `--from`/`--to`: follow edges N levels (default 1)
   - `--via reference|store|pin|token`: restrict by edge type
   Finding unused documents is `graph unreferenced` (today's `--unreferenced`, G8); it takes none of these.
-- **G5 - Output gains nodes.** `data.nodes[]` (`kind`, `name`, `source_path`, `in`, `out` counts) beside
-  `data.edges[]`, so a document with no edges is visible and a consumer does not have to infer the node set from
-  edges. Additive.
+- **G5 - Nodes are their own subcommand.** `graph nodes` returns `data.nodes[]` (`kind`, `name`, `path`,
+  `source_path`, `in`, `out`), so a document with no edges is visible and a consumer does not have to infer the
+  node set from edges. `graph edges` returns only `data.edges[]`; one question per subcommand is the point of G8.
+  Counts are over every edge, whatever `via`; a dangling target is not a node (it shows as an edge with
+  `resolved: false`).
 - **G6 - Stays schema-only and exit 0.** A graph of what points at what is meaningful even when another
   document is broken, and an AI exploring a half-written solution needs it most then. Same contract as
   today, and as `--unreferenced`, which needs a clean solution only for its artifact part.
@@ -125,8 +143,22 @@ Nothing of G1-G5 is built; `--unreferenced` took the place of G4's `--orphans`. 
   subcommand name, so there is no transition through a release that accepts both. The VS Code extension
   (`strataClient.ts`) and the agent skill move in the same release. This follows the precedent of ADR-0065: strata
   has two users, both reachable directly, so a break ships in a minor release with an ADR and a clear error rather
-  than waiting for 3.0. Recorded in
+  than waiting for 3.0. Two consequences the precedent does not cover:
+  - The extension is versioned on its own (2.0.0) and runs whatever `strata` is on PATH, so a new extension can
+    meet an old CLI and the reverse. It checks the CLI version (`strataClient.version()` exists) and calls
+    `graph edges --path` or the old `graph PATH` to match.
+  - The agent skill is a template copied into each solution's repo (`templates/agent/strata/SKILL.md`). Copies
+    already installed keep naming `graph PATH` until they are refreshed; the release notes say how.
+
+  Recorded in
   [ADR-0069](../decisions/0069-strata-graph-becomes-a-command-group.md).
+- **G9 - `graph reach deployment/NAME`.** `walk_references(index, reference_edges(index, resolved), [node])`:
+  what `reached_documents()` does for every deployable deployment, for one. Its output lists reached documents
+  with `resolved` (the walk also returns names nothing indexes, which a reader must be able to tell apart) and is
+  allowed for any deployment, partial or without a workspace, since asking what a base reaches is a fair question.
+- **G10 - Paths relative to the solution root.** Every node, edge and `unreferenced` row gains `path`, relative to
+  the solution root (absolute only for a file outside it), beside the absolute `source_path`. Stable across
+  machines and what an AI should quote. Decided now because the output breaks anyway (G8).
 
 ### Examples on `config/`
 
@@ -235,9 +267,7 @@ An AI asked "can I delete `artifact/example-api`?" reads `in: 3` and the three e
   diagnostics, data}`); the extension relies on it.
 - `--to`/`--from`/`--depth` keep a query small, so a model asks "what uses artifact catalog" and gets a
   few edges instead of the whole graph.
-- Absolute `source_path` values tie an edge to a file. Consider also emitting the path relative to the
-  solution root, which is stable across machines and what an AI should quote. `--unreferenced`'s `path` is
-  absolute too.
+- Absolute `source_path` values tie an edge to a file; `path` (G10) is the one an AI should quote.
 - The agent skill already lists `strata graph` and `--unreferenced`; the queries join that line when they are
   built.
 
@@ -255,15 +285,22 @@ An AI asked "can I delete `artifact/example-api`?" reads `in: 3` and the three e
 
 ### Implementation plan
 
-- [ ] 1. `via` on `GraphEdge`, `reference` only; update the Graph view type and tests
-- [ ] 2. Conditional edges: `store` and artifact `token` first, from `referenced_artifacts()` (it links
-  deployments to artifacts), then `pin`, then `${value:}` `token`
-- [ ] 3. `data.nodes[]` with in/out counts (unused documents: done, `--unreferenced`)
-- [ ] 4. `--from`, `--to`, `--depth`, `--via` on `graph edges`; `graph reach` through `reached_documents()`
-- [ ] 5. Graph view: colour or group by `via`, and show `graph unreferenced`; no new CLI calls beyond that one
-- [ ] 6. Docs and the agent skill: the subcommands, the queries, and `via` meanings
-- [ ] 7. The group conversion (G8): `graph edges|nodes|reach|unreferenced` with `--path`, a clear error for the
-  old `graph PATH` and `--unreferenced` forms, the extension moved in the same release (ADR-0069)
+Reordered 2026-12-06: the conversion comes before anything that adds to the command, so nothing is built on
+the old command and moved.
+
+- [ ] 1. Gap 6 fix: read environments and tenants as written, so `extends` and parameter-set edges appear. A
+  bug fix that can ship on its own, before the conversion
+- [ ] 2. The group conversion (G8, ADR-0069): `graph edges|nodes|reach|unreferenced` with `--path`, a clear
+  error naming the replacement for the old `graph PATH` and `--unreferenced` forms, `path` (G10) on every row,
+  the extension's CLI-version check, and the agent skill
+- [ ] 3. `via` on `GraphEdge`, `reference` only; the Graph view type and tests
+- [ ] 4. The walks yield `(source, location, target)` (G2), their current callers adapted; then the edges:
+  `store` and artifact `token` first (they link deployments to artifacts), then `pin`, then `${value:}` `token`
+- [ ] 5. `graph nodes` with in/out counts (G5)
+- [ ] 6. `--from`, `--to`, `--depth`, `--via` on `graph edges` (G4); `graph reach` (G9)
+- [ ] 7. Graph view: colour or group by `via`, and show `graph unreferenced`
+- [ ] 8. Docs, release notes (how to refresh an installed agent skill) and the agent skill: the subcommands, the
+  queries, and `via` meanings
 
 ### Open questions
 
@@ -283,9 +320,10 @@ An AI asked "can I delete `artifact/example-api`?" reads `in: 3` and the three e
 
 ### Release fit
 
-Completing the edges and adding queries is new, additive capability. The group conversion (G8) is a breaking
-change, accepted for a minor release on the ADR-0065 precedent: the extension and the agent skill must ship with
-it. Steps 1 and 3 are small and could go first, before the conversion; step 4's reach is mostly exposing `reached_documents()`.
+Step 1 is a bug fix for a patch release. The group conversion (step 2) is a breaking change, accepted for a
+minor release on the ADR-0065 precedent: the extension (with its version check) and the agent skill ship with
+it. Steps 3-8 are additive on top and can follow in the same or later minor releases. Step 4 is the largest:
+it changes walks that `validate` and `--unreferenced` rely on.
 
 ## Changelog
 
@@ -302,3 +340,8 @@ it. Steps 1 and 3 are small and could go first, before the conversion; step 4's 
   move to `graph edges`; the examples, plan step 7 and release fit follow; the G8 open question is closed.
 - 2026-12-06: `--depth` answered (`edges` raw, `reach` resolved); bare `strata graph` shows help; G7 notes that
   asking for one value is `values get`, not a graph query.
+- 2026-12-06: review against the code. New gap 6 (environment and tenant `extends` and parameter sets have no
+  edge, verified). G2 rewritten: the walks lose the source document or location and are extended, not just
+  called. G5 reconciled with G8 (`graph nodes` separate). New G9 (`graph reach`) and G10 (relative `path`). G8
+  gains the extension/CLI version mismatch and the installed agent-skill copies. Plan reordered: gap 6 fix, then
+  the conversion, then the additions.
