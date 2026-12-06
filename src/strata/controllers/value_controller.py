@@ -611,25 +611,55 @@ class ValueSource:
 def value_sources(context: SolutionContext, environments: list[EnvironmentModel]) -> dict[tuple[str, str], ValueSource]:
     """The source of every key `environments` declare, keyed by `(kind, key)` with kind one of
     "variable"/"secret"/"feature": the last environment in merge order that declares it, as
-    `merge_environment_models()` picks the winning declaration. Reads documents only; contacts no store.
+    `merge_environment_models()` picks the winning declaration. Within that environment, the document of its
+    `extends` chain whose file declares the key, so the source is always the file to edit. Reads documents only;
+    contacts no store.
     """
-    index = context.controller.index
     sources: dict[tuple[str, str], ValueSource] = {}
     for environment in environments:
-        name = str(environment.meta.name)
-        entry = index.get(PlatformKind.ENVIRONMENT, name)
-        path = name
+        chain = _written_chain(context, str(environment.meta.name))
+        spec = environment.spec
+        for kind, items in (("variable", spec.variables), ("secret", spec.secrets), ("feature", spec.features)):
+            for item in items or []:
+                # The resolved environment holds its bases' keys too: the source is the first document of its
+                # `extends` chain, leaf first, whose file declares the key (the leaf when none does, a template's
+                # key filled in by a parameter set, say).
+                declaring = next((source for source, declared in chain if (kind, item.key) in declared), chain[0][0])
+                sources[(kind, item.key)] = declaring
+    return sources
+
+
+_VALUE_LISTS = (("variable", "variables"), ("secret", "secrets"), ("feature", "features"))
+
+
+def _written_chain(context: SolutionContext, name: str) -> list[tuple[ValueSource, set[tuple[str, str]]]]:
+    """Environment `name` and the bases it `extends`, leaf first: each one's `ValueSource` and the `(kind, key)` its
+    file declares. Read from the documents as written, since the index holds the leaf resolved (its bases' keys
+    folded in). A name nothing indexes is a chain of one declaring nothing."""
+    index = context.controller.index
+    chain: list[tuple[ValueSource, set[tuple[str, str]]]] = []
+    seen: set[str] = set()
+    current: str | None = name
+    while current is not None and current not in seen:
+        seen.add(current)
+        entry = index.get(PlatformKind.ENVIRONMENT, current)
+        path = current
+        declared: set[tuple[str, str]] = set()
+        following: str | None = None
         if entry is not None:
             try:
                 path = entry.source.relative_to(context.root).as_posix()
             except ValueError:
                 path = entry.source.as_posix()
-        source = ValueSource(kind=PlatformKind.ENVIRONMENT.value, name=name, path=path)
-        spec = environment.spec
-        for kind, items in (("variable", spec.variables), ("secret", spec.secrets), ("feature", spec.features)):
-            for item in items or []:
-                sources[(kind, item.key)] = source
-    return sources
+            spec = entry.as_written.model_dump(by_alias=True, mode="json").get("spec") or {}
+            for kind, field in _VALUE_LISTS:
+                for item in spec.get(field) or []:
+                    if isinstance(item, dict) and isinstance(item.get("key"), str):
+                        declared.add((kind, item["key"]))
+            following = spec.get("extends") if isinstance(spec.get("extends"), str) else None
+        chain.append((ValueSource(kind=PlatformKind.ENVIRONMENT.value, name=current, path=path), declared))
+        current = following
+    return chain
 
 
 def key_sources(context: SolutionContext, deployment_name: str, keys: list[str]) -> dict[str, ValueSource]:

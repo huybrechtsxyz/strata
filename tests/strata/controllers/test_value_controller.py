@@ -1914,6 +1914,33 @@ def test_key_sources_follows_resolve_values_kind_precedence(tmp_path):
     assert "GHOST" not in sources
 
 
+def test_a_key_inherited_through_extends_names_the_base_that_declares_it(tmp_path):
+    """The index holds `prd` resolved, with its base's keys folded in: the source is still the file to edit, the
+    base for a key only it declares, `prd` for one `prd` overrides. A secret's `declared_in` follows the same rule."""
+    root = _solution(tmp_path)
+    _write(
+        root,
+        "environments/base.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: environment\nmeta:\n  name: base\nspec:\n  partial: true\n"
+        "  variables:\n    - key: DB_HOST\n      store: constant\n      value: db.internal\n"
+        "    - key: REGION\n      store: constant\n      value: northeurope\n",
+    )
+    _write(
+        root,
+        "environments/prd.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: environment\nmeta:\n  name: prd\nspec:\n  extends: base\n"
+        "  variables:\n    - key: REGION\n      store: constant\n      value: westeurope\n",
+    )
+    _deployment(root, "app", environments=["prd"])
+
+    rows, _diagnostics = list_values(_context(root), "app", declared_only=True)
+
+    by_key = {row.key: row.source for row in rows}
+    assert (by_key["DB_HOST"].name, by_key["DB_HOST"].path) == ("base", "environments/base.yaml")
+    assert (by_key["REGION"].name, by_key["REGION"].path) == ("prd", "environments/prd.yaml")
+    assert key_sources(_context(root), "app", ["DB_HOST"])["DB_HOST"].name == "base"
+
+
 # ---------------------------------------------------------------------------
 # list_values() live mode (declared_only=False, the default) —
 # docs/design/values-secrets-command.md Phase 4.
