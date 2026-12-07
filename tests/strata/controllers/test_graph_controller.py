@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from strata.controllers.graph_controller import build_reference_graph
+from strata.controllers.graph_controller import build_nodes, build_reference_graph
 from strata.controllers.solution_context import open_solution
 
 MANIFEST = """apiVersion: strata.huybrechts.xyz/v2
@@ -162,3 +162,227 @@ def test_deployment_asset_binding_is_an_edge(tmp_path):
         ("spec.assets.0.asset", "contoso-api", True),
         ("spec.assets.1.asset", "ghost", False),
     }
+
+
+# ---------------------------------------------------------------------------
+# Resolved environments and tenants: the edges resolution drops (docs/design/graph-command.md, Edges)
+# ---------------------------------------------------------------------------
+
+_HEADER = "apiVersion: strata.huybrechts.xyz/v2\nkind: {kind}\nmeta:\n  name: {name}\n{meta}spec:\n{spec}"
+
+
+def _documents(tmp_path: Path, documents: list[tuple[str, str, str, str]]):
+    """Open a solution of `(kind, name, spec, meta)` documents, each in its own file."""
+    root = tmp_path / "sln"
+    root.mkdir()
+    (root / "strata.yaml").write_text(MANIFEST, encoding="utf-8")
+    for kind, name, spec, meta in documents:
+        text = _HEADER.format(kind=kind, name=name, meta=meta, spec=spec)
+        (root / f"{kind}-{name}.yaml").write_text(text, encoding="utf-8")
+    context = open_solution(root)
+    assert context.diagnostics.ok, context.diagnostics.messages()
+    return context
+
+
+def _edges_from(context, kind: str, name: str) -> list[tuple[str, str, str]]:
+    return [
+        (edge.location, edge.target_kind, edge.target_name)
+        for edge in build_reference_graph(context.controller.index)
+        if (edge.source_kind, edge.source_name) == (kind, name)
+    ]
+
+
+def test_a_resolved_environment_keeps_its_extends_edge(tmp_path):
+    """Resolution indexes `prd` without `extends`; the edge to its base is read from the file."""
+    context = _documents(
+        tmp_path,
+        [
+            ("environment", "base", "  partial: true\n", ""),
+            ("environment", "prd", "  extends: base\n", ""),
+        ],
+    )
+
+    assert _edges_from(context, "environment", "prd") == [("spec.extends", "environment", "base")]
+
+
+def test_a_resolved_environment_keeps_its_parameter_set_edges(tmp_path):
+    context = _documents(
+        tmp_path,
+        [
+            ("parameterset", "c1", "  values: { code: c1 }\n", ""),
+            ("environment", "prd", "  {}\n", "  params: { customer: c1 }\n"),
+        ],
+    )
+
+    assert _edges_from(context, "environment", "prd") == [("meta.params.customer", "parameterset", "c1")]
+
+
+def test_a_resolved_tenant_keeps_extends_and_reads_its_environments_once(tmp_path):
+    """`extends` comes from the file; `environments` from the resolved tenant, so no target is drawn twice."""
+    context = _documents(
+        tmp_path,
+        [
+            ("environment", "prd", "  {}\n", ""),
+            ("tenant", "base", "  partial: true\n  display_name: Base\n  geographies: [europe]\n", ""),
+            ("tenant", "acme", "  extends: base\n  environments: [prd]\n", ""),
+        ],
+    )
+
+    edges = _edges_from(context, "tenant", "acme")
+    assert ("spec.extends", "tenant", "base") in edges
+    assert [edge for edge in edges if edge[1] == "environment"] == [("spec.environments.0", "environment", "prd")]
+
+
+def test_a_template_tenant_names_its_environments_as_resolved_never_as_a_token(tmp_path):
+    """A template keeps `environments` untyped as written: the substituted name is the edge, not `${param:}`."""
+    context = _documents(
+        tmp_path,
+        [
+            ("parameterset", "c1", "  values: { env: prd }\n", ""),
+            ("environment", "prd", "  {}\n", ""),
+            (
+                "tenant",
+                "acme",
+                "  display_name: Acme\n  geographies: [europe]\n  environments: ['${param:customer.env}']\n",
+                "  params: { customer: c1 }\n",
+            ),
+        ],
+    )
+
+    edges = _edges_from(context, "tenant", "acme")
+    assert ("meta.params.customer", "parameterset", "c1") in edges
+    assert ("spec.environments.0", "environment", "prd") in edges
+    assert not [edge for edge in edges if "${" in edge[2]]
+
+
+def test_every_edge_today_is_found_through_an_annotated_field(tmp_path):
+    """`via` is `reference` for every edge until the conditional edges (store, pin, token) are built."""
+    context = open_solution(_solution(tmp_path))
+
+    edges = build_reference_graph(context.controller.index)
+
+    assert edges
+    assert {edge.via for edge in edges} == {"reference"}
+
+
+# ---------------------------------------------------------------------------
+# Conditional edges: store, token, pin (docs/design/graph-command.md, Edges)
+# ---------------------------------------------------------------------------
+
+
+def _conditional_solution(tmp_path: Path):
+    return _documents(
+        tmp_path,
+        [
+            ("artifact", "api", "  image_name: acme/api\n  image_tag: '1.0'\n", ""),
+            ("tenant", "acme", "  display_name: Acme\n  geographies: [europe]\n", ""),
+            (
+                "environment",
+                "prd",
+                "  variables:\n"
+                "    - key: API_TAG\n      store: artifact\n      value: api\n      field: image_tag\n"
+                "    - key: CODE\n      store: constant\n      value: '${value:tenant.acme.meta.name}'\n",
+                "",
+            ),
+            ("version", "rel", "  pins:\n    artifacts:\n      api: '2.0'\n      ghost: '1.0'\n", ""),
+        ],
+    )
+
+
+def test_conditional_edges_say_how_they_were_found(tmp_path):
+    context = _conditional_solution(tmp_path)
+
+    edges = {
+        (edge.source_name, edge.location, edge.target_kind, edge.target_name, edge.via, edge.resolved)
+        for edge in build_reference_graph(context.controller.index, conditional=True)
+    }
+
+    assert ("prd", "spec.variables.0.value", "artifact", "api", "store", True) in edges
+    assert ("prd", "spec.variables.1.value", "tenant", "acme", "token", True) in edges
+    assert ("rel", "spec.pins.artifacts.api", "artifact", "api", "pin", True) in edges
+    assert ("rel", "spec.pins.artifacts.ghost", "artifact", "ghost", "pin", False) in edges  # dangling, still drawn
+
+
+def test_conditional_edges_are_left_out_by_default(tmp_path):
+    """Reachability reads `build_reference_graph()` without them: a pin does not deploy what it names."""
+    context = _conditional_solution(tmp_path)
+
+    assert {edge.via for edge in build_reference_graph(context.controller.index)} <= {"reference"}
+
+
+def test_nodes_list_every_document_with_its_counts(tmp_path):
+    """A node with no edge is listed; a dangling target is not a node but its edge still counts as going out."""
+    root = _solution(tmp_path, provider="does-not-exist")
+    (root / "spare.yaml").write_text(PROVIDER.replace("azure-main", "spare"), encoding="utf-8")
+    context = open_solution(root)
+
+    index = context.controller.index
+    nodes = build_nodes(index, build_reference_graph(index))
+
+    assert [(n.kind, n.name, n.in_count, n.out_count) for n in nodes] == [
+        ("provider", "azure-main", 0, 0),
+        ("provider", "spare", 0, 0),
+        ("workspace", "main", 0, 1),
+    ]
+
+
+def test_node_counts_include_every_via_and_count_each_edge(tmp_path):
+    """Two pins naming the same artifact count twice; a pin counts like an annotated field."""
+    root = _solution(tmp_path)
+    (root / "artifact.yaml").write_text(
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: artifact\nmeta:\n  name: api\nspec:\n  image_name: acme/api\n",
+        encoding="utf-8",
+    )
+    for name in ("a", "b"):
+        (root / f"version-{name}.yaml").write_text(
+            f"apiVersion: strata.huybrechts.xyz/v2\nkind: version\nmeta:\n  name: {name}\n"
+            "spec:\n  pins:\n    artifacts:\n      api: '1.0'\n",
+            encoding="utf-8",
+        )
+    index = open_solution(root).controller.index
+
+    counts = {
+        (n.kind, n.name): (n.in_count, n.out_count)
+        for n in build_nodes(index, build_reference_graph(index, conditional=True))
+    }
+
+    assert counts[("artifact", "api")] == (2, 0)
+    assert counts[("version", "a")] == (0, 1)
+    assert counts[("provider", "azure-main")] == (1, 0)
+
+
+def test_a_template_environment_draws_the_store_name_its_parameter_set_fills_in(tmp_path):
+    """As written the name is `${param:}`; the resolved environment holds it filled in. The edge carries the name a
+    deployment would use and the location as written, and the base's variable is not drawn from `prd`."""
+    context = _documents(
+        tmp_path,
+        [
+            ("parameterset", "c1", "  values: { artifact: api }\n", ""),
+            ("artifact", "api", "  image_name: acme/api\n", ""),
+            ("artifact", "base-img", "  image_name: acme/base\n", ""),
+            (
+                "environment",
+                "base",
+                "  partial: true\n  variables:\n"
+                "    - { key: BASE_IMG, store: artifact, value: base-img, field: image_tag }\n",
+                "",
+            ),
+            (
+                "environment",
+                "prd",
+                "  extends: base\n  variables:\n"
+                "    - { key: IMG, store: artifact, value: '${param:customer.artifact}', field: image_tag }\n",
+                "  params: { customer: c1 }\n",
+            ),
+        ],
+    )
+
+    edges = [
+        (edge.location, edge.target_kind, edge.target_name, edge.via, edge.resolved)
+        for edge in build_reference_graph(context.controller.index, conditional=True)
+        if (edge.source_kind, edge.source_name) == ("environment", "prd") and edge.via != "reference"
+    ]
+
+    assert edges == [
+        ("spec.variables.0.value", "artifact", "api", "store", True),
+    ]

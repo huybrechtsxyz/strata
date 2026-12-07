@@ -12,12 +12,22 @@ metadata and value-walk `validate_references` uses) rather than re-deriving
 reference locations a second way — two independently-maintained walks over
 the same models is exactly the drift `reference_fields.py`'s own docstring
 describes replacing.
+
+An environment or tenant resolved through `extends` or `${param:}` is indexed
+as what resolution made of it, which no longer names its base or its parameter
+sets. Those edges are read from the document as written (`IndexEntry.written`);
+every other field from the resolved document, since a template keeps fields
+such as a tenant's `environments` untyped as written and names their targets
+only once its values are substituted.
 """
 
 from dataclasses import dataclass
 
+from strata.controllers.conditional_references import EdgeVia, conditional_references
 from strata.controllers.references import references_in
-from strata.controllers.solution_controller import DocumentIndex
+from strata.controllers.solution_controller import DocumentIndex, IndexEntry
+from strata.controllers.version_pins import services_by_name
+from strata.models.common_models import PlatformBaseModel, PlatformKind
 from strata.models.reference_fields import extract_references
 
 
@@ -28,6 +38,10 @@ class GraphEdge:
     `resolved` is computed against the index at build time rather than left
     for a consumer to re-derive — a tree view wants to colour a dangling
     reference immediately, not reimplement the lookup.
+
+    `via` says how the edge was found (`EdgeVia`), so a consumer can tell a
+    field that is always a reference from one that is a reference only by
+    what a sibling says, or a name inside a string.
     """
 
     source_kind: str
@@ -37,10 +51,44 @@ class GraphEdge:
     target_kind: str
     target_name: str
     resolved: bool
+    via: EdgeVia = "reference"
 
 
-def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
+@dataclass(frozen=True)
+class GraphNode:
+    """One indexed document, with how many edges leave it and point at it (docs/design/graph-command.md, Nodes).
+
+    Listed whether or not it has an edge, so a document nothing names and that names nothing is visible. A
+    dangling target is not a node: it is an edge with `resolved: false`.
+    """
+
+    kind: str
+    name: str
+    source_path: str
+    in_count: int
+    """Edges pointing at this document, whatever their `via`."""
+    out_count: int
+    """Edges this document declares, resolved or not, whatever their `via`."""
+
+
+__all__ = ["EdgeVia", "GraphEdge", "GraphNode", "build_nodes", "build_reference_graph"]
+
+
+def build_reference_graph(index: DocumentIndex, *, conditional: bool = False) -> list[GraphEdge]:
     """Return every cross-document reference edge in `index`.
+
+    With `conditional`, also the references no annotation carries
+    (`conditional_references`): `store: artifact` variables (`via="store"`),
+    `${artifact:}` and `${value:}` tokens (`token`) and version pins (`pin`),
+    each read from the document as written; a `store` name a parameter set
+    fills in is read from the resolved document. Off by default: reachability
+    (`document_reachability`) reads the annotated edges only, since a pin
+    does not deploy what it names, and it follows `${value:}` tokens itself.
+
+    For a resolved environment or tenant, the fields resolution empties
+    (`extends`, `meta.params`) are read from the document as written, so the
+    edge to its base and to its parameter sets is drawn; every other field is
+    read from the resolved document, as for any other document.
 
     Remote references (`RemoteReference`, `rule.kind is None`) are omitted —
     a remote names an entry in the solution manifest, not a document in this
@@ -60,20 +108,69 @@ def build_reference_graph(index: DocumentIndex) -> list[GraphEdge]:
         where they were found.
     """
     edges: list[GraphEdge] = []
+    services = services_by_name(index) if conditional else {}
     for entry in index.all():
-        for rule in extract_references(type(entry.model)):
-            if rule.kind is None:
-                continue
-            for location, name in references_in(entry.model, rule.path):
-                edges.append(
-                    GraphEdge(
-                        source_kind=entry.ref.kind.value,
-                        source_name=entry.ref.name,
-                        source_path=str(entry.source),
-                        location=location,
-                        target_kind=rule.kind.value,
-                        target_name=name,
-                        resolved=name in index.names_of(rule.kind),
-                    )
-                )
+        found = _references(entry.model)
+        if entry.written is not None:
+            # The fields resolution emptied: named as written, nothing in the resolved document.
+            filled = {path for path, _kind, _location, _name in found}
+            found += [ref for ref in _references(entry.written) if ref[0] not in filled]
+        for _path, kind, location, name in found:
+            edges.append(_edge(index, entry, location, kind.value, name, "reference"))
+        if conditional:
+            resolved = entry.model if entry.written is not None else None
+            for reference in conditional_references(entry.as_written, services, resolved=resolved):
+                edges.append(_edge(index, entry, reference.location, reference.kind, reference.name, reference.via))
     return edges
+
+
+def build_nodes(index: DocumentIndex, edges: list[GraphEdge]) -> list[GraphNode]:
+    """Every indexed document, sorted by kind and name, with its in/out counts over `edges`.
+
+    An edge counts once per occurrence: a document naming the same target from two fields counts twice, as
+    `graph edges` lists it twice.
+    """
+    ins: dict[tuple[str, str], int] = {}
+    outs: dict[tuple[str, str], int] = {}
+    for edge in edges:
+        outs[(edge.source_kind, edge.source_name)] = outs.get((edge.source_kind, edge.source_name), 0) + 1
+        if edge.resolved:
+            ins[(edge.target_kind, edge.target_name)] = ins.get((edge.target_kind, edge.target_name), 0) + 1
+    entries = sorted(index.all(), key=lambda entry: (entry.ref.kind.value, entry.ref.name))
+    return [
+        GraphNode(
+            kind=entry.ref.kind.value,
+            name=entry.ref.name,
+            source_path=str(entry.source),
+            in_count=ins.get((entry.ref.kind.value, entry.ref.name), 0),
+            out_count=outs.get((entry.ref.kind.value, entry.ref.name), 0),
+        )
+        for entry in entries
+    ]
+
+
+def _references(model: PlatformBaseModel) -> list[tuple[str, PlatformKind, str, str]]:
+    """`(rule path, target kind, location, name)` of every document reference `model` holds, in field order."""
+    return [
+        (rule.path, rule.kind, location, name)
+        for rule in extract_references(type(model))
+        if rule.kind is not None
+        for location, name in references_in(model, rule.path)
+    ]
+
+
+_KIND_VALUES = frozenset(kind.value for kind in PlatformKind)
+
+
+def _edge(index: DocumentIndex, entry: IndexEntry, location: str, kind: str, name: str, via: EdgeVia) -> GraphEdge:
+    """An edge from `entry`. A `${value:}` token may name a kind strata does not know: never resolved."""
+    return GraphEdge(
+        source_kind=entry.ref.kind.value,
+        source_name=entry.ref.name,
+        source_path=str(entry.source),
+        location=location,
+        target_kind=kind,
+        target_name=name,
+        resolved=kind in _KIND_VALUES and name in index.names_of(PlatformKind(kind)),
+        via=via,
+    )

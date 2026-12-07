@@ -10,7 +10,7 @@ Documents are found by kind and name ([ADR-0015](../decisions/0015-solution-mani
 without a check such a document is invisible: a module whose namespace reference was misspelled simply never
 deploys.
 
-`strata validate` reports such documents as **information**, with a hint, and `strata graph --unreferenced` lists
+`strata validate` reports such documents as **information**, with a hint, and `strata graph unreferenced` lists
 every cleanup candidate in one place. Information, not a warning: a document staged for a deployment still to come is
 legitimate, and `--strict` must not fail on it. The code is
 [document_reachability.py](../../src/strata/controllers/document_reachability.py), run from `run_semantic_checks()`.
@@ -19,10 +19,16 @@ legitimate, and `--strict` must not fail on it. The code is
 
 From every deployable deployment (not a partial base, has a workspace, resolved through `extends`), following:
 
-- every `References` field: the edges `build_reference_graph()` builds and `strata graph` draws;
+- every `References` field: the `reference` edges `build_reference_graph()` builds and `strata graph edges` draws
+  (not its `store`, `token` or `pin` edges: a pin does not deploy what it names), with a resolved
+  environment's or tenant's `extends` read from its file (resolution drops it), so a full environment that only a
+  reached environment extends is reached too;
 - the resolved deployment's own fields, because a deployment template's references exist only once its values are
   substituted;
 - every `${value:kind.name...}` token in a reached document, which reads another document by name.
+
+`strata graph reach DEPLOYMENT` runs this walk from one deployment and lists what it reaches
+([graph-command.md](graph-command.md#reach)).
 
 ## `document_unreferenced`
 
@@ -43,10 +49,12 @@ base by mistake. It is read from the documents as written (`IndexEntry.as_writte
 resolved environments and tenants, which no longer carry `extends`. In a chain, only the unused end is reported: a
 base extended by another base counts as extended.
 
-## `strata graph --unreferenced`
+## `strata graph unreferenced`
 
 Every cleanup candidate as one list, one line per document with the reason and the file. JSON
-`data.unreferenced[]` has `kind`, `name`, `path` and `reason`:
+`data.unreferenced[]` has `kind`, `name`, `path` (relative to the solution root), `source_path` (absolute) and
+`reason`. Until `strata graph` became a group (ADR-0069) this was `strata graph --unreferenced`, and `path` was
+absolute.
 
 | `reason`                | Console                                                    | The `strata validate` finding                                   |
 | ----------------------- | ---------------------------------------------------------- | --------------------------------------------------------------- |
@@ -70,6 +78,8 @@ resolves deployment chains only.
   reported, and the hint says this case exists; an annotation (`strata.unreferenced: ok`, say) waits for a real case.
 
 ## Related Decisions
+
+- [graph-command.md](graph-command.md) — the rest of `strata graph`: edges, queries, nodes and reach.
 
 - [ADR-0015](../decisions/0015-solution-manifest-and-document-discovery.md) — documents are found by kind and name,
   so a name nothing uses is invisible without this check.

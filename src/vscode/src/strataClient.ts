@@ -55,19 +55,51 @@ export interface Envelope<T> {
     data: T;
 }
 
-/** One edge from `strata graph`'s `data.edges` — mirrors `GraphEdge` in graph_controller.py. */
+/** One edge from `strata graph edges`'s `data.edges` — mirrors `GraphEdge` in graph_controller.py. */
 export interface GraphEdge {
     source_kind: string;
     source_name: string;
+    /** Absolute. */
     source_path: string;
+    /** The source file relative to the solution root; absent from a CLI before `strata graph` became a group. */
+    path?: string;
     location: string;
     target_kind: string;
     target_name: string;
     resolved: boolean;
+    /**
+     * How the edge was found: an annotated field (`reference`), a `store: artifact` variable (`store`), a version
+     * pin (`pin`) or a `${value:}`/`${artifact:}` token (`token`). Absent from an older CLI; treat as
+     * `reference`.
+     */
+    via?: GraphEdgeVia;
 }
+
+export type GraphEdgeVia = 'reference' | 'store' | 'pin' | 'token';
 
 export interface GraphData {
     edges: GraphEdge[];
+}
+
+/**
+ * Why `strata graph unreferenced` lists a document: reached by no deployment, a partial base nothing extends, a
+ * version document no deployment lists, an artifact no document names. A newer CLI may add one; show it as written.
+ */
+export type UnreferencedReason = 'unreferenced' | 'base_unused' | 'version_unlisted' | 'artifact_unreferenced';
+
+/** One `strata graph unreferenced` row: a cleanup candidate. */
+export interface UnreferencedRow {
+    kind: string;
+    name: string;
+    /** Relative to the solution root; an older CLI (`graph --unreferenced`) gave the absolute path here. */
+    path: string;
+    /** Absolute; absent from an older CLI. */
+    source_path?: string;
+    reason: UnreferencedReason | string;
+}
+
+export interface UnreferencedData {
+    unreferenced: UnreferencedRow[];
 }
 
 /** One `strata deploy list` row (`DeploymentSummary` in deployment_resolution.py). */
@@ -284,9 +316,53 @@ export class StrataClient {
         return this.run<Record<string, never>>(['validate', ...(path ? [path] : [])]);
     }
 
-    /** `strata graph [path]` — every cross-document reference, resolved or not. */
+    /**
+     * `strata graph edges [--path path]` — every cross-document reference, resolved or not.
+     *
+     * The extension is versioned apart from the CLI and runs whatever `strata` it finds, so the CLI may predate
+     * `strata graph` becoming a group (ADR-0069). Such a CLI reads `edges` as its positional PATH and still answers
+     * with an envelope, whose `command` is `graph` rather than `graph edges`: then the old form is asked instead.
+     * Given a path, such a CLI rejects `--path` before printing any envelope: that failure is tried against the old
+     * form too. One extra call, only against an old CLI, and no version number to keep in step.
+     */
     async graph(path?: string): Promise<Envelope<GraphData>> {
-        return this.run<GraphData>(['graph', ...(path ? [path] : [])]);
+        return this.withLegacyFallback<GraphData>(
+            ['graph', 'edges', ...(path ? ['--path', path] : [])],
+            ['graph', ...(path ? [path] : [])],
+        );
+    }
+
+    /**
+     * `strata graph unreferenced [--path path]` — the documents nothing uses (cleanup candidates).
+     *
+     * Against a CLI from before ADR-0069 the same fallback as `graph()`: it reads `unreferenced` as its PATH and
+     * answers with `command: 'graph'`, so the old `graph --unreferenced` is asked instead.
+     */
+    async unreferenced(path?: string): Promise<Envelope<UnreferencedData>> {
+        return this.withLegacyFallback<UnreferencedData>(
+            ['graph', 'unreferenced', ...(path ? ['--path', path] : [])],
+            ['graph', '--unreferenced', ...(path ? [path] : [])],
+        );
+    }
+
+    /**
+     * Ask `current`; ask `legacy` (the form before ADR-0069) when the answer comes from an old CLI: an envelope
+     * whose `command` is `graph`, or a failure with no envelope at all (an old CLI rejecting `--path`). When the
+     * legacy form fails too, the first failure is the one reported: against a new CLI it is the real one.
+     */
+    private async withLegacyFallback<T>(current: string[], legacy: string[]): Promise<Envelope<T>> {
+        let envelope: Envelope<T>;
+        try {
+            envelope = await this.run<T>(current);
+        } catch (err) {
+            if (!(err instanceof StrataCLIError)) throw err;
+            try {
+                return await this.run<T>(legacy);
+            } catch {
+                throw err;
+            }
+        }
+        return envelope.command === 'graph' ? this.run<T>(legacy) : envelope;
     }
 
     /** `strata sln update` — rewrites `.strata/` and creates missing scaffold files; never overwrites a user-owned one. */

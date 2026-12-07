@@ -591,6 +591,97 @@ def _resolve_store_value(
     return value
 
 
+@dataclass(frozen=True)
+class ValueSource:
+    """The document whose declaration of a key is the one a deployment uses.
+
+    Values are declared only in environments. A deployment's environments are merged in order (a tenant's first,
+    then the deployment's own, `merge_environment_models()`), and a later declaration of the same key replaces an
+    earlier one, so the source is the last environment in that order that declares the key.
+    """
+
+    kind: str
+    """The source document's kind: always "environment" today."""
+    name: str
+    """Its `meta.name`."""
+    path: str
+    """Its file, relative to the solution root (absolute when the file is outside it)."""
+
+
+def value_sources(context: SolutionContext, environments: list[EnvironmentModel]) -> dict[tuple[str, str], ValueSource]:
+    """The source of every key `environments` declare, keyed by `(kind, key)` with kind one of
+    "variable"/"secret"/"feature": the last environment in merge order that declares it, as
+    `merge_environment_models()` picks the winning declaration. Within that environment, the document of its
+    `extends` chain whose file declares the key, so the source is always the file to edit. Reads documents only;
+    contacts no store.
+    """
+    sources: dict[tuple[str, str], ValueSource] = {}
+    for environment in environments:
+        chain = _written_chain(context, str(environment.meta.name))
+        spec = environment.spec
+        for kind, items in (("variable", spec.variables), ("secret", spec.secrets), ("feature", spec.features)):
+            for item in items or []:
+                # The resolved environment holds its bases' keys too: the source is the first document of its
+                # `extends` chain, leaf first, whose file declares the key (the leaf when none does, a template's
+                # key filled in by a parameter set, say).
+                declaring = next((source for source, declared in chain if (kind, item.key) in declared), chain[0][0])
+                sources[(kind, item.key)] = declaring
+    return sources
+
+
+_VALUE_LISTS = (("variable", "variables"), ("secret", "secrets"), ("feature", "features"))
+
+
+def _written_chain(context: SolutionContext, name: str) -> list[tuple[ValueSource, set[tuple[str, str]]]]:
+    """Environment `name` and the bases it `extends`, leaf first: each one's `ValueSource` and the `(kind, key)` its
+    file declares. Read from the documents as written, since the index holds the leaf resolved (its bases' keys
+    folded in). A name nothing indexes is a chain of one declaring nothing."""
+    index = context.controller.index
+    chain: list[tuple[ValueSource, set[tuple[str, str]]]] = []
+    seen: set[str] = set()
+    current: str | None = name
+    while current is not None and current not in seen:
+        seen.add(current)
+        entry = index.get(PlatformKind.ENVIRONMENT, current)
+        path = current
+        declared: set[tuple[str, str]] = set()
+        following: str | None = None
+        if entry is not None:
+            try:
+                path = entry.source.relative_to(context.root).as_posix()
+            except ValueError:
+                path = entry.source.as_posix()
+            spec = entry.as_written.model_dump(by_alias=True, mode="json").get("spec") or {}
+            for kind, field in _VALUE_LISTS:
+                for item in spec.get(field) or []:
+                    if isinstance(item, dict) and isinstance(item.get("key"), str):
+                        declared.add((kind, item["key"]))
+            following = spec.get("extends") if isinstance(spec.get("extends"), str) else None
+        chain.append((ValueSource(kind=PlatformKind.ENVIRONMENT.value, name=current, path=path), declared))
+        current = following
+    return chain
+
+
+def key_sources(context: SolutionContext, deployment_name: str, keys: list[str]) -> dict[str, ValueSource]:
+    """The source of each of `keys` for `deployment_name`, for `values get`. A key declared as more than one kind
+    takes the kind `resolve_values()` resolves: secret, then feature, then variable. A key no reachable environment
+    declares is left out (`resolve_values()` reports it as `unknown_value_key`).
+
+    Raises:
+        UsageError: `deployment_name` does not name a real deployment.
+    """
+    deployment = resolve_deployment(context, deployment_name)
+    sources = value_sources(context, reachable_environments(context, deployment))
+    found: dict[str, ValueSource] = {}
+    for key in keys:
+        for kind in ("secret", "feature", "variable"):
+            source = sources.get((kind, key))
+            if source is not None:
+                found[key] = source
+                break
+    return found
+
+
 def secret_records(
     context: SolutionContext, environments: list[EnvironmentModel], secrets: dict[str, SecretStoreModel]
 ) -> dict[str, dict[str, Any]]:
@@ -607,17 +698,9 @@ def secret_records(
     that is the one named, as the path of its file relative to the solution root.
     """
     resolvers = _Resolvers(context.controller.index)
-    declared_in: dict[str, str] = {}
-    for environment in environments:
-        entry = context.controller.index.get(PlatformKind.ENVIRONMENT, environment.meta.name)
-        where = str(environment.meta.name)
-        if entry is not None:
-            try:
-                where = entry.source.relative_to(context.root).as_posix()
-            except ValueError:
-                where = entry.source.as_posix()
-        for secret in environment.spec.secrets or []:
-            declared_in[secret.key] = where
+    declared_in = {
+        key: source.path for (kind, key), source in value_sources(context, environments).items() if kind == "secret"
+    }
 
     records: dict[str, dict[str, Any]] = {}
     for key, store in secrets.items():
@@ -665,15 +748,21 @@ class DeclaredValueRow:
     """`"{type}/{length}"` when the secret has a `generate:` spec, else `None`."""
     rotate: str | None = None
     """`"{max_age}d/{policy}"` when the secret has a `rotate:` spec, else `None`."""
+    source: ValueSource | None = None
+    """The environment whose declaration this is (`value_sources()`)."""
 
 
-def _declared_variable_row(item: VariableStoreModel) -> DeclaredValueRow:
+def _declared_variable_row(item: VariableStoreModel, source: ValueSource | None) -> DeclaredValueRow:
     return DeclaredValueRow(
-        key=item.key, kind="variable", store=item.store.value, value_ref=None if item.value is None else str(item.value)
+        key=item.key,
+        kind="variable",
+        store=item.store.value,
+        value_ref=None if item.value is None else str(item.value),
+        source=source,
     )
 
 
-def _declared_secret_row(item: SecretStoreModel) -> DeclaredValueRow:
+def _declared_secret_row(item: SecretStoreModel, source: ValueSource | None) -> DeclaredValueRow:
     return DeclaredValueRow(
         key=item.key,
         kind="secret",
@@ -681,12 +770,17 @@ def _declared_secret_row(item: SecretStoreModel) -> DeclaredValueRow:
         value_ref=None if item.value is None else str(item.value),
         generate=f"{item.generate.type.value}/{item.generate.length}" if item.generate else None,
         rotate=f"{item.rotate.max_age}d/{item.rotate.policy.value}" if item.rotate else None,
+        source=source,
     )
 
 
-def _declared_feature_row(item: FeatureStoreModel) -> DeclaredValueRow:
+def _declared_feature_row(item: FeatureStoreModel, source: ValueSource | None) -> DeclaredValueRow:
     return DeclaredValueRow(
-        key=item.key, kind="feature", store=item.store.value, value_ref=None if item.value is None else str(item.value)
+        key=item.key,
+        kind="feature",
+        store=item.store.value,
+        value_ref=None if item.value is None else str(item.value),
+        source=source,
     )
 
 
@@ -719,13 +813,10 @@ def list_values(
       rows always carry `store` regardless), `unresolved_only` filters the
       returned rows to failures only.
 
-    `--trace` (v1's merge-provenance display) is **not** built in either
-    mode — v2 has no merge-provenance tracking at all yet (confirmed: no
-    `deployment_service.get_merge_provenance()`-equivalent exists;
-    `merge_environment_models()` returns only the final winning store per
-    key, not which environment file it came from). Adding `--trace` needs
-    that tracking built first, a separate effort from "reuse `resolve()`
-    per key" — out of scope here.
+    Every row in both modes carries `source`: the environment whose
+    declaration won the merge (`value_sources()`). Only the winner — the
+    environments whose declarations it replaced are not listed (v1's
+    `--trace` showed the whole chain; not built).
 
     Args:
         context: An already-`require_valid()`-ed solution.
@@ -758,20 +849,28 @@ def list_values(
     deployment = resolve_deployment(context, deployment_name)
     environments = reachable_environments(context, deployment)
     variables, secrets, features = merge_environment_models(environments)
+    sources = value_sources(context, environments)
 
     if declared_only:
         rows: list[DeclaredValueRow] = []
         if type_filter in (None, "variables"):
-            rows.extend(_declared_variable_row(item) for item in variables.values())
+            rows.extend(_declared_variable_row(item, sources.get(("variable", key))) for key, item in variables.items())
         if type_filter in (None, "secrets"):
-            rows.extend(_declared_secret_row(item) for item in secrets.values())
+            rows.extend(_declared_secret_row(item, sources.get(("secret", key))) for key, item in secrets.items())
         if type_filter in (None, "features"):
-            rows.extend(_declared_feature_row(item) for item in features.values())
+            rows.extend(_declared_feature_row(item, sources.get(("feature", key))) for key, item in features.items())
         rows.sort(key=lambda row: (row.kind, row.key))
         return rows, Diagnostics()
 
     return _list_values_live(
-        context, deployment, variables, secrets, features, type_filter=type_filter, unresolved_only=unresolved_only
+        context,
+        deployment,
+        variables,
+        secrets,
+        features,
+        sources,
+        type_filter=type_filter,
+        unresolved_only=unresolved_only,
     )
 
 
@@ -793,6 +892,8 @@ class ValueListRow:
     value: str | None
     ok: bool
     reason: str | None = None
+    source: ValueSource | None = None
+    """The environment whose declaration this is (`value_sources()`)."""
 
 
 def _list_values_live(
@@ -801,6 +902,7 @@ def _list_values_live(
     variables: dict[str, VariableStoreModel],
     secrets: dict[str, SecretStoreModel],
     features: dict[str, FeatureStoreModel],
+    sources: dict[tuple[str, str], ValueSource],
     *,
     type_filter: str | None,
     unresolved_only: bool,
@@ -824,6 +926,7 @@ def _list_values_live(
 
     rows: list[ValueListRow] = []
     for kind, key, store in items:
+        source = sources.get((kind, key))
         if isinstance(store, VariableStoreModel) and store.store == VariableStoreType.ARTIFACT:
             assert store.field is not None  # guaranteed by validate_field_only_on_artifact_store
             artifact_value = resolve_artifact_field(context, deployment, str(store.value), store.field)
@@ -832,9 +935,15 @@ def _list_values_live(
                     f"'store: artifact' references '{store.value}', which is not a known artifact in this solution."
                 )
                 diagnostics.error(f"'{key}': {reason}", location=key, code="value_resolution_failed")
-                rows.append(ValueListRow(key=key, kind=kind, store="artifact", value=None, ok=False, reason=reason))
+                rows.append(
+                    ValueListRow(
+                        key=key, kind=kind, store="artifact", value=None, ok=False, reason=reason, source=source
+                    )
+                )
                 continue
-            rows.append(ValueListRow(key=key, kind=kind, store="artifact", value=artifact_value, ok=True))
+            rows.append(
+                ValueListRow(key=key, kind=kind, store="artifact", value=artifact_value, ok=True, source=source)
+            )
             continue
 
         try:
@@ -842,12 +951,20 @@ def _list_values_live(
         except ValueResolutionError as exc:
             diagnostics.error(f"'{key}': {exc}", location=key, code="value_resolution_failed")
             rows.append(
-                ValueListRow(key=key, kind=kind, store=store.store.value, value=None, ok=False, reason=str(exc))
+                ValueListRow(
+                    key=key,
+                    kind=kind,
+                    store=store.store.value,
+                    value=None,
+                    ok=False,
+                    reason=str(exc),
+                    source=source,
+                )
             )
             continue
 
         rendered = mask_secret(value) if kind == "secret" else value
-        rows.append(ValueListRow(key=key, kind=kind, store=store.store.value, value=rendered, ok=True))
+        rows.append(ValueListRow(key=key, kind=kind, store=store.store.value, value=rendered, ok=True, source=source))
 
     if unresolved_only:
         rows = [row for row in rows if not row.ok]

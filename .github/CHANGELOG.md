@@ -8,6 +8,22 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`strata graph edges` draws every reference a document makes, and says how it was found.** Besides the fields that always name a document (`via: reference`), it now draws a `store: artifact` variable to its artifact (`store`), an `${artifact:}` or `${value:}` token to the document it reads (`token`), and a version pin to the module, artifact or asset it pins (`pin`; an `images` pin through the module that runs the service, `remotes` left out). JSON edges carry `via`; the console tags such an edge `[store]`, `[token]` or `[pin]` and leaves a `reference` edge unmarked. `strata validate` and `graph unreferenced` are unchanged: a pin does not make what it names deployed. How to use the graph before a change: [find-what-uses-a-document.md](../docs/how-to/find-what-uses-a-document.md).
+- **`strata graph edges` answers questions.** `--to KIND[/NAME]` keeps the edges pointing at a document or kind ("what uses this artifact?"), `--from KIND[/NAME]` those leaving it, `--depth N` follows them N levels (forward from `--from`, backward from `--to`), and `--via` keeps only edges found one way (repeatable); `--via` applies before the walk. JSON edges gain `depth` when `--from` or `--to` is given. An unknown kind exits 2; a document nothing matches is the information `graph_query_unmatched`.
+- **`strata graph reach DEPLOYMENT`: everything one deployment deploys.** The walk `strata validate` judges `document_unreferenced` by, for one deployment (partial ones too): its resolved chain, the references of what it reaches and their `${value:}` tokens, not pins. JSON `data.reached[]` rows carry `kind`, `name`, `path`, `source_path` and `resolved` (`false`: a name nothing indexes).
+- **`strata graph nodes`: every document with its edge counts.** One row per document, including one with no edge: `kind`, `name`, `path`, `source_path`, `in` (edges pointing at it) and `out` (edges it declares, resolved or not), counted over every edge `graph edges` shows, whatever its `via`. A reference that does not resolve is not a node; it stays an edge with `resolved: false`.
+- **`strata values` names the environment each value is declared in.** `values list` rows (live and `--declared-only`) and `values get` carry `source`: the environment whose declaration the deployment uses (the last one in merge order, a tenant's environments before the deployment's own), or, for a key it inherits through `extends`, the base that declares it, with its file relative to the solution root: always the file to edit. Always in `--output json` (`source` on each row; `data.sources` beside `data.results` for `values get`); on the console, `--show-source` adds the file, for `values get` in `--format table` only, so `raw`, `env` and `export` stay values only.
+
+### Changed
+
+- **`strata graph` is a command group (breaking; [ADR-0069](../docs/decisions/0069-strata-graph-becomes-a-command-group.md)).** `strata graph PATH` is now `strata graph edges --path PATH`, and `strata graph --unreferenced` is now `strata graph unreferenced [--path PATH]`; output and exit codes are otherwise unchanged. The old forms (`graph PATH`, `graph -o json`, `graph --unreferenced` and bare `strata graph`) exit 2 with a message naming the command to run instead; `strata graph --help` lists the subcommands. JSON rows gain `path`, the file relative to the solution root, beside the absolute `source_path`; on `graph unreferenced`, `path` was absolute and is now relative (`source_path` holds the absolute one). The envelope's `command` is `graph edges` or `graph unreferenced`. The VS Code extension asks `graph edges`, and falls back to `strata graph` for an older CLI. Refresh a solution's agent skill (`.claude/skills/strata/SKILL.md`) with `strata sln update`; a copy without strata's marker is the team's to edit.
+
+### Fixed
+
+- **`strata graph` draws an environment's or tenant's `extends`.** Resolution indexes these documents without `extends`, so the edge to their base was missing, and the Graph view did not show it. The same edge feeds reachability: a full (not `partial`) environment that only a reached environment extends is no longer reported as `document_unreferenced` by `strata validate` or listed by `strata graph unreferenced`.
+
 ## [2.15.1] - 2026-12-04
 
 ### Added

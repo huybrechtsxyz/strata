@@ -36,10 +36,15 @@ The extension rebuilt for strata v2. It replaces 1.x on the same Marketplace lis
   **Strata: Validate Solution**; findings are grouped by source file and shown in the Problems
   panel, with the reported field path resolved to a line via a dotted-path heuristic
   (`fieldLocation.ts`).
-- **Graph view** — a "Graph" tree view (Strata Activity Bar container) backed by `strata graph`:
-  one entry per document, expanding to the references it declares; unresolved references are
-  flagged. **Strata: Refresh Graph** re-runs it; clicking a reference opens its declaring file at
-  that field via **Strata: Open Reference Location**.
+- **Graph view** — a "Graph" tree view (Strata Activity Bar container) backed by
+  `strata graph edges`: one entry per document, expanding to the references it declares; unresolved
+  references are flagged. A CLI from before `strata graph` became a group (2.15 and earlier) is
+  recognised from its answer and asked with `strata graph` instead. **Strata: Refresh Graph** re-runs it; clicking a reference opens its declaring file at
+  that field via **Strata: Open Reference Location**. A reference that is not an always-a-reference field is
+  tagged and coloured by how it was found (`store`, `token` or `pin`), and its tooltip says what that means. An
+  **Unreferenced** group at the top lists the documents nothing uses (`strata graph unreferenced`), each with
+  the reason, opening its file on click; against a CLI from before the group it asks `strata graph
+  --unreferenced`, and when the list cannot be had the group is left out.
 - **Status bar** — shows the CLI version once resolved, or the reason it couldn't be (CLI not
   found, or any other failure), from a single `strata version` call.
 - **Deployment selector** — a status bar item and **Strata: Select Deployment**, backed by

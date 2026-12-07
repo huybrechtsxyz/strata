@@ -17,8 +17,9 @@ solution context (and would close an import cycle through `solution_context.py`)
 candidates.
 """
 
-from typing import Any, cast
+from typing import cast
 
+from strata.controllers.conditional_references import pin_references, store_references, token_references
 from strata.controllers.effective_images import effective_images
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.solution_controller import DocumentIndex
@@ -27,11 +28,9 @@ from strata.models.artifact_model import ArtifactModel
 from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import AnyDeploymentModel
 from strata.models.module_model import ModuleModel
-from strata.models.store_model import VariableStoreType
 from strata.models.version_model import VersionModel
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import StrataError
-from strata.utils.value_tokens import referenced_artifact_keys, split_artifact_token_key
 
 
 def used_artifacts(context: SolutionContext) -> set[str] | None:
@@ -80,32 +79,19 @@ def referenced_artifacts(index: DocumentIndex) -> dict[str, list[str]]:
             continue
         dumped = model.model_dump(by_alias=True, mode="json")
         dumped.pop("meta", None)
-        for key in referenced_artifact_keys(dumped):
-            add(split_artifact_token_key(key)[0], f"token:{kind.value}/{name}")
-        for key, value in _artifact_variables(dumped):
-            add(value, f"variable:{key}")
+        # The walks the graph draws its `token` and `store` edges from (`conditional_references`).
+        for reference in token_references(dumped, "artifact"):
+            add(reference.name, f"token:{kind.value}/{name}")
+        for reference in store_references(dumped):
+            add(reference.name, f"variable:{reference.detail}")
         if isinstance(model, ModuleModel):
             for service in model.spec.services or []:
                 if service.artifact is not None:
                     add(str(service.artifact), f"service:{name}/{service.name}")
         if isinstance(model, VersionModel):
-            for category, target, _pin in model.spec.pins.iter_pins():
-                if category == "artifacts":
-                    add(target, f"pin:{name}")
-    return found
-
-
-def _artifact_variables(node: Any) -> list[tuple[str, str]]:
-    """`(key, artifact)` of every `store: artifact` variable anywhere in a dumped document."""
-    found: list[tuple[str, str]] = []
-    if isinstance(node, dict):
-        if node.get("store") == VariableStoreType.ARTIFACT.value and isinstance(node.get("value"), str):
-            found.append((str(node.get("key")), node["value"]))
-        for value in node.values():
-            found.extend(_artifact_variables(value))
-    elif isinstance(node, list):
-        for item in node:
-            found.extend(_artifact_variables(item))
+            for reference in pin_references(model, {}):
+                if reference.kind == PlatformKind.ARTIFACT.value:
+                    add(reference.name, f"pin:{name}")
     return found
 
 

@@ -12,6 +12,7 @@ from strata.controllers.solution_context import open_solution
 from strata.controllers.value_controller import (
     build_value_references,
     is_direct_store,
+    key_sources,
     list_values,
     reachable_environments,
     resolve_artifact,
@@ -1839,6 +1840,105 @@ def test_list_values_declared_only_empty_environment_returns_no_rows(tmp_path):
 
     assert rows == []
     assert diagnostics.ok
+
+
+def test_list_values_rows_name_the_environment_that_declares_each_key(tmp_path):
+    root = _solution(tmp_path)
+    _full_environment(root)
+    _deployment(root, "app", environments=["prd"])
+
+    for declared_only in (True, False):
+        rows, _diagnostics = list_values(_context(root), "app", declared_only=declared_only)
+        for row in rows:
+            assert row.source is not None
+            assert (row.source.kind, row.source.name, row.source.path) == (
+                "environment",
+                "prd",
+                "environments/prd.yaml",
+            )
+
+
+def test_list_values_source_is_the_last_environment_in_merge_order(tmp_path):
+    """Two environments declare REGION: the later one wins the merge, so it is the source; a key only the
+    first declares keeps the first as its source."""
+    root = _solution(tmp_path)
+    _environment(
+        root,
+        "base",
+        variables=[
+            {"key": "REGION", "store": "constant", "value": "northeurope"},
+            {"key": "TIER", "store": "constant", "value": "std"},
+        ],
+    )
+    _environment(root, "prd", variables=[{"key": "REGION", "store": "constant", "value": "westeurope"}])
+    _deployment(root, "app", environments=["base", "prd"])
+
+    rows, _diagnostics = list_values(_context(root), "app")
+
+    by_key = {row.key: row for row in rows}
+    assert by_key["REGION"].value == "westeurope"
+    assert by_key["REGION"].source.name == "prd"
+    assert by_key["TIER"].source.name == "base"
+
+
+def test_list_values_source_of_a_tenant_environment_overridden_by_the_deployment(tmp_path):
+    """A tenant's environments merge before the deployment's own, so the deployment's declaration is the source."""
+    root = _solution(tmp_path)
+    _environment(root, "tenant-env", variables=[{"key": "REGION", "store": "constant", "value": "northeurope"}])
+    _environment(root, "prd", variables=[{"key": "REGION", "store": "constant", "value": "westeurope"}])
+    _write(
+        root,
+        "tenant.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: tenant\nmeta:\n  name: contoso\n"
+        "spec:\n  display_name: Contoso\n  geographies: [europe]\n  environments:\n    - tenant-env\n",
+    )
+    _deployment(root, "app", tenant="contoso", environments=["prd"])
+
+    rows, _diagnostics = list_values(_context(root), "app")
+
+    region = next(row for row in rows if row.key == "REGION")
+    assert region.value == "westeurope"
+    assert region.source.name == "prd"
+
+
+def test_key_sources_follows_resolve_values_kind_precedence(tmp_path):
+    """A key declared as both a variable and a secret resolves as the secret, so its source is the secret's."""
+    root = _solution(tmp_path)
+    _environment(root, "base", secrets=[{"key": "TOKEN", "store": "constant", "value": "s3cret"}])
+    _environment(root, "prd", variables=[{"key": "TOKEN", "store": "constant", "value": "plain"}])
+    _deployment(root, "app", environments=["base", "prd"])
+
+    sources = key_sources(_context(root), "app", ["TOKEN", "GHOST"])
+
+    assert sources["TOKEN"].name == "base"
+    assert "GHOST" not in sources
+
+
+def test_a_key_inherited_through_extends_names_the_base_that_declares_it(tmp_path):
+    """The index holds `prd` resolved, with its base's keys folded in: the source is still the file to edit, the
+    base for a key only it declares, `prd` for one `prd` overrides. A secret's `declared_in` follows the same rule."""
+    root = _solution(tmp_path)
+    _write(
+        root,
+        "environments/base.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: environment\nmeta:\n  name: base\nspec:\n  partial: true\n"
+        "  variables:\n    - key: DB_HOST\n      store: constant\n      value: db.internal\n"
+        "    - key: REGION\n      store: constant\n      value: northeurope\n",
+    )
+    _write(
+        root,
+        "environments/prd.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: environment\nmeta:\n  name: prd\nspec:\n  extends: base\n"
+        "  variables:\n    - key: REGION\n      store: constant\n      value: westeurope\n",
+    )
+    _deployment(root, "app", environments=["prd"])
+
+    rows, _diagnostics = list_values(_context(root), "app", declared_only=True)
+
+    by_key = {row.key: row.source for row in rows}
+    assert (by_key["DB_HOST"].name, by_key["DB_HOST"].path) == ("base", "environments/base.yaml")
+    assert (by_key["REGION"].name, by_key["REGION"].path) == ("prd", "environments/prd.yaml")
+    assert key_sources(_context(root), "app", ["DB_HOST"])["DB_HOST"].name == "base"
 
 
 # ---------------------------------------------------------------------------

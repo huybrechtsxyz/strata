@@ -281,7 +281,7 @@ spec:
   remote would need a clone before `validate` could load anything.
 - **One namespace.** `SolutionController.load()` walks the solution root, then each listed checkout, into one
   `DocumentIndex`. A name defined twice is the existing `duplicate_document` error, which shows both paths. So
-  `validate`, `graph --unreferenced`, `promote status` and `deploy list` see every root, as if the checkouts were
+  `validate`, `graph unreferenced`, `promote status` and `deploy list` see every root, as if the checkouts were
   folders. `controller.document_remotes` maps each name to its checkout.
 - **Excludes.** `discovery.exclude` applies inside each root, relative to that root. A checkout inside the solution
   root is skipped by the root's walk and scanned once, as its own root.

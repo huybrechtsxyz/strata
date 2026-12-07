@@ -85,7 +85,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
         a value of the wrong shape.
     """
     diagnostics = Diagnostics()
-    services_by_name = _services_by_name(index)
+    services = services_by_name(index)
     remotes_by_name = {remote.name: remote for remote in (solution.spec.remotes or [])} if solution else {}
 
     for entry in index.all_of(PlatformKind.VERSION):
@@ -97,7 +97,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                 _check_image_pin(
                     name,
                     pin.version,
-                    services_by_name.get(name, []),
+                    services.get(name, []),
                     source=str(entry.source),
                     location=location,
                     diagnostics=diagnostics,
@@ -245,7 +245,7 @@ def _check_image_pin(
         )
 
 
-def _services_by_name(index: DocumentIndex) -> dict[str, list[tuple[str, ModuleServiceModel]]]:
+def services_by_name(index: DocumentIndex) -> dict[str, list[tuple[str, ModuleServiceModel]]]:
     """Every `ModuleServiceModel` across every indexed Module document, by service name, with its module's name.
 
     Flat and global, matching the pin key's own scope (`VersionPinsModel`'s

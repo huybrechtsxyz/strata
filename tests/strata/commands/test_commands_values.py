@@ -198,6 +198,27 @@ def test_json_emits_the_resolved_values(runner, solution):
     assert payload["data"]["results"] == {"REGION": "westeurope", "DB_PASSWORD": "hunter2"}
 
 
+def test_json_names_the_source_of_each_key(runner, solution):
+    payload = json.loads(_run(runner, "app", "REGION", "GHOST", "--path", solution, "--output", "json").output)
+    assert payload["data"]["sources"] == {
+        "REGION": {"kind": "environment", "name": "prd", "path": "environment.yaml"},
+        "GHOST": None,
+    }
+
+
+def test_table_show_source_adds_the_source_file(runner, solution):
+    without = _run(runner, "app", "REGION", "--path", solution).output
+    with_source = _run(runner, "app", "REGION", "--path", solution, "--show-source").output
+    assert "environment.yaml" not in without
+    assert "environment.yaml" in with_source
+    assert "westeurope" in with_source
+
+
+def test_show_source_never_reaches_a_shell_format(runner, solution):
+    result = _run(runner, "app", "REGION", "--path", solution, "--format", "raw", "--show-source")
+    assert result.stdout == "westeurope\n"
+
+
 def test_json_reports_a_failed_key_as_null_and_a_diagnostic(runner, solution):
     payload = json.loads(_run(runner, "app", "REGION", "GHOST", "--path", solution, "--output", "json").output)
     assert payload["ok"] is False
@@ -233,6 +254,18 @@ def test_list_live_show_store_adds_the_store_column(runner, solution):
     assert "constant" in with_store
 
 
+def test_list_live_show_source_adds_the_source_file(runner, solution):
+    without = _run_list(runner, "app", "--path", solution).output
+    with_source = _run_list(runner, "app", "--path", solution, "--show-source").output
+    assert "environment.yaml" not in without
+    assert "environment.yaml" in with_source
+
+
+def test_list_declared_only_show_source_adds_the_source_file(runner, solution_full):
+    output = _run_list(runner, "app", "--path", solution_full, "--declared-only", "--show-source").output
+    assert "environment.yaml" in output
+
+
 def test_list_live_exits_three_when_a_key_fails(runner, solution_full):
     """`solution_full`'s DB_PASSWORD is `store: infisical` with no
     credentials configured in the test environment — a real failure."""
@@ -265,6 +298,7 @@ def test_list_live_json_shape(runner, solution):
         "value": "westeurope",
         "ok": True,
         "reason": None,
+        "source": {"kind": "environment", "name": "prd", "path": "environment.yaml"},
     }
     assert by_key["DB_PASSWORD"]["value"] == "hunt***"  # masked, never the full "hunter2"
 
@@ -352,6 +386,7 @@ def test_list_declared_only_json_shape(runner, solution_full):
         "value_ref": "westeurope",
         "generate": None,
         "rotate": None,
+        "source": {"kind": "environment", "name": "prd", "path": "environment.yaml"},
     }
     assert by_key["DB_PASSWORD"]["generate"] == "password/24"
     assert by_key["DB_PASSWORD"]["rotate"] == "90d/warn"

@@ -6,7 +6,7 @@ staged ahead of its first use. `strata validate` reports it as information, `doc
 `--strict` never fails on it.
 
 Reached means: from a deployable deployment (no partial base, resolved through `extends`), following every
-reference strata knows by name — every `References` field (`build_reference_graph()`, the edges `strata graph`
+reference strata knows by name — every `References` field (`build_reference_graph()`, the edges `strata graph edges`
 draws), the resolved deployment's own fields (a template's references exist only once its values are substituted),
 and every `${value:kind.name...}` token in a reached document.
 
@@ -27,6 +27,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 
+from strata.controllers.conditional_references import token_references
 from strata.controllers.deployment_resolution import deployment_of
 from strata.controllers.graph_controller import build_reference_graph
 from strata.controllers.references import references_in
@@ -36,7 +37,6 @@ from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import AnyDeploymentModel, DeploymentModel
 from strata.models.reference_fields import extract_references
 from strata.utils.diagnostics import Diagnostics
-from strata.utils.value_tokens import extract_value_tokens
 
 #: The kinds whose documents a deployment reaches by name.
 CHECKED_KINDS = (
@@ -57,24 +57,10 @@ Node = tuple[str, str]
 
 
 def _value_token_targets(model: Any) -> set[Node]:
-    """`(kind, name)` of every `${value:kind.name...}` token in a document's strings."""
-    targets: set[Node] = set()
-    for text in _strings(model.model_dump(by_alias=True, mode="json")):
-        for token_kind, key in extract_value_tokens(text):
-            parts = key.split(".")
-            if token_kind == "value" and len(parts) >= 2:
-                targets.add((parts[0], parts[1]))
-    return targets
-
-
-def _strings(node: Any) -> list[str]:
-    if isinstance(node, str):
-        return [node]
-    if isinstance(node, dict):
-        return [text for value in node.values() for text in _strings(value)]
-    if isinstance(node, list):
-        return [text for value in node for text in _strings(value)]
-    return []
+    """`(kind, name)` of every `${value:kind.name...}` token in a document's strings: the walk the graph draws its
+    `${value:}` `token` edges from (`conditional_references.token_references()`)."""
+    dumped = model.model_dump(by_alias=True, mode="json")
+    return {(reference.kind, reference.name) for reference in token_references(dumped, "value")}
 
 
 def _model_edges(model: BaseModel) -> set[Node]:
@@ -93,8 +79,8 @@ def reference_edges(
     """`(kind, name)` -> every `(kind, name)` it names: the reference graph, plus each resolved deployment's own
     references and `${value:}` tokens (a template's references exist only once its values are substituted).
 
-    `as_written` adds what a resolved environment or tenant named before resolution: its `extends` base and its
-    parameter sets. Resolution drops them from the indexed model, but their files went into it.
+    `as_written` adds every reference a resolved environment or tenant named as written, for the chain walks that
+    must see the file's own names (`build_reference_graph()` already draws `extends`, which resolution drops).
     """
     edges: dict[Node, set[Node]] = defaultdict(set)
     for edge in build_reference_graph(index):
@@ -216,7 +202,7 @@ def unreferenced_documents(index: DocumentIndex, resolved: dict[str, DeploymentM
 
 
 def cleanup_candidates(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> list[tuple[IndexEntry, str]]:
-    """`(entry, reason)` for every document `strata graph --unreferenced` lists from the index alone:
+    """`(entry, reason)` for every document `strata graph unreferenced` lists from the index alone:
     `unreferenced` (no deployment reaches it), `base_unused` (a partial base nothing extends) and `version_unlisted`
     (a version document no deployment lists; CI may still use it through `--pin`). The same sets `strata validate`
     reports. Unused artifacts need the solution context and are added by the command (`artifact_unreferenced`)."""
@@ -236,7 +222,7 @@ def check_unreferenced_documents(index: DocumentIndex, resolved: dict[str, Deplo
             location="meta.name",
             code="document_unreferenced",
             hint="Nothing to do if it is staged for a deployment still to come; otherwise check the name where it "
-            "should be used ('strata graph' shows what references what; 'strata graph --unreferenced' lists every "
+            "should be used ('strata graph edges' shows what references what; 'strata graph unreferenced' lists every "
             "such document), or delete it.",
         )
     return diagnostics

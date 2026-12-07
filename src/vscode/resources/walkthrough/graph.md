@@ -7,6 +7,9 @@ Activity Bar) shows every one of those links.
 - One entry per document, for example `workspace/main`
 - Expand it to see each reference it makes: the field, and the document it points to
 - References that don't resolve are flagged **unresolved**
+- A reference found in a `store: artifact` variable, a `${...}` token or a version pin is tagged
+  `store`, `token` or `pin`; the others are fields that always name a document
+- The **Unreferenced** group lists the documents nothing uses, and why: candidates to clean up
 - Click a reference to jump to the exact field in the file
 
 Use it to answer "what breaks if I rename this?" before you rename it.

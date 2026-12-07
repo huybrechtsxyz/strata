@@ -42,8 +42,10 @@ documents that don't exist, variables nothing provides and dangling version pins
 
 The **Graph** view lists every cross-document reference: which deployment uses which workspace,
 which workspace uses which providers and modules. References that don't resolve are flagged, and a
-click takes you straight to the field. Use it to answer *"what breaks if I rename this?"* before
-you rename it.
+click takes you straight to the field. A reference found in a `store: artifact` variable, a token or a
+version pin is tagged `store`, `token` or `pin`. The **Unreferenced** group at the top lists the
+documents nothing uses, with the reason: a cleanup list. Use the view to answer *"what breaks if I
+rename this?"* before you rename it.
 
 ### Integrations and policies at a glance
 
@@ -167,7 +169,8 @@ the folder that contains the manifest (or a parent of it).
 - Run **Strata: Refresh Graph**. The view doesn't refresh by itself yet.
 - The solution may have no cross-document references yet. A lone provider that nothing uses
   produces an empty graph, which is correct.
-- If `strata graph` fails, a notification explains why.
+- If `strata graph edges` fails, a notification explains why. If only `strata graph unreferenced`
+  fails, the **Unreferenced** group is left out.
 
 </details>
 

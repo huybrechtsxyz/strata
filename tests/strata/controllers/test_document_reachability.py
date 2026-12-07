@@ -168,8 +168,28 @@ def test_an_extended_environment_base_is_not_reported(tmp_path: Path):
     assert _unused_bases(root) == []
 
 
+def test_a_full_environment_a_reached_environment_extends_is_reached(tmp_path: Path):
+    """`shared` is not partial and no deployment names it, but `prd` (which `app` names) extends it, so its file
+    goes into what `app` deploys: the `extends` edge reaches it, though the index holds `prd` resolved."""
+    root = _solution(tmp_path)
+    _write(root, "env-shared.yaml", "environment", "shared", "  {}\n")
+    _write(root, "environment.yaml", "environment", "prd", "  extends: shared\n")
+
+    assert _unreferenced(root) == []
+
+
+def test_a_module_only_a_version_pin_names_is_still_reported(tmp_path: Path):
+    """The graph draws a pin as an edge (`via: pin`), but a pin does not deploy the module: reachability ignores it."""
+    root = _solution(tmp_path)
+    _write(root, "spare.yaml", "module", "spare", "  type: compose\n  source:\n    source_path: spare\n")
+    _write(root, "version.yaml", "version", "rel", "  pins:\n    charts:\n      spare: '1.0'\n")
+    _write(root, "app.yaml", "deployment", "app", "  workspace: main\n  version: rel\n  environments:\n    - prd\n")
+
+    assert _unreferenced(root) == ["Module 'spare' is reached by no deployment."]
+
+
 def _graph_unreferenced(root: Path, *args: str):
-    return CliRunner().invoke(cli, ["graph", str(root), "--unreferenced", *args])
+    return CliRunner().invoke(cli, ["graph", "unreferenced", "--path", str(root), *args])
 
 
 def test_graph_unreferenced_lists_every_kind_of_cleanup_candidate_in_json(tmp_path: Path):
@@ -189,7 +209,9 @@ def test_graph_unreferenced_lists_every_kind_of_cleanup_candidate_in_json(tmp_pa
         ("module", "spare", "unreferenced"),
         ("version", "old-prd", "version_unlisted"),
     ]
-    assert rows[2]["path"].endswith("spare.yaml")
+    assert rows[2]["path"] == "spare.yaml"  # relative to the solution root (ADR-0069)
+    assert Path(rows[2]["source_path"]).is_absolute()
+    assert json.loads(result.output)["command"] == "graph unreferenced"
 
 
 def test_graph_unreferenced_leaves_out_a_staged_artifact_and_a_listed_version(tmp_path: Path):
