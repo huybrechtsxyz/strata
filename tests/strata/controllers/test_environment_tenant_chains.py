@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from solution_files import create_declared_sources
 
 from strata.controllers.solution_context import SolutionContext, open_solution
 from strata.models.common_models import PlatformKind
@@ -23,6 +24,7 @@ _HEADER = "apiVersion: strata.huybrechts.xyz/v2\nkind: {kind}\nmeta:\n  name: {n
 
 def _write(root: Path, kind: str, name: str, spec: str, meta: str = "") -> None:
     (root / f"{kind}-{name}.yaml").write_text(_HEADER.format(kind=kind, name=name, meta=meta) + spec, "utf-8")
+    create_declared_sources(root, spec)
 
 
 def _solution(tmp_path: Path, documents: list[tuple[str, str, str, str]]) -> Path:

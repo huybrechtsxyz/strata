@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
+from solution_files import create_declared_sources
 
 from strata.commands.cli import cli
 from strata.commands.exit_codes import EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE, EXIT_VALIDATION
@@ -56,6 +57,7 @@ def _backend(monkeypatch):
 
 def _write(root: Path, relative: str, kind: str, name: str, spec: str) -> None:
     (root / relative).write_text(_HEADER.format(kind=kind, name=name) + spec, encoding="utf-8")
+    create_declared_sources(root, spec)
 
 
 def _solution(tmp_path: Path, *, output_store: bool = True, max_age: int | None = None) -> Path:

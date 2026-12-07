@@ -13,7 +13,8 @@ any execution step runs.
   live. May contain `{name}` segment tokens, filled from the deployment's resolved
   `spec.properties` at build time (e.g. `assets/{customer}/{deploy_tier}/openapi`) — no fixed token
   vocabulary, any `properties` key a workspace already uses works. May also be a glob
-  (`openapi/**/*.json`) to select a subset of files
+  (`openapi/**/*.json`) to select a subset of files. A plain path (no token, no wildcard) is checked by
+  `strata validate` when its repository is on disk (`source_path_missing`)
 - `spec.remote` — optional [remote](solution.md) declared in `strata.yaml` that the files live
   under; omit for this solution's own repository
 - `spec.location` — optional git repository the files live in, declared on the asset itself

@@ -10,6 +10,7 @@ leaf it was resolved for. Checks that read a deployment skip a template that did
 from pathlib import Path
 
 import pytest
+from solution_files import create_declared_sources
 
 from strata.controllers.artifact_usage import unused_artifacts
 from strata.controllers.deployment_resolution import list_deployments, resolve_deployments
@@ -34,6 +35,7 @@ BASE = (
 
 def _write(root: Path, name: str, kind: str, spec: str, meta: str = "") -> None:
     (root / f"{kind}-{name}.yaml").write_text(_HEADER.format(kind=kind, name=name, meta=meta) + spec, "utf-8")
+    create_declared_sources(root, spec)
 
 
 def _solution(tmp_path: Path, *, base: str = BASE, base_meta: str = "", leaves: bool = True) -> Path:

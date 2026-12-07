@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import pytest
+from solution_files import create_declared_sources
 
 from strata.controllers.deployment_resolution import resolve_deployments
 from strata.controllers.rendered_view import render_document
@@ -29,6 +30,8 @@ def solution(tmp_path: Path) -> Path:
         path = tmp_path / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body, encoding="utf-8")
+        # The page shows the documents, not the Terraform code their sources name: a reader's repository has it.
+        create_declared_sources(tmp_path, body)
     return tmp_path
 
 
