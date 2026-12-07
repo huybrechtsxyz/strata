@@ -13,6 +13,7 @@ cover — a path assembled from runtime-supplied parts, or a glob match
 strata never saw as a literal string at all.
 """
 
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -135,3 +136,42 @@ def resolve_within(root: Path, candidate: Path) -> Path:
     if not resolved.is_relative_to(resolved_root):
         raise ValueError(f"'{resolved}' resolves outside '{resolved_root}'")
     return resolved
+
+
+#: What a finding says between the path as written and as it is on disk: `'{written}' {CASE_MISMATCH} '{on_disk}'`.
+CASE_MISMATCH = "is named in another case than on disk, where Linux and git would not find it: the file is"
+
+
+def case_mismatch(root: Path, relative: str) -> str | None:
+    """`relative` as it is spelled on disk under `root`, when it names something there but only in another case;
+    `None` when it matches exactly or names nothing (a missing path is the caller's own finding).
+
+    Windows and macOS find `Reviews/Plan.md` for `reviews/plan.md`; Linux, where the CLI image runs, and git, which
+    keeps the case a file was committed with, do not. So a check that a solution file exists passes on a laptop and
+    fails in the pipeline. This walks the path one part at a time against each directory's real entries, so it gives
+    the same answer on every OS. `.` parts are skipped and `..` goes up, as written; the case of `root` itself is not
+    judged. A part that matches several entries in another case (possible only on a case-sensitive file system)
+    names nothing here.
+    """
+    current = root
+    spelled: list[str] = []
+    differs = False
+    for part in re.split(r"[\\/]+", relative):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            current = current / part
+            spelled.append(part)
+            continue
+        try:
+            names = os.listdir(current)
+        except OSError:
+            return None
+        if part not in names:
+            folded = [name for name in names if name.casefold() == part.casefold()]
+            if len(folded) != 1:
+                return None
+            part, differs = folded[0], True
+        spelled.append(part)
+        current = current / part
+    return "/".join(spelled) if differs else None

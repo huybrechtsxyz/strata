@@ -87,3 +87,11 @@ spec:
   # Guard rail on the tag of every image a deployment runs: each needs a tag, and `latest`, `main` and the
   # other mutable aliases are rejected. `build run`, `deploy run` and `deploy images` judge it, offline.
   image_tag_policy: {}
+  # What `deploy plan --summary` asks a person to approve: every destroy and replace, by default. With
+  # `integration` (a `review` integration, `type: claude` or `copilot`), a model adds an advisory section, guided by
+  # `instructions`: what every workspace shares first, then this workspace's own, joined in this order (at most 8 KB
+  # joined). `strata validate` checks each file even without an integration.
+  review:
+    instructions:
+      - review/_shared.md
+      - review/main.md

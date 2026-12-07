@@ -57,6 +57,7 @@ class ReviewModel(PlatformBaseModel):
     schema_rules: ClassVar[tuple[str, ...]] = (
         "`readme: true` needs `integration`.",
         "`explain_failures: true` needs `integration` or `explain_integration`.",
+        "`instructions` names each file once.",
     )
 
     ask_for_person: ReviewAskForPersonModel | None = Field(
@@ -68,12 +69,17 @@ class ReviewModel(PlatformBaseModel):
         "the AI section. Omitted: no AI. Only names are sent, never a value, after strata masks every secret value "
         "the run knows.",
     )
-    instructions: str | None = Field(
+    instructions: (
+        Annotated[str, Field(min_length=1)]
+        | Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]
+        | None
+    ) = Field(
         default=None,
-        min_length=1,
-        description="A text file in the solution, relative to its root, with your team's guidance for the AI (what "
-        "is risky here, the words you use, the language to write in). Plain text, at most 8 KB; strata adds it to "
-        "its own prompt, never in place of it, and records its SHA-256 with the review.",
+        description="A text file in the solution, relative to its root, or a list of them, with your team's guidance "
+        "for the AI (what is risky here, the words you use, the language to write in). A list is joined in the "
+        "order given, one blank line between two files: name the guidance every workspace shares first, then this "
+        "one's own. Plain UTF-8 text, at most 8 KB for the joined text; strata adds it to its own prompt, never in "
+        "place of it, and records each file's SHA-256 with the review. `strata validate` checks every file.",
     )
     readme: bool = Field(
         default=False,
@@ -97,6 +103,23 @@ class ReviewModel(PlatformBaseModel):
         "be `integration`; for example a reasoning model (Opus, `effort: high`) here and a fast one for summaries. "
         "Omitted: `integration`.",
     )
+
+    @property
+    def instruction_paths(self) -> tuple[str, ...]:
+        """`instructions` as a list, in order: one file is a list of one; none is empty."""
+        if self.instructions is None:
+            return ()
+        if isinstance(self.instructions, str):
+            return (self.instructions,)
+        return tuple(self.instructions)
+
+    @model_validator(mode="after")
+    def _instructions_once_each(self) -> "ReviewModel":
+        paths = self.instruction_paths
+        repeated = sorted({path for path in paths if paths.count(path) > 1})
+        if repeated:
+            raise ValueError(f"review.instructions names {', '.join(repr(p) for p in repeated)} more than once")
+        return self
 
     @model_validator(mode="after")
     def _ai_needs_integration(self) -> "ReviewModel":

@@ -1101,6 +1101,7 @@ def _review_reference(
                 risk=ai["risk"],
                 prompt_version=ai["prompt_version"],
                 instructions_sha256=ai.get("instructions_sha256"),
+                instructions=ai.get("instructions"),
             ),
             ai_skipped=review.get("ai_skipped"),
         )

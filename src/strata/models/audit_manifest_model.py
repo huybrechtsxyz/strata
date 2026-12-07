@@ -237,6 +237,23 @@ class ManifestSbomReferenceModel(PlatformBaseModel):
     component_count: int | None = Field(default=None, description="Number of components in the SBOM")
 
 
+class InstructionFileModel(PlatformBaseModel):
+    """One of the team's `review.instructions` files, as the model read it."""
+
+    path: str = Field(description="The file, relative to the solution root, as `review.instructions` names it")
+    sha256: str = Field(description="SHA-256 of the file's bytes")
+
+
+#: Where each record keeps the files: their order is the order they were joined in.
+_INSTRUCTION_FILES = (
+    "The team's `review.instructions` files, in the order they were joined, each with its SHA-256; when any was used"
+)
+_INSTRUCTIONS_SHA256 = (
+    "SHA-256 of the team's `review.instructions` as the model read them (one file: that file's; several: their "
+    "joined text), when any was used"
+)
+
+
 class ManifestReviewAiModel(PlatformBaseModel):
     """The AI section of the plan review: who wrote it and what risk it gave. Its text is in the review file."""
 
@@ -245,9 +262,8 @@ class ManifestReviewAiModel(PlatformBaseModel):
     model: str = Field(description="The model that answered, as the provider names it")
     risk: Literal["low", "medium", "high"] = Field(description="The AI's risk for the plan as a whole")
     prompt_version: str = Field(description="strata's prompt frame version, e.g. 'plan-review/1'")
-    instructions_sha256: str | None = Field(
-        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
-    )
+    instructions_sha256: str | None = Field(default=None, description=_INSTRUCTIONS_SHA256)
+    instructions: list[InstructionFileModel] | None = Field(default=None, description=_INSTRUCTION_FILES)
 
 
 class ManifestReviewModel(PlatformBaseModel):
@@ -287,9 +303,8 @@ class FailureExplanationModel(PlatformBaseModel):
     provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
     model: str = Field(description="The model that answered, as the provider names it")
     prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deploy-explain/1'")
-    instructions_sha256: str | None = Field(
-        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
-    )
+    instructions_sha256: str | None = Field(default=None, description=_INSTRUCTIONS_SHA256)
+    instructions: list[InstructionFileModel] | None = Field(default=None, description=_INSTRUCTION_FILES)
     input_sha256: str = Field(description="SHA-256 of the input the model read, as sent")
     cause: str = Field(description="The probable cause, at most a few sentences")
     evidence: list[FailureEvidenceModel] = Field(
@@ -332,9 +347,8 @@ class DeploymentChangesModel(PlatformBaseModel):
     provider: str = Field(description="The integration's type, e.g. 'claude' or 'copilot'")
     model: str = Field(description="The model that answered, as the provider names it")
     prompt_version: str = Field(description="strata's prompt frame version, e.g. 'deployment-changes/1'")
-    instructions_sha256: str | None = Field(
-        default=None, description="SHA-256 of the team's `review.instructions` file, when one was used"
-    )
+    instructions_sha256: str | None = Field(default=None, description=_INSTRUCTIONS_SHA256)
+    instructions: list[InstructionFileModel] | None = Field(default=None, description=_INSTRUCTION_FILES)
     input_sha256: str = Field(description="SHA-256 of the input the model read, as sent")
     previous: str = Field(description="The record folder of the deploy the changes are counted from")
     summary: str = Field(description="The paragraph")

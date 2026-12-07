@@ -84,7 +84,11 @@ parameters.
   run knows is masked. `ask_for_person.ai_risk` (default `high`, `null` to never) is the AI risk that also sets
   `required`; the AI can add a reason, never remove one. `ask_for_person.when_unavailable` (`continue` by default,
   or `ask`) says what an AI that gives no review means. `review.instructions` names a plain-text file in the
-  solution (at most 8 KB) with your team's guidance, added to strata's own prompt and hashed into the review.
+  solution with your team's guidance, or a list of them (guidance every workspace shares first, then this one's
+  own), joined in the order given; at most 8 KB joined. It is added to strata's own prompt, and the review records
+  each file's SHA-256. `strata validate` checks every listed file (inside the solution, named in the case it has on disk,
+  UTF-8 text, the joined size)
+  and fails on a wrong one (`review_instructions_unusable`).
   `review.readme: true` (with `integration`) adds an AI paragraph on what changed to the deployment README a git audit
   sink keeps; it sends the changed pins' values (see
   [configuration.md](configuration.md#a-readme-per-deployment-in-the-audit-repository)).

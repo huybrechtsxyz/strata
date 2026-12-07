@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from strata.utils.path_safety import (
+    case_mismatch,
     resolve_within,
     validate_file_ref_no_traversal,
     validate_no_path_traversal,
@@ -199,3 +200,41 @@ def test_url_with_a_password_is_rejected_and_never_echoed(value):
     with pytest.raises(ValueError, match="url must not embed a password") as excinfo:
         validate_no_url_credentials(value, "url")
     assert "pw" not in str(excinfo.value).replace("password", "")
+
+
+# ---------------------------------------------------------------------------
+# case_mismatch(): the same answer on every OS, from each directory's real entries
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Path:
+    (tmp_path / "reviews" / "Ring").mkdir(parents=True)
+    (tmp_path / "reviews" / "Ring" / "plan.md").write_text("x", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "relative", ["reviews/Ring/plan.md", "./reviews/Ring/plan.md", "reviews\\Ring\\plan.md", "reviews/../reviews/Ring"]
+)
+def test_a_path_in_its_own_case_matches(tree, relative):
+    assert case_mismatch(tree, relative) is None
+
+
+@pytest.mark.parametrize(
+    ("relative", "on_disk"),
+    [
+        ("Reviews/Ring/plan.md", "reviews/Ring/plan.md"),
+        ("reviews/ring/plan.md", "reviews/Ring/plan.md"),
+        ("reviews/Ring/Plan.MD", "reviews/Ring/plan.md"),
+        ("./REVIEWS/ring", "reviews/Ring"),
+        ("reviews/../Reviews/Ring/plan.md", "reviews/../reviews/Ring/plan.md"),
+    ],
+)
+def test_a_path_in_another_case_gives_the_one_on_disk(tree, relative, on_disk):
+    assert case_mismatch(tree, relative) == on_disk
+
+
+@pytest.mark.parametrize("relative", ["reviews/missing.md", "Reviews/missing.md", "nope/Ring/plan.md"])
+def test_a_path_that_names_nothing_is_left_to_the_caller(tree, relative):
+    assert case_mismatch(tree, relative) is None

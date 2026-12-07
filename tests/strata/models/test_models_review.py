@@ -30,6 +30,15 @@ def test_patterns_are_kept():
     assert not review.ask_for_person.destroy
 
 
+def test_instructions_take_one_file_or_a_list():
+    one = ReviewModel.model_validate({"instructions": "reviews/plan.md"})
+    listed = ReviewModel.model_validate({"instructions": ["reviews/_shared.txt", "reviews/ring.txt"]})
+
+    assert one.instruction_paths == ("reviews/plan.md",)
+    assert listed.instruction_paths == ("reviews/_shared.txt", "reviews/ring.txt")
+    assert ReviewModel().instruction_paths == ()
+
+
 @pytest.mark.parametrize(
     "data",
     [
@@ -38,6 +47,9 @@ def test_patterns_are_kept():
         {"ask_for_person": {"ai_risk": "extreme"}},
         {"ask_for_person": {"when_unavailable": "maybe"}},
         {"instructions": ""},
+        {"instructions": []},
+        {"instructions": ["reviews/plan.md", ""]},
+        {"instructions": ["reviews/plan.md", "reviews/plan.md"]},
         {"send": "values"},
     ],
 )

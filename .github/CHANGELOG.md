@@ -16,12 +16,22 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 - **`strata graph nodes`: every document with its edge counts.** One row per document, including one with no edge: `kind`, `name`, `path`, `source_path`, `in` (edges pointing at it) and `out` (edges it declares, resolved or not), counted over every edge `graph edges` shows, whatever its `via`. A reference that does not resolve is not a node; it stays an edge with `resolved: false`.
 - **`strata values` names the environment each value is declared in.** `values list` rows (live and `--declared-only`) and `values get` carry `source`: the environment whose declaration the deployment uses (the last one in merge order, a tenant's environments before the deployment's own), or, for a key it inherits through `extends`, the base that declares it, with its file relative to the solution root: always the file to edit. Always in `--output json` (`source` on each row; `data.sources` beside `data.results` for `values get`); on the console, `--show-source` adds the file, for `values get` in `--format table` only, so `raw`, `env` and `export` stay values only.
 
+- **`review.instructions` takes a list of files.** Name the guidance every workspace shares once, then each
+  workspace's own: `instructions: [reviews/_shared.md, reviews/ring.md]`. The files are joined in the order given,
+  one blank line between two, and the 8 KB limit holds for the joined text. One file (a plain string) works as
+  before, with the same `instructions_sha256`. The review, the manifest, `_explain.json` and `_changes.json` gain
+  `instructions`, each file's path and SHA-256 in order; `instructions_sha256` is the hash of the text the model read.
+- **`strata validate` checks `review.instructions`.** Every listed file must be inside the solution, readable and
+  UTF-8 text, and the joined text at most 8 KB; otherwise the error `review_instructions_unusable`, at the file's
+  place in the list. A wrong path used to pass validation and skip the AI review at deploy time.
+
 ### Changed
 
 - **`strata graph` is a command group (breaking; [ADR-0069](../docs/decisions/0069-strata-graph-becomes-a-command-group.md)).** `strata graph PATH` is now `strata graph edges --path PATH`, and `strata graph --unreferenced` is now `strata graph unreferenced [--path PATH]`; output and exit codes are otherwise unchanged. The old forms (`graph PATH`, `graph -o json`, `graph --unreferenced` and bare `strata graph`) exit 2 with a message naming the command to run instead; `strata graph --help` lists the subcommands. JSON rows gain `path`, the file relative to the solution root, beside the absolute `source_path`; on `graph unreferenced`, `path` was absolute and is now relative (`source_path` holds the absolute one). The envelope's `command` is `graph edges` or `graph unreferenced`. The VS Code extension asks `graph edges`, and falls back to `strata graph` for an older CLI. Refresh a solution's agent skill (`.claude/skills/strata/SKILL.md`) with `strata sln update`; a copy without strata's marker is the team's to edit.
 
 ### Fixed
 
+- **`strata validate` refuses a file named in another case than on disk.** Windows and macOS find `Reviews/Plan.md` for `reviews/plan.md`; the Linux pipeline and git do not, so the check passed on a laptop and the deploy failed. A verify check's script and `ca_file`, the `spec.documentation.template` and every `review.instructions` file now fail as missing (`verify_script_missing`, `verify_ca_file_unusable`, `documentation_template_missing`, `review_instructions_unusable`), and the message names the file as it is on disk. On Linux nothing changes: such a path was already missing there. At deploy time, `review.instructions` in the wrong case skips the AI review with a warning, as validate's error says it would.
 - **`strata graph` draws an environment's or tenant's `extends`.** Resolution indexes these documents without `extends`, so the edge to their base was missing, and the Graph view did not show it. The same edge feeds reachability: a full (not `partial`) environment that only a reached environment extends is no longer reported as `document_unreferenced` by `strata validate` or listed by `strata graph unreferenced`.
 
 ## [2.15.1] - 2026-12-04

@@ -45,6 +45,7 @@ from strata.controllers.deployment_resolution import deployment_of, deployment_w
 from strata.controllers.document_chains import chain_params
 from strata.controllers.document_reachability import check_unreferenced_documents, check_unused_bases
 from strata.controllers.reachable_documents import documents_reached_by_deployment, reachable_environment_names
+from strata.controllers.review_instructions import INSTRUCTIONS_LIMIT, InstructionsError, read_instructions
 from strata.controllers.solution_controller import DocumentIndex, IndexEntry
 from strata.controllers.value_references import resolve_document_value_references
 from strata.controllers.version_composition import VersionMatrix, check_version_composition
@@ -108,6 +109,7 @@ from strata.utils.dependency_order import upstream_of
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.layout import manifest_path, path_remote_location
 from strata.utils.path_conventions import in_scope, match_directory, match_filename, matches_segment_pattern
+from strata.utils.path_safety import CASE_MISMATCH, case_mismatch
 from strata.utils.report_template import check_report_template
 from strata.utils.value_tokens import extract_value_tokens
 from strata.utils.version_constraints import version_satisfies
@@ -160,7 +162,7 @@ def run_semantic_checks(
     diagnostics.extend(_check_resources(index))
     diagnostics.extend(_check_attributeconfigs(index, resolved))
     diagnostics.extend(_check_attributeconfig_conflicts(index))
-    diagnostics.extend(_check_workspaces(index))
+    diagnostics.extend(_check_workspaces(index, root))
     diagnostics.extend(_check_environments(index))
     diagnostics.extend(_check_artifacts(index))
     diagnostics.extend(_check_deployment_value_tokens(index, resolved))
@@ -367,6 +369,16 @@ def _verify_script_paths(run: list[str]) -> list[tuple[int, str]]:
     return [(index, value) for index, value in found if _in_solution(value)]
 
 
+def _solution_file_problem(root: Path, relative: str, *, missing: str = "does not exist in the solution") -> str | None:
+    """Why `relative` names no file in the solution as Linux and git see it, or `None` when it does: `missing`, or a
+    name in another case than on disk (`path_safety.case_mismatch()`), which Windows and macOS would accept, but the
+    pipeline would not find."""
+    if not (root / relative).is_file():
+        return missing
+    on_disk = case_mismatch(root, relative)
+    return None if on_disk is None else f"{CASE_MISMATCH} '{on_disk}'"
+
+
 def _check_deployment_verify_files(deployment: DeploymentModel, root: Path | None) -> Diagnostics:
     """The solution's files an enabled check needs are there (docs/design/post-deploy-verification.md, D12): the
     script a `script` check runs, and the PEM file an `http` check's `ca_file` trusts, loaded as the check will.
@@ -388,11 +400,12 @@ def _check_deployment_verify_files(deployment: DeploymentModel, root: Path | Non
             base = f"{path}.checks.{check_index}"
             if check.type == "script":
                 for run_index, script in _verify_script_paths(check.run or []):
-                    if (root / script).is_file():
+                    script_problem = _solution_file_problem(root, script)
+                    if script_problem is None:
                         continue
                     diagnostics.error(
-                        f"Deployment '{name}': verify check '{check.name}' runs '{script}', which does not exist in "
-                        "the solution. The check could not answer at deploy time.",
+                        f"Deployment '{name}': verify check '{check.name}' runs '{script}', which {script_problem}. "
+                        "The check could not answer at deploy time.",
                         location=f"{base}.run.{run_index}",
                         code="verify_script_missing",
                         hint="A relative path in run is resolved against the solution root: fix the path, or commit "
@@ -401,8 +414,9 @@ def _check_deployment_verify_files(deployment: DeploymentModel, root: Path | Non
             if check.ca_file is None or not _in_solution(check.ca_file):
                 continue
             ca_path = root / check.ca_file
-            if not ca_path.is_file():
-                problem = "does not exist"
+            missing = _solution_file_problem(root, check.ca_file, missing="does not exist")
+            if missing is not None:
+                problem = missing
             else:
                 try:
                     ssl.create_default_context(cafile=str(ca_path))
@@ -459,9 +473,10 @@ def _check_deployment_documentation(
             )
     if documentation.template and root is not None:
         template_path = root / documentation.template
-        if not template_path.is_file():
+        template_problem = _solution_file_problem(root, documentation.template, missing="does not exist")
+        if template_problem is not None:
             diagnostics.error(
-                f"Deployment '{name}': spec.documentation.template '{documentation.template}' does not exist.",
+                f"Deployment '{name}': spec.documentation.template '{documentation.template}' {template_problem}.",
                 location="spec.documentation.template",
                 code="documentation_template_missing",
             )
@@ -1395,7 +1410,7 @@ def _check_resources(index: DocumentIndex) -> Diagnostics:
 # ---------------------------------------------------------------------------
 
 
-def _check_workspaces(index: DocumentIndex) -> Diagnostics:
+def _check_workspaces(index: DocumentIndex, root: Path | None = None) -> Diagnostics:
     diagnostics = Diagnostics()
 
     security: ConfigurationSecurityModel | None = None
@@ -1416,11 +1431,39 @@ def _check_workspaces(index: DocumentIndex) -> Diagnostics:
         diagnostics.extend(_check_provisioner_integrations(index, workspace), source=str(entry.source))
         diagnostics.extend(_check_provisioner_tool_types(index, workspace), source=str(entry.source))
         diagnostics.extend(_check_workspace_helm_releases(index, workspace), source=str(entry.source))
+        diagnostics.extend(_check_workspace_review_instructions(workspace, root), source=str(entry.source))
         if security is not None:
             diagnostics.extend(
                 _check_workspace_key_value_store_allowed(index, workspace, security), source=str(entry.source)
             )
 
+    return diagnostics
+
+
+def _check_workspace_review_instructions(workspace: WorkspaceModel, root: Path | None) -> Diagnostics:
+    """Every `review.instructions` file is usable, as the review reads it (`review_instructions.read_instructions()`):
+    inside the solution, readable, UTF-8 text, and the joined text at most `INSTRUCTIONS_LIMIT` bytes. Found at deploy
+    time instead, the AI review would be skipped with a warning. Checked whether or not `review.integration` is set: a
+    wrong path is wrong either way. A secret value in the text can only be found during a run, which knows them."""
+    diagnostics = Diagnostics()
+    review = workspace.spec.review
+    if root is None or review is None or not review.instruction_paths:
+        return diagnostics
+    try:
+        read_instructions(root, review.instruction_paths)
+    except InstructionsError as exc:
+        listed = not isinstance(review.instructions, str)
+        for problem in exc.problems:
+            location = "spec.review.instructions"
+            if listed and problem.index is not None:
+                location += f".{problem.index}"
+            diagnostics.error(
+                f"Workspace '{workspace.meta.name}': {problem.message}. The AI review would be skipped at deploy time.",
+                location=location,
+                code="review_instructions_unusable",
+                hint="Each path is relative to the solution root and names a plain UTF-8 text file committed with "
+                f"the solution; together the files hold at most {INSTRUCTIONS_LIMIT} bytes.",
+            )
     return diagnostics
 
 

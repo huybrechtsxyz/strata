@@ -85,3 +85,15 @@ def _no_ci_commit(monkeypatch):
     """
     for name in security_gate_controller._COMMIT_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def case_insensitive(tmp_path) -> bool:
+    """Whether `tmp_path`'s file system finds a file under another case (Windows, macOS), as `validate`'s file checks
+    must not. On Linux a path in the wrong case is simply missing, so a test of the case wording only runs where it
+    can happen."""
+    probe = tmp_path / ".CaseProbe"
+    probe.touch()
+    found = (tmp_path / ".caseprobe").exists()
+    probe.unlink()
+    return found

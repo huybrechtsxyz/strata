@@ -482,6 +482,29 @@ def test_a_script_the_check_runs_must_exist_in_the_solution(tmp_path, run, index
     assert "does not exist in the solution" in finding.message
 
 
+def test_a_script_named_in_another_case_is_missing_as_linux_would_see_it(tmp_path, case_insensitive):
+    root = _solution(tmp_path, "            run: [Checks/Web.sh]\n")
+    _write(root, "checks/web.sh", "exit 0\n")
+
+    [finding] = open_solution(root).resolve().errors
+
+    assert (finding.code, finding.location) == ("verify_script_missing", "spec.stages.0.verify.checks.0.run.0")
+    if case_insensitive:
+        assert "is named in another case than on disk" in finding.message
+        assert "'checks/web.sh'" in finding.message
+
+
+def test_a_ca_file_named_in_another_case_is_refused(tmp_path, case_insensitive):
+    root = _solution(tmp_path, _http_with_ca("certs/CA.pem"))
+    _write(root, "certs/ca.pem", "not read: the name is checked first\n")
+
+    [finding] = open_solution(root).resolve().errors
+
+    assert finding.code == "verify_ca_file_unusable"
+    if case_insensitive:
+        assert "the file is 'certs/ca.pem'" in finding.message
+
+
 @pytest.mark.parametrize(
     "run",
     [

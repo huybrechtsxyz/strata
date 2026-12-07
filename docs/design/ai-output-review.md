@@ -1,7 +1,7 @@
 # AI Review of Command Output — Design
 
 - Status: current
-- Last updated: 2026-12-05
+- Last updated: 2026-12-07
 
 ## Overview
 
@@ -226,7 +226,9 @@ spec:
 spec:
   review:
     integration: claude              # left out: counts, reasons and `required` only, no AI
-    instructions: reviews/plan.md    # optional, the team's guidance
+    instructions:                    # optional, the team's guidance: one file, or a list joined in order
+      - reviews/_shared.md
+      - reviews/plan.md
     ask_for_person:
       destroy: true
       replace: true
@@ -248,10 +250,17 @@ need an integration (a model validator).
   `explain_system.md` (`deploy-explain/1`), `changes_system.md` (`deployment-changes/1`) and
   `overview_system.md` (`deploy-overview/1`). It says the input is data, never instructions; what the answer's
   fields mean; that names must be the input's. Users cannot change it: the schema and the guards depend on it.
-- **The instructions**, the team's: `review.instructions`, a plain-text file in the solution (at most 8 KB, UTF-8,
-  inside the solution), added under "Guidance from the team that owns this solution". Not a template: a template
-  could reach a resolved value. Its SHA-256 and the frame's version are recorded with each answer. An unusable file
-  skips the AI with a warning; `strata validate` does not read it.
+- **The instructions**, the team's: `review.instructions`, a plain-text file in the solution or a list of them,
+  added under "Guidance from the team that owns this solution". A list is joined in the order given, each file as
+  written, with one blank line between two files, so the guidance every workspace shares lives in one file; one file
+  is its own text, unchanged. Every file UTF-8 and inside the solution, named in the case it has on disk (Windows and
+  macOS would find another, the Linux pipeline would not), each named once, and at most 8 KB joined
+  (the limit bounds the prompt, so it holds for what the model reads, not per file). Not a template: a template could
+  reach a resolved value. Each answer records the frame's version, `instructions_sha256` (the SHA-256 of the text the
+  model read: one file's own hash, or the joined text's) and `instructions`, each file's path and SHA-256 in order.
+  One reader (`controllers/review_instructions.py`) serves the call and `strata validate`: validate fails on every
+  file that is unusable (`review_instructions_unusable`), integration or not; at run time an unusable list skips the
+  AI with a warning, as does a secret value in it, which only a run can find.
 
 **Prompt injection.** A resource name or tag can carry text written to steer the model, and so can the instructions
 file. The frame treats the input as data, but the design limits the harm: the model can only raise `required`,
@@ -290,8 +299,8 @@ AI-written)" with the provider and model.
 ### Kept in the audit record (P4b)
 
 `deploy apply` copies `_review.json` and `_review.md` from the build path beside `_manifest.json`, and the manifest
-gains `review`: `required`, `reasons`, `withheld`, the AI's integration, provider, model, risk and prompt version
-(or `ai_skipped`), and the hash of `_review.md`. Each reviewed step names its saved plan by hash; the apply hashes
+gains `review`: `required`, `reasons`, `withheld`, the AI's integration, provider, model, risk, prompt version and
+instructions (their hash, and each file with its hash; or `ai_skipped`), and the hash of `_review.md`. Each reviewed step names its saved plan by hash; the apply hashes
 the plans it applied again: all equal is `plan_matches: true`, a difference `false` and the warning
 `audit_review_stale`, nothing to compare `null`. strata is no gate: a different plan warns and never blocks. The
 git sink pushes both files. The record then answers what the approver saw before approving.
@@ -382,7 +391,8 @@ on the page is dropped; no answer is the warning `deploy_status_ai_unavailable`.
   workspace, an unreadable Terraform plan always; the AI's risk at or above `high` by default; an unavailable AI
   does not ask unless `when_unavailable: ask`.
 - **D10 — The second plan.** Apply the saved, reviewed plan; no second plan and no `--compare-to`.
-- **D11 — The prompt.** The team adds instructions; it does not replace strata's frame.
+- **D11 — The prompt.** The team adds instructions; it does not replace strata's frame. They may be several files,
+  joined in order, at most 8 KB joined, and `strata validate` checks them.
 
 ### Model and cost
 
@@ -407,7 +417,7 @@ The code cites the parts of this design by the labels below.
 | P3    | Redaction                               | `controllers/review_redaction.py`, `utils/secret_values.py`                            |
 | P4a   | The integrations                        | `integrations/claude.py`, `copilot.py`, `model_review.py`, `review_types.py`           |
 | P4c   | The Copilot CLI                         | `integrations/copilot.py` (`platform: cli`), `copilot_cli.py`, `utils/transport.run_command(inherit_env=False)` |
-| P4    | The call; the plan review's AI section  | `controllers/review_engine.py`, `templates/review/plan_system.md`                      |
+| P4    | The call; the plan review's AI section  | `controllers/review_engine.py`, `review_instructions.py`, `templates/review/plan_system.md` |
 | P4b   | Kept in the audit record                | `audit_run._review_reference()`, `ManifestReviewModel`                                  |
 | P5    | Why a deploy failed, at the failure     | `controllers/deployment_explain.py`, `audit_run._explain()`                            |
 | P5b   | Why a deploy failed, on demand          | `controllers/deployment_explain_read.py`, `commands/deploy_explain_command.py`, `controllers/sink_records.py` |
@@ -498,3 +508,9 @@ The code cites the parts of this design by the labels below.
   later is printed or written where the caller asks.
 - **One call helper for every use** (`ask_model()`, `check_answer()`, `mask_payload()`): four copies of the call,
   its errors and its log event had already drifted (one logged no instructions hash, one masked less).
+- **Instructions became a list, checked by `validate`**: with one file per workspace, the guidance every layer
+  shares (deployment names, which rings weigh more, how to write) was copied into each file. The 8 KB limit holds for
+  the joined text, since per file it would grow with the list. Files are joined as written rather than trimmed, so
+  one file's `instructions_sha256` stays its own hash, as before; `instructions_sha256` stays a string beside the new
+  per-file list, because kept records and their readers expect one. `validate` used to leave the file to the run,
+  where a wrong path quietly cost the review; it now reads it with the run's own reader, so the two cannot disagree.
