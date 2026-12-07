@@ -2,10 +2,42 @@
 
 All notable changes to this extension are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project follows the same versioning as
-the `strata` CLI it wraps. For 1.x, see the
+the `strata` CLI it wraps: every strata release publishes the extension with the CLI's version. A
+version with no section here made no change to the extension. For 1.x, see the
 [v1 changelog](https://github.com/huybrechtsxyz/strata/blob/v1.11.2/src/vscode/CHANGELOG.md).
 
-## [2.0.0] - Unreleased
+## [2.16.0] - 2026-12-07
+
+Works with any strata 2.x CLI. The `store`, `token` and `pin` edges and the `extends` fix need CLI 2.16; an older
+CLI draws only the fields that always name a document.
+
+### Changed
+
+- **The Graph view asks `strata graph edges`**, the command `strata graph` became in 2.16. A CLI from before the
+  change is recognised from its answer, including one that refuses `--path`, and asked with `strata graph`
+  instead.
+
+### Added
+
+- **Edges say how they were found.** A reference that is not a field that always names a document is tagged and
+  coloured by how it was found: `store` (a `store: artifact` variable), `token` (a `${...}` token) or `pin` (a
+  version pin). Its tooltip says what that means.
+- **An Unreferenced group** at the top of the Graph view lists the documents nothing uses
+  (`strata graph unreferenced`), each with the reason; a click opens the file. Against a CLI from before the group
+  it asks `strata graph --unreferenced`, and when the list cannot be had the group is left out.
+
+### Fixed
+
+- **An environment's or tenant's `extends` is shown.** The CLI left that edge out of the graph until 2.16.
+
+## [2.7.0] - 2026-11-14
+
+### Added
+
+- **A finding's hint in the Problems panel.** When strata says what to do about a finding, the hint is shown under
+  its message (`Hint: ...`), in the Problems panel and the hover.
+
+## [2.0.0] - 2026-11-02
 
 The extension rebuilt for strata v2. It replaces 1.x on the same Marketplace listing.
 
@@ -16,8 +48,9 @@ The extension rebuilt for strata v2. It replaces 1.x on the same Marketplace lis
 - **1.x features not carried over:** the Workspace, Files, Repositories, Environments, Tools and
   Audit views; Build and Deploy commands; CodeLens; the `strata` task type; diagrams; the help
   pane; and the `@strata` chat participant. Build, deploy and audit run from the CLI; scaffolded
-  agent skills replace the chat participant. To keep 1.x, install version 1.11.2 and turn off
-  auto-update for it (see the README's "Upgrading from v1").
+  agent skills replace the chat participant. To keep 1.x: in the Extensions view, open the gear
+  menu on **Strata**, choose **Install Specific Version...**, pick **1.11.2**, then turn off
+  **Auto Update** for it.
 
 ### Added
 
@@ -36,15 +69,10 @@ The extension rebuilt for strata v2. It replaces 1.x on the same Marketplace lis
   **Strata: Validate Solution**; findings are grouped by source file and shown in the Problems
   panel, with the reported field path resolved to a line via a dotted-path heuristic
   (`fieldLocation.ts`).
-- **Graph view** — a "Graph" tree view (Strata Activity Bar container) backed by
-  `strata graph edges`: one entry per document, expanding to the references it declares; unresolved
-  references are flagged. A CLI from before `strata graph` became a group (2.15 and earlier) is
-  recognised from its answer and asked with `strata graph` instead. **Strata: Refresh Graph** re-runs it; clicking a reference opens its declaring file at
-  that field via **Strata: Open Reference Location**. A reference that is not an always-a-reference field is
-  tagged and coloured by how it was found (`store`, `token` or `pin`), and its tooltip says what that means. An
-  **Unreferenced** group at the top lists the documents nothing uses (`strata graph unreferenced`), each with
-  the reason, opening its file on click; against a CLI from before the group it asks `strata graph
-  --unreferenced`, and when the list cannot be had the group is left out.
+- **Graph view** — a "Graph" tree view (Strata Activity Bar container) backed by `strata graph`:
+  one entry per document, expanding to the references it declares; unresolved references are
+  flagged. **Strata: Refresh Graph** re-runs it; clicking a reference opens its declaring file at
+  that field via **Strata: Open Reference Location**.
 - **Status bar** — shows the CLI version once resolved, or the reason it couldn't be (CLI not
   found, or any other failure), from a single `strata version` call.
 - **Deployment selector** — a status bar item and **Strata: Select Deployment**, backed by

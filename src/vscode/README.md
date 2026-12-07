@@ -9,8 +9,7 @@
 after you deploy.**
 
 [Get started](#get-started) · [Features](#features) · [Commands](#commands) ·
-[Settings](#settings) · [Upgrading from v1](#upgrading-from-v1) ·
-[Troubleshooting](#troubleshooting)
+[Settings](#settings) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -109,6 +108,8 @@ Open the Command Palette (`Ctrl+Shift+P`) and type **Strata**.
 | **Strata: Validate Solution**     | Validate the whole solution now and show a summary.                                                                                              |
 | **Strata: Refresh Graph**         | Reload the Graph view after larger edits.                                                                                                        |
 | **Strata: Select Deployment**     | Choose the deployment the Integrations and Policies views show. Also on the status bar.                                                          |
+| **Strata: Refresh Integrations**  | Reload the Integrations view for the selected deployment.                                                                                        |
+| **Strata: Refresh Policies**      | Reload the Policies view for the selected deployment.                                                                                            |
 | **Strata: Check Policies**        | Run `strata policy check` for the selected deployment and record the results.                                                                    |
 | **Strata: Update Solution Files** | Run `strata sln update`: refresh the JSON Schemas and the strata agent skill, and add any missing starter files. Asks before it writes anything. |
 
@@ -123,23 +124,6 @@ exists. Every file it touches is listed in the **Strata** output channel.
 | ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
 | `strata.cliPath`        | `"strata"` | The CLI to run. The default looks in the workspace `.venv`/`venv` first, then `PATH`. Example: `"uv run strata"`. |
 | `strata.validateOnSave` | `true`     | Re-validate the whole solution whenever a YAML file is saved.                                                     |
-
-## Upgrading from v1
-
-Version 2 of this extension is built for **strata v2** solutions. It is a rebuild, not an update,
-so check this before you upgrade:
-
-- **It needs a v2 solution and CLI.** The extension starts on a `strata.yaml` manifest (v1 used
-  `.strata/solution.json`) and talks to the `strata` CLI 2.x. The status bar shows which CLI
-  version it found; a 1.x version there means the CLI needs upgrading too.
-- **Fewer, sharper features.** v2 starts with validation, the reference graph, schemas and agent
-  skills. v1's Workspace, Files, Repositories, Environments, Tools and Audit views, the Build and
-  Deploy commands, CodeLens, tasks, diagrams and the `@strata` chat participant are not part of
-  2.0. Build, deploy and audit run from the CLI (`strata build run`, `strata deploy run`,
-  `strata audit status`). For AI help, the agent skills replace the chat participant.
-
-**Still on a v1 solution?** Stay on v1: in the Extensions view, open the gear menu on **Strata**,
-choose **Install Specific Version…**, pick **1.11.2**, then turn off **Auto Update** for it.
 
 ## Troubleshooting
 
