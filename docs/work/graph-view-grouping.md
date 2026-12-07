@@ -6,44 +6,30 @@
 ## Overview
 
 The VS Code extension's **Graph** view is one flat list: one entry per document that names another document, sorted
-by `kind/name`, each expanding to the references it makes. A team using it on a real solution asked for a tree
-instead: grouped by the solution's layering, its folders, or a grouping of their own (by customer, say), with a way to
-search for their deployment. The list only grows as deployments are added.
+by `kind/name`, each expanding to the references it makes. That works for a small solution. At scale, with
+deployments per customer, per project and per ring, the list grows with every deployment, and finding "my
+deployment" means scrolling. A team using it on a real solution asked for a tree instead: grouped by customer, by the
+solution's layering or by its folders, showing deployments by default, with a search.
 
-This doc designs a **Group by** switch for the Graph view and a search that reaches every document whatever the
-grouping. Nothing is built yet.
+This doc designs a **Group by** switch, a **Show** switch (deployments only, or every document) and a search that
+reaches every document whatever the grouping. Nothing is built yet.
 
-## The problem, measured on a real solution
+## What a real solution says about its own structure
 
-The integration configuration repository of the team that asked (read 2026-12-07, strata 2.16):
+The team's solution (read 2026-12-07, strata 2.16):
 
-| | Count |
-| --- | --- |
-| Documents | 219 |
-| Edges | 396 |
-| Top-level entries in the Graph view today | 113 |
-| Deployments | 56 (13 of them `partial` templates) |
-| Environments | 88 |
-
-What that solution already says about its own structure:
-
+- **Customers are tenants.** Each customer is a `tenant` document under `customers/{code}`, and a deployment names its
+  tenant (`spec.tenant`). "Group by customer" is "group by tenant".
 - **Its folders are its layering.** Deployments and their environments live at
-  `deploy/hubs/{hub}/{spoke}/{project}/{ring}`, and the configuration's `spec.paths` declares that as four path
-  conventions (`hub-path`, `spoke-path`, `project-path`, `ring-path`), each segment with a `pattern` and a
-  `description` ("Spoke: one subscription…", "Ring of the project…"). The templates the leaves extend live under
-  `stacks/`, the tenants under `customers/{code}`.
-- **Layers are declared on the templates.** `stacks/*/deployment.yaml` declares
-  `layers: { follows: spoke-path, segments: { hub: "${param:spoke.hub}", ... } }`; a leaf gets the values through
-  `extends` and its parameter set.
-- **`tenant` is set on deployments** (43 of 56; the 13 templates hold `${param:...}`). The customer is the tenant
-  code; the project segment (`<tenant>p<nn>`) is one customer project.
-- **`ring` and `wave` are not used** (`null` on every deployment). The ring is a folder segment instead.
+  `deploy/hubs/{hub}/{spoke}/{project}/{ring}`, and the configuration's `spec.paths` declares that as path
+  conventions, each segment with a `pattern` and a `description`. A project is one customer project
+  (`<tenant>p<nn>`), so tenant is the level above project.
+- **Templates are partial deployments.** The leaves `extends` a template under `stacks/` (`partial: true`), which
+  declares `layers` and `tenant` as `${param:...}`: a template has no tenant or layer values of its own, and one
+  template serves leaves in every hub, spoke and project.
+- **`ring` and `wave` are not used.** The ring is a folder segment instead.
 - **`meta.labels` carry only `version`.** `meta.tags` repeat hub, spoke, tenant and project as a flat list
-  (`["deployment", "zone-eu", "contoso-001", "contoso", "contosop01"]`): useful to search, not to group,
-  since a tag does not say which level it is.
-
-So for this team, "group by layering" and "group by folder" give the same tree; the difference is whether the levels
-carry their names (`hub`, `spoke`, `project`, `ring`) or only the folder names.
+  (`["deployment", "zone-eu", "contoso-001", "contoso", "contosop01"]`).
 
 ## Current Design / Progress
 
@@ -55,123 +41,155 @@ carry their names (`hub`, `spoke`, `project`, `ring`) or only the folder names.
 | `graph nodes` (2.16, not called yet) | `kind`, `name`, `path`, `in`, `out` | Every document |
 | `deploy list` (called by the deployment picker) | `tenant`, `ring`, `wave`, `workspace`, `environments`, `partial` | Deployments |
 
-No command gives a document's layer segments, its labels or its tags.
+No command gives a document's layer segments, its labels or its tags, or which tenants use a shared document.
 
-### The tree, with a Group by switch
+### The view
 
-The view keeps what it shows under a document (its references, tagged by `via`) and changes only what sits above the
-documents. Every grouping ends in the same document items, so search, refresh and the Unreferenced group work the
-same in each.
+Two switches in the view's title bar, a search, and the same document items at the bottom of every grouping (each
+expanding to its references, tagged by `via`, as today):
 
 ```text
-GRAPH                                          [Group by: Layers]  🔍  ⟳
-  ▸ Unreferenced (4)
+GRAPH — Deployments · Tenant                     [Show] [Group by]  🔍  ⏷  ⟳
+  ▸ Unreferenced
+  ▸ Templates
+  ▾ contoso
+      deployment/api-contoso-001-contosop01-dev
+      deployment/api-contoso-001-contosop01-prd
+      deployment/web-contoso-001-contosop01-prd
+  ▸ fabrikam
+  ▸ No tenant
+```
+
+```text
+GRAPH — Deployments · Layers                     [Show] [Group by]  🔍  ⏷  ⟳
+  ▸ Templates
   ▾ hub: zone-eu
     ▾ spoke: contoso-001
       ▾ project: contosop01
-        ▸ ring: dev        (3)
-        ▾ ring: prd        (4)
-            deployment/api-contoso-001-contosop01-prd     in 0 · out 6
-            environment/api-contoso-001-contosop01-prd-env
-            ...
-  ▸ hub: zone-us
-  ▸ Not in a layer   (stacks/, customers/, providers/, ...)
+        ▸ ring: dev
+        ▾ ring: prd
+            deployment/api-contoso-001-contosop01-prd
+            deployment/web-contoso-001-contosop01-prd
+  ▸ Not in a layer
 ```
 
-**Groupings** (decision GV1 picks which ship first):
+The view's title says what is shown and how (`Deployments · Tenant`); both choices are kept per workspace.
 
-| Grouping | Levels | Source | CLI change |
+**Show** (GV1):
+
+- **Deployments** (default): the deployments a pipeline runs, grouped; the templates they extend in their own group.
+  Everything else is one click away: a deployment expands to its workspace, environments, tenant and version
+  documents.
+- **All documents**: every document from `graph nodes`, including the ones that name nothing, grouped the same way.
+  A document a grouping cannot place goes in one trailing group named for why ("No tenant", "Not in a layer"). It is
+  never hidden.
+
+**Group by** (GV2):
+
+| Grouping | Levels | Works with | CLI change |
 | --- | --- | --- | --- |
-| **Kind** | `deployment` › documents | `kind` | None |
-| **Folder** | `deploy` › `hubs` › `zone-eu` › … (a chain of single-child folders shown as one, as the Explorer does) | `path` | None |
-| **Layers** | `hub: zone-eu` › `spoke: contoso-001` › `project: contosop01` › `ring: prd`, segment descriptions as tooltips | Path conventions | Yes: GV4 |
-| **Tenant** | `contoso` › documents; templates under "Templates (partial)" | `deploy list` | None for deployments; other kinds need GV4 |
-| **Label** | the values of one label key, a setting (`strata.graph.groupByLabel: customer`) | `meta.labels` | Yes: GV4 |
-| **Flat** | today's list | — | None |
+| **Tenant** | `contoso` › documents | Deployments by `spec.tenant`; with All documents, a shared document under the tenant whose deployments use it, or under "Shared" when several do | None for deployments (`deploy list`); GV5 for All documents |
+| **Layers** | `hub: zone-eu` › `spoke: contoso-001` › `project: contosop01` › `ring: prd`, the segment's description as tooltip | Documents under a path convention's scope | GV5 |
+| **Folder** | `deploy/hubs/zone-eu` › `contoso-001` › … (a chain of single-child folders shown as one, as the Explorer does) | Every document | None |
+| **Kind** | `deployment` › documents (useful with All documents) | Every document | None |
+| **Flat** | today's list | Every document | None |
 
-A document a grouping cannot place goes in one trailing group named for why: "Not in a layer", "No tenant",
-"No `customer` label". It is never hidden.
+A grouping the CLI cannot feed (Layers against a 2.16 CLI) is listed but disabled, with the reason.
 
-**The switch** is a **Group by…** button in the view's title bar. It opens a pick list of the groupings, with the
-current one marked; the choice is kept per workspace and shown in the view's description (`Graph — Layers`). A
-grouping the CLI cannot feed (Layers against a 2.16 CLI) is listed but disabled, with the reason.
+### Templates
+
+A template (a `partial` deployment) is a shared definition: one file, used by many leaves across hubs, tenants and
+projects. Proposed: **a Templates group of its own**, shown once, not inside every layer or tenant that uses it.
+
+- **Why not in their layers.** A template has no layer or tenant values of its own (they are `${param:...}`), so it
+  belongs to no single layer; placing it would mean a copy under every layer that has a leaf using it. To a DevOps
+  engineer a copy under `contoso` › `prd` reads as "this is contoso's prd template", and an edit there is in fact an
+  edit to every customer's deployments. Shown once and apart, a template's reach is visible: it is shared, and its
+  blast radius is everything that extends it.
+- **Access stays easy.** A leaf already expands to its `extends` reference, one click to the template. And a
+  template in the Templates group expands to its references and to **Used by**: the deployments that extend it,
+  grouped as the view is (so "which customers use this template" is one expand). This is `graph edges --to
+  deployment/NAME`, already in 2.16.
+- **Hiding them** is part of the Show switch: a third choice, **Deployments without templates**, for a team that
+  never edits them from the editor (GV3).
 
 ### Search
 
-Three ways, for different questions. The first is free; GV3 decides which of the other two ship.
+Search matches every value the view knows about a document, not only its name: `kind/name`, path, tenant, layer
+segments, tags and labels (GV4). A team needs to set nothing new: the values are the ones strata already reads. Three
+ways in:
 
-1. **VS Code's own tree find** (`Ctrl+Alt+F`, or typing in the focused tree). Free, fuzzy, with a filter mode. It
-   only searches items already loaded, so a match inside a collapsed group is not found. Good enough within an
-   expanded branch; not the answer to "where is my deployment".
-2. **Strata: Find Document** (search icon in the title bar, and the Command Palette). A searchable pick list of every
-   document from `graph nodes`: `kind/name`, with the path and (with GV4) the layer segments, tenant and tags as
-   description and detail, all matched by the pick list's own search. Choosing one reveals it in the tree, expanding
-   its groups, and selects it; a second action opens the file. Reaches every document whatever the grouping, and
-   is the fast path for "take me to `api-contoso-001-contosop01-prd`".
-3. **A filter on the tree** (funnel icon). Type `contoso`: the tree keeps the documents whose name, path, segments,
-   tenant or tags contain it, with their groups, and the view shows `Filtered: contoso — 23 documents` with a
-   clear button. The answer to "show me everything for this customer", in any grouping.
+1. **VS Code's own tree find** (`Ctrl+Alt+F`, or typing in the focused tree). Free, fuzzy, with a filter mode. It only
+   searches items already loaded, so a match inside a collapsed group is not found.
+2. **Strata: Find Document** (search icon, and the Command Palette). A searchable pick list of every document,
+   whatever the Show switch says: `kind/name`, with the path, tenant and layer segments as description and detail,
+   all matched by the pick list's own search. Choosing one reveals it in the tree, expanding its groups (switching
+   Show to All documents if it is not shown), and selects it; a second action opens the file. The fast path for
+   "take me to `api-contoso-001-contosop01-prd`".
+3. **A filter on the tree** (funnel icon). Type `contoso`: the tree keeps the documents whose values contain it, with
+   their groups, and the view shows `Filtered: contoso` with a clear button. The answer to "show me everything for
+   this customer", in any grouping.
 
 ### What the extension needs to change
 
 - Register the view with `createTreeView` instead of `registerTreeDataProvider`: revealing an item, the filter
-  message and the description need the `TreeView` object.
-- Give every item a stable `id` (group: grouping and path of values; document: `kind/name`), and implement
+  message and the title description need the `TreeView` object.
+- Give every item a stable `id` (group: grouping and the values above it; document: `kind/name`), and implement
   `getParent`, so reveal works and expansion survives a refresh.
-- Read `graph nodes` beside `graph edges`, so a document with no outgoing reference is in the tree too (today it
-  is only in the tree when it names something). Against a CLI before 2.16, the documents come from the edges, as
-  today, and the switch offers Flat, Kind and Folder.
-- Read `deploy list` for the Tenant grouping (the deployment picker already calls it; share the result).
+- Read `graph nodes` beside `graph edges`, so All documents includes a document that names nothing. Against a CLI
+  before 2.16 the documents come from the edges, as today.
+- Read `deploy list` for the deployments, their tenant and `partial` (the deployment picker already calls it; share
+  one result).
 
-## Decisions to make
+## Decisions
 
-- **GV1. Which groupings ship first.** Proposed: Flat, Kind, Folder and Tenant in the first release, with no CLI
-  change; Layers and Label when the CLI gives what they need (GV4). Folder is the default: in a solution that
-  follows its path conventions it already is the layering.
-- **GV2. The default.** Folder (proposed), or Layers when the solution declares path conventions and the CLI can
-  give them. Changing the default later moves everyone's tree; the choice is kept per workspace once made.
-- **GV3. Search.** Proposed: Find Document (2) and the filter (3) both; they answer different questions and share
-  the same matching text. The built-in find (1) needs nothing.
-- **GV4. What the CLI adds to `graph nodes`.** Proposed: each row gains
+- **GV1. Show: Deployments by default, All documents on request.** Decided 2026-12-07 with the team.
+- **GV2. Groupings, and which comes first.** Tenant (customers are tenants), Folder, Kind and Flat need no CLI change
+  for Deployments and ship first; Layers, and Tenant with All documents, follow GV5. Proposed default grouping:
+  **Tenant**, the team's own way to name a deployment.
+- **GV3. Templates.** Proposed: one Templates group, each template expanding to its references and to Used by; a
+  Show choice hides them. Open for the team (see Questions).
+- **GV4. Search.** Find Document and the filter both, matching every value the graph returns (name, path, tenant,
+  layer segments, tags, labels). No new labels needed: a team that uses labels finds them matched too.
+- **GV5. What the CLI adds to `graph nodes`.** Proposed: each row gains
   - `layers`: the path convention that matches the document's directory with the most segments, and the values it
     captures: `{"follows": "ring-path", "segments": {"hub": "zone-eu", ...}}`, for every document under a
     convention's scope (environments too, not only deployments); `null` outside every scope. A deployment's own
-    declared `layers.segments`, resolved, would agree (strata validates that they do); the path is the one source
-    that covers every kind. Reuses `utils/path_conventions.py`'s `match_directory()`.
-  - `tenant`: the resolved tenant of a deployment, `null` for other kinds.
+    declared `layers.segments` would agree (strata validates that they do); the path is the one source that covers
+    every kind. Reuses `utils/path_conventions.py`'s `match_directory()`.
+  - `tenant`: a deployment's resolved tenant, a tenant document's own name, else `null`.
+  - `tenants`: for any other document, the tenants of the deployments that reach it (the walk `graph reach` uses), so
+    All documents can place it under one tenant, or under "Shared".
+  - `partial`: for a deployment, whether it is a template.
   - `labels` and `tags` from `meta`, as written.
-  - the convention's segment names and descriptions, once, in `data` (for the level names and tooltips).
+  - in `data`, once: each convention's segment names and descriptions, for the level names and tooltips.
+
   `docs/design/path-conventions.md` says segments are "never auto-populated from the real path … (no consumer of a
   derived value exists yet)": this is that consumer. It is read-only and changes no validation.
-- **GV5. Templates.** The 13 `partial` deployments under `stacks/` have no layer values of their own. Proposed: they
-  group by their folder like any document, and the Tenant grouping puts them under "Templates (partial)".
-- **GV6. Counts on groups.** Proposed: each group shows how many documents it holds (`ring: prd (4)`); nothing
-  more, so a refresh stays cheap.
 
 ## Out of scope
 
-- **A view that starts from one deployment** and shows everything it uses (`graph reach`, `graph edges --from`).
-  A good companion to grouping, but a separate view; revisit once grouping is in use.
-- **Grouping by more than one property at once** (Tenant › Ring). The Layers grouping already nests; a general
-  "group by A then B" is a later step if a team asks.
+- **A view that starts from one deployment** and shows everything it uses (`graph reach`). Find Document and a
+  deployment's references cover most of it; revisit once grouping is in use.
+- **Grouping by two properties at once** (Tenant › Ring). Layers already nests; a general "group by A then B" waits
+  for a team that asks.
 - **Auto-refresh.** The view still refreshes on request.
 
 ## Questions for the team
 
-- **Customer:** is "customer" the tenant code, or the project (`<tenant>p<nn>`)? Layers shows both levels; Tenant
-  shows only the first.
-- **Deployments or everything:** when looking for "my deploy", do you want only deployments in the tree, or also
-  their environments and the documents they share? (Proposed: everything, with Kind as a grouping.)
-- **Templates:** should the `stacks/` templates sit with the layers they serve, or apart?
-- **Search text:** would you search by deployment name, by customer code, by tag, or by path?
+- **Templates:** a Templates group of their own, each showing which deployments use it (proposed), or each template
+  shown inside the layers and tenants of the deployments that use it (several copies of one file)?
+- **Default grouping:** Tenant (proposed), or Layers once the CLI gives it?
 
 ## Related Decisions
 
 - [ADR-0069](../decisions/0069-strata-graph-becomes-a-command-group.md) — `strata graph` became a command group;
-  `graph nodes` is the one that lists every document.
+  `graph nodes` lists every document.
 - [graph-command.md](../design/graph-command.md) — the graph commands this view reads.
-- [path-conventions.md](../design/path-conventions.md) — `spec.paths`, the named segments GV4 would hand out.
+- [path-conventions.md](../design/path-conventions.md) — `spec.paths`, the named segments GV5 would hand out.
 
 ## Changelog
 
-- 2026-12-07: Created from the team's request, with the options measured on their solution.
+- 2026-12-07: Created from the team's request, with the options read from their solution.
+- 2026-12-07: Customers are tenants; Show switch with Deployments as the default (GV1); templates in a group of
+  their own (proposed, GV3); search over every value the graph returns (GV4); counts left out.
