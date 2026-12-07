@@ -8,6 +8,18 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`strata graph nodes` says what a view groups a document by.** Each row gains `tenant` (a deployment's resolved
+  tenant, a tenant's own name, else `null`; a value still templated is `null`), `tenants` (the tenants of the
+  deployments that reach it), `partial`, `layers` (`{"follows", "segments"}`: the `spec.paths` convention its folder
+  matches, the one with the most segments, and the values its folder gives them), `labels`, `tags` and
+  `unreferenced` (the reason `graph unreferenced` gives). `data.conventions` lists each convention's segments, with
+  their descriptions. The fields are added: a script reading `graph nodes` today is unaffected, and the console is
+  unchanged.
+- **`strata graph nodes --edges`** adds `data.edges`, the rows `graph edges` gives, so a view needs one run instead
+  of three; the console prints the edges after the nodes.
+
 ### Changed
 
 - **The VS Code Graph view is a tree of deployments.** It groups the deployments by tenant (or by folder or kind, or

@@ -131,6 +131,24 @@ def reached_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]
     return walk_references(index, reference_edges(index, resolved), roots)
 
 
+def tenants_reaching(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> dict[Node, list[str]]:
+    """`(kind, name)` -> the tenants of the deployable deployments that reach it, sorted: one walk per deployable
+    deployment with a tenant, the walk `reached_documents()` makes for all of them at once. A document no such
+    deployment reaches is left out. For `strata graph nodes` (docs/work/graph-view-grouping.md D7)."""
+    edges = reference_edges(index, resolved)
+    found: dict[Node, set[str]] = defaultdict(set)
+    for entry in index.all_of(PlatformKind.DEPLOYMENT):
+        deployment = deployment_of(entry, resolved)
+        if deployment is None or deployment.spec.partial or not deployment.spec.workspace:
+            continue
+        tenant = deployment.spec.tenant
+        if not tenant or "${" in tenant:
+            continue
+        for node in walk_references(index, edges, [(PlatformKind.DEPLOYMENT.value, entry.ref.name)]):
+            found[node].add(tenant)
+    return {node: sorted(tenants) for node, tenants in found.items()}
+
+
 _KIND_VALUES = frozenset(kind.value for kind in PlatformKind)
 
 

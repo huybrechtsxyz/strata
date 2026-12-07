@@ -7,7 +7,8 @@ other newer commands:
 - `graph edges`: every cross-document reference, resolved or not; `--from`, `--to`, `--depth` and `--via`
   narrow it to a question ("what uses this artifact?").
 - `graph reach`: what one deployment reaches, as `validate` judges reachability.
-- `graph nodes`: every document, with how many edges leave it and point at it.
+- `graph nodes`: every document, with how many edges leave it and point at it, and what a view groups it by
+  (tenant, tenants, layers, labels, tags); `--edges` adds the edges, for a view that wants both in one call.
 - `graph unreferenced`: the cleanup candidates (documents nothing uses).
 
 Not a validator. `validate` already reports an unresolved reference as an
@@ -37,12 +38,14 @@ from strata.commands.options import output_option, quiet_option, resolve_work_pa
 from strata.commands.run import command_run
 from strata.controllers.artifact_usage import unreferenced_artifacts
 from strata.controllers.deployment_resolution import resolve_deployment_chains
-from strata.controllers.document_reachability import cleanup_candidates
+from strata.controllers.document_reachability import cleanup_candidates, tenants_reaching
 from strata.controllers.graph_controller import GraphEdge, GraphNode, build_nodes, build_reference_graph
 from strata.controllers.graph_query import Reached, parse_node_spec, query_edges, reach, spec_is_known
-from strata.controllers.solution_context import open_solution
+from strata.controllers.semantic_checks import document_layers, path_convention_levels
+from strata.controllers.solution_context import SolutionContext, open_solution
 from strata.controllers.solution_controller import IndexEntry
 from strata.models.common_models import PlatformKind
+from strata.models.deployment_model import DeploymentModel
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.layout import display_path
@@ -262,16 +265,28 @@ def graph_reach(deployment: str, path: Path | None, output: str, quiet: bool, ve
 
 @graph_command.command("nodes")
 @click.option("--path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
+@click.option(
+    "--edges",
+    "with_edges",
+    is_flag=True,
+    default=False,
+    help="Also list every edge, as 'strata graph edges' does: both in one run.",
+)
 @output_option
 @quiet_option
 @verbose_option
-def graph_nodes(path: Path | None, output: str, quiet: bool, verbose: bool) -> None:
+def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, verbose: bool) -> None:
     """List every document of the solution, with how many edges leave it and point at it.
 
     A document with no edge is listed too. The counts are over the edges
     'strata graph edges' shows, whatever way they were found (a field, a
     store: artifact variable, a token, a pin); a reference that does not
     resolve counts as going out, and is not a document of its own.
+
+    The JSON rows also carry what a view groups a document by: its tenant,
+    the tenants of the deployments that reach it, the layer segments its
+    folder gives under the configuration's spec.paths, its labels and tags,
+    whether it is partial, and why 'strata graph unreferenced' lists it.
 
     \b
     Exit codes:
@@ -285,15 +300,36 @@ def graph_nodes(path: Path | None, output: str, quiet: bool, verbose: bool) -> N
         index = context.controller.index
         run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root)
 
-        nodes = build_nodes(index, build_reference_graph(index, conditional=True))
+        edges = build_reference_graph(index, conditional=True)
+        resolved, _ = resolve_deployment_chains(index)
+        findings = Diagnostics()
+        findings.extend(context.diagnostics)
+        candidates = _cleanup_candidates(context, resolved, findings)
+        nodes = build_nodes(
+            index,
+            edges,
+            resolved=resolved,
+            tenants=tenants_reaching(index, resolved),
+            layers=document_layers(index, context.root, solution),
+            unreferenced={(entry.ref.kind.value, entry.ref.name): reason for entry, reason in candidates},
+        )
         run.step(f"found {len(nodes)} document(s)")
 
         if output == "console":
             _print_nodes(nodes, context.root)
+            if with_edges:
+                click.echo()
+                _print_graph(edges, context.root)
 
-        run.report(context.diagnostics, root=context.root, document_count=len(index))
+        run.report(findings, root=context.root, document_count=len(index))
         if isinstance(run.reporter, JsonReporter):
-            run.reporter.data = {"nodes": [_node_row(node, context.root) for node in nodes]}
+            data: dict[str, Any] = {
+                "nodes": [_node_row(node, context.root) for node in nodes],
+                "conventions": path_convention_levels(index),
+            }
+            if with_edges:
+                data["edges"] = [_edge_row(edge, context.root) for edge in edges]
+            run.reporter.data = data
         run.ok = True
 
 
@@ -326,27 +362,11 @@ def graph_unreferenced(path: Path | None, output: str, quiet: bool, verbose: boo
 
         # Reachability follows deployments through `extends`, so their chains are resolved; nothing else of
         # the validation pass is needed, so a problem elsewhere does not hide the document list (artifacts
-        # aside, below).
+        # aside, `_cleanup_candidates()`).
         resolved, _ = resolve_deployment_chains(context.controller.index)
-        candidates = cleanup_candidates(context.controller.index, resolved)
-        # Artifacts nothing names (`artifact_unused` as a warning): their usage is read through the deployments'
-        # effective images, which needs a solution that loaded cleanly. A staged artifact is left out. When they
-        # cannot be judged, say so: an empty artifact part must not read as "no unused artifact".
         findings = Diagnostics()
         findings.extend(context.diagnostics)
-        if context.ok:
-            for name in unreferenced_artifacts(context):
-                artifact = context.controller.index.get(PlatformKind.ARTIFACT, name)
-                if artifact is not None:
-                    candidates.append((artifact, "artifact_unreferenced"))
-        elif context.controller.index.names_of(PlatformKind.ARTIFACT):
-            findings.info(
-                "Artifacts are not listed: whether a deployment uses one is read through its effective images, "
-                "which needs a solution that loads without errors.",
-                code="graph_artifacts_skipped",
-                hint="Fix the errors above, then run 'strata graph unreferenced' again.",
-            )
-        candidates.sort(key=lambda item: (item[0].ref.kind.value, item[0].ref.name))
+        candidates = _cleanup_candidates(context, resolved, findings)
         run.step(f"found {len(candidates)} unreferenced document(s) across {document_count} document(s)")
         if output == "console":
             _print_candidates(candidates, context.root)
@@ -365,6 +385,30 @@ def graph_unreferenced(path: Path | None, output: str, quiet: bool, verbose: boo
                 ]
             }
         run.ok = True
+
+
+def _cleanup_candidates(
+    context: SolutionContext, resolved: dict[str, DeploymentModel], findings: Diagnostics
+) -> list[tuple[IndexEntry, str]]:
+    """`(entry, reason)` for every document nothing uses, sorted: `cleanup_candidates()` plus the artifacts nothing
+    names. Those are read through the deployments' effective images, which needs a solution that loaded cleanly (a
+    staged artifact is left out); when they cannot be judged, `findings` says so, since an empty artifact part must
+    not read as "no unused artifact"."""
+    index = context.controller.index
+    candidates = cleanup_candidates(index, resolved)
+    if context.ok:
+        for name in unreferenced_artifacts(context):
+            artifact = index.get(PlatformKind.ARTIFACT, name)
+            if artifact is not None:
+                candidates.append((artifact, "artifact_unreferenced"))
+    elif index.names_of(PlatformKind.ARTIFACT):
+        findings.info(
+            "Artifacts are not listed: whether a deployment uses one is read through its effective images, "
+            "which needs a solution that loads without errors.",
+            code="graph_artifacts_skipped",
+            hint="Fix the errors above, then run 'strata graph unreferenced' again.",
+        )
+    return sorted(candidates, key=lambda item: (item[0].ref.kind.value, item[0].ref.name))
 
 
 def _edge_row(edge: GraphEdge, root: Path, level: int | None = None) -> dict[str, Any]:
@@ -403,7 +447,9 @@ def _print_reached(reached: list[Reached], root: Path) -> None:
 
 
 def _node_row(node: GraphNode, root: Path) -> dict[str, Any]:
-    """A node for JSON: `kind`, `name`, `path` (relative, the one to quote), `source_path`, `in`, `out`."""
+    """A node for JSON: `kind`, `name`, `path` (relative, the one to quote), `source_path`, `in`, `out`, and what a
+    view groups it by: `tenant`, `tenants`, `partial`, `layers` (`{"follows", "segments"}` or `None`), `labels`,
+    `tags`, `unreferenced` (docs/design/graph-command.md, Nodes). Every key always present."""
     return {
         "kind": node.kind,
         "name": node.name,
@@ -411,6 +457,13 @@ def _node_row(node: GraphNode, root: Path) -> dict[str, Any]:
         "source_path": node.source_path,
         "in": node.in_count,
         "out": node.out_count,
+        "tenant": node.tenant,
+        "tenants": list(node.tenants),
+        "partial": node.partial,
+        "layers": {"follows": node.layers[0], "segments": node.layers[1]} if node.layers else None,
+        "labels": node.labels,
+        "tags": node.tags,
+        "unreferenced": node.unreferenced,
     }
 
 

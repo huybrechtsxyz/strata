@@ -427,7 +427,11 @@ document was discovered in: the solution root or its
   when absent — v1's real, primary behavior, but with no v2 consumer of
   `layers` yet to justify writing derived data back onto a validated model
   (a pattern this codebase does not otherwise use). Revisit once something
-  actually reads `spec.layers` (tagging, node-pool naming, etc.).
+  actually reads `spec.layers` (tagging, node-pool naming, etc.). The
+  segments are derived for display only: `strata graph nodes` reports the
+  `layers` a document's folder gives (`layers_of()`, the convention with the
+  most captures), for the VS Code Graph view to group by. Nothing is written
+  back, and no check reads it.
 - **`provider-path`'s filename-vs-`meta.name` check** — v1's own comment
   concedes this "still relies on review," not automated there either;
   not introduced here.

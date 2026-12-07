@@ -109,7 +109,14 @@ from strata.utils.builtin_types import ProvisionerType
 from strata.utils.dependency_order import upstream_of
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.layout import manifest_path, path_remote_location
-from strata.utils.path_conventions import in_scope, match_directory, match_filename, matches_segment_pattern
+from strata.utils.path_conventions import (
+    in_scope,
+    layers_of,
+    match_directory,
+    match_filename,
+    matches_segment_pattern,
+    segment_tokens,
+)
 from strata.utils.path_safety import CASE_MISMATCH, case_mismatch
 from strata.utils.report_template import check_report_template
 from strata.utils.value_tokens import extract_value_tokens
@@ -2552,6 +2559,49 @@ def _check_paths(index: DocumentIndex, root: Path | None, solution: SolutionMode
             _check_document_against_path_convention(entry, relative, convention), source=str(entry.source)
         )
     return diagnostics
+
+
+def document_layers(
+    index: DocumentIndex, root: Path, solution: SolutionModel | None
+) -> dict[tuple[str, str], tuple[str, dict[str, str]]]:
+    """`(kind, name)` -> `(convention, {segment: value})`: the layer segments each document's directory gives under
+    the one `Configuration`'s `spec.paths` (`layers_of()`), its path taken as `_check_paths()` takes it. A document
+    outside every convention, or matching none, is left out; so is every document without a single configuration.
+    Derived for display (`strata graph nodes`, docs/work/graph-view-grouping.md D7); no check reads it.
+    """
+    configuration = _single_configuration(index)
+    if configuration is None or not configuration.spec.paths:
+        return {}
+    conventions = [(c.name, c.scope, c.pattern) for c in configuration.spec.paths]
+    roots = _discovery_roots(root, solution)
+    found: dict[tuple[str, str], tuple[str, dict[str, str]]] = {}
+    for entry in index.all():
+        relative = _discovered_relative_path(entry.source, roots)
+        layers = layers_of(relative, conventions) if relative is not None else None
+        if layers is not None:
+            found[(entry.ref.kind.value, entry.ref.name)] = layers
+    return found
+
+
+def path_convention_levels(index: DocumentIndex) -> list[dict[str, Any]]:
+    """Each `spec.paths` convention once, `{"name", "segments": [{"name", "description"}]}`, its segments the
+    directory pattern's captures in order, each with the description its `segments` entry gives (`None` without
+    one): the level names and tooltips of a grouping by layers. `[]` without a single configuration."""
+    configuration = _single_configuration(index)
+    if configuration is None:
+        return []
+    levels = []
+    for convention in configuration.spec.paths or []:
+        described = {segment.name: segment.description for segment in convention.segments or []}
+        levels.append(
+            {
+                "name": convention.name,
+                "segments": [
+                    {"name": token, "description": described.get(token)} for token in segment_tokens(convention.pattern)
+                ],
+            }
+        )
+    return levels
 
 
 def _discovery_roots(root: Path, solution: SolutionModel | None) -> list[Path]:

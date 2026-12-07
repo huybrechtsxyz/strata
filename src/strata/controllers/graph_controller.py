@@ -21,13 +21,17 @@ such as a tenant's `environments` untyped as written and names their targets
 only once its values are substituted.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from strata.controllers.conditional_references import EdgeVia, conditional_references
+from strata.controllers.deployment_resolution import deployment_of
 from strata.controllers.references import references_in
 from strata.controllers.solution_controller import DocumentIndex, IndexEntry
 from strata.controllers.version_pins import services_by_name
 from strata.models.common_models import PlatformBaseModel, PlatformKind
+from strata.models.deployment_model import DeploymentModel
 from strata.models.reference_fields import extract_references
 
 
@@ -69,6 +73,20 @@ class GraphNode:
     """Edges pointing at this document, whatever their `via`."""
     out_count: int
     """Edges this document declares, resolved or not, whatever their `via`."""
+    tenant: str | None = None
+    """A deployment's resolved `spec.tenant`, a tenant document's own name; else, or while it holds `${`, `None`."""
+    tenants: tuple[str, ...] = ()
+    """The tenants of the deployable deployments that reach this document, sorted."""
+    partial: bool = False
+    """`partial: true` as written: a base others `extends`."""
+    layers: tuple[str, dict[str, str]] | None = None
+    """`(convention, {segment: value})` its directory gives under `spec.paths`; `None` outside every convention."""
+    labels: dict[str, Any] | None = None
+    """`meta.labels` as written."""
+    tags: list[Any] | None = None
+    """`meta.tags` as written."""
+    unreferenced: str | None = None
+    """The cleanup reason `strata graph unreferenced` gives it, or `None`."""
 
 
 __all__ = ["EdgeVia", "GraphEdge", "GraphNode", "build_nodes", "build_reference_graph"]
@@ -124,11 +142,21 @@ def build_reference_graph(index: DocumentIndex, *, conditional: bool = False) ->
     return edges
 
 
-def build_nodes(index: DocumentIndex, edges: list[GraphEdge]) -> list[GraphNode]:
-    """Every indexed document, sorted by kind and name, with its in/out counts over `edges`.
+def build_nodes(
+    index: DocumentIndex,
+    edges: list[GraphEdge],
+    *,
+    resolved: Mapping[str, DeploymentModel] | None = None,
+    tenants: Mapping[tuple[str, str], list[str]] | None = None,
+    layers: Mapping[tuple[str, str], tuple[str, dict[str, str]]] | None = None,
+    unreferenced: Mapping[tuple[str, str], str] | None = None,
+) -> list[GraphNode]:
+    """Every indexed document, sorted by kind and name, with its in/out counts over `edges` and what a view groups
+    it by (docs/work/graph-view-grouping.md D7).
 
     An edge counts once per occurrence: a document naming the same target from two fields counts twice, as
-    `graph edges` lists it twice.
+    `graph edges` lists it twice. `resolved` (the deployments' resolved chains) gives a deployment's tenant;
+    `tenants`, `layers` and `unreferenced` are looked up by `(kind, name)`, each `None` for none.
     """
     ins: dict[tuple[str, str], int] = {}
     outs: dict[tuple[str, str], int] = {}
@@ -137,16 +165,38 @@ def build_nodes(index: DocumentIndex, edges: list[GraphEdge]) -> list[GraphNode]
         if edge.resolved:
             ins[(edge.target_kind, edge.target_name)] = ins.get((edge.target_kind, edge.target_name), 0) + 1
     entries = sorted(index.all(), key=lambda entry: (entry.ref.kind.value, entry.ref.name))
-    return [
-        GraphNode(
-            kind=entry.ref.kind.value,
-            name=entry.ref.name,
-            source_path=str(entry.source),
-            in_count=ins.get((entry.ref.kind.value, entry.ref.name), 0),
-            out_count=outs.get((entry.ref.kind.value, entry.ref.name), 0),
+    nodes = []
+    for entry in entries:
+        key = (entry.ref.kind.value, entry.ref.name)
+        meta = getattr(entry.as_written, "meta", None)
+        nodes.append(
+            GraphNode(
+                kind=key[0],
+                name=key[1],
+                source_path=str(entry.source),
+                in_count=ins.get(key, 0),
+                out_count=outs.get(key, 0),
+                tenant=_tenant(entry, resolved or {}),
+                tenants=tuple((tenants or {}).get(key, ())),
+                partial=bool(getattr(getattr(entry.as_written, "spec", None), "partial", False)),
+                layers=(layers or {}).get(key),
+                labels=getattr(meta, "labels", None),
+                tags=getattr(meta, "tags", None),
+                unreferenced=(unreferenced or {}).get(key),
+            )
         )
-        for entry in entries
-    ]
+    return nodes
+
+
+def _tenant(entry: IndexEntry, resolved: Mapping[str, DeploymentModel]) -> str | None:
+    """A deployment's tenant once resolved, a tenant document's own name; `None` for a value still templated."""
+    if entry.ref.kind is PlatformKind.TENANT:
+        return entry.ref.name
+    if entry.ref.kind is not PlatformKind.DEPLOYMENT:
+        return None
+    deployment = deployment_of(entry, resolved)
+    tenant = deployment.spec.tenant if deployment is not None else None
+    return tenant if tenant and "${" not in tenant else None
 
 
 def _references(model: PlatformBaseModel) -> list[tuple[str, PlatformKind, str, str]]:

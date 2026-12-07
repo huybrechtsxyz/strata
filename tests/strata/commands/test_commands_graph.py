@@ -325,3 +325,151 @@ def test_graph_reach_of_an_unknown_deployment_exits_two(runner, solution):
 
 def test_bare_graph_lists_reach(runner):
     assert "reach" in runner.invoke(cli, ["graph"]).output
+
+
+# --- graph nodes: what a view groups a document by (docs/work/graph-view-grouping.md D7) ---------------------------
+
+_DOC = "apiVersion: strata.huybrechts.xyz/v2\nkind: {kind}\nmeta:\n  name: {name}\n{meta}spec:\n{spec}"
+
+CONFIGURATION_PATHS = """  paths:
+    - name: hub-wide
+      scope: "deploy/hubs/**"
+      pattern: "deploy/hubs/{hub}"
+    - name: ring-path
+      scope: "deploy/hubs/**"
+      pattern: "deploy/hubs/{hub}/{project}/{ring}"
+      resolves: layers
+      segments:
+        - name: hub
+          pattern: "^[a-z-]+$"
+          description: The hub a project runs in
+        - name: ring
+          pattern: "^[a-z]+$"
+    - name: tenant-path
+      scope: "customers/**"
+      pattern: "customers/{code}"
+      filename_pattern: "tenant.yaml"
+      resolves: tenant
+"""
+
+
+def _write(root: Path, relative: str, kind: str, name: str, spec: str, meta: str = "") -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_DOC.format(kind=kind, name=name, meta=meta, spec=spec), encoding="utf-8")
+
+
+@pytest.fixture
+def layered(solution):
+    """Two customers' deployments under deploy/hubs, both extending one template, sharing one environment."""
+    _write(solution, "configuration.yaml", "configuration", "config", CONFIGURATION_PATHS)
+    for code in ("contoso", "fabrikam"):
+        _write(solution, f"customers/{code}/tenant.yaml", "tenant", code, f"  display_name: {code}\n")
+    _write(solution, "deploy/hubs/zone-eu/shared.yaml", "environment", "shared", "  {}\n")
+    _write(solution, "stacks/api/deployment.yaml", "deployment", "api-template", "  partial: true\n  workspace: main\n")
+    for code, ring in (("contoso", "prd"), ("fabrikam", "dev")):
+        _write(
+            solution,
+            f"deploy/hubs/zone-eu/{code}p01/{ring}/api.yaml",
+            "deployment",
+            f"api-{code}-{ring}",
+            f"  extends: api-template\n  tenant: {code}\n  environments: [shared]\n",
+            meta=f"  labels:\n    version: '1'\n  tags: [{code}, zone-eu]\n",
+        )
+    return solution
+
+
+def _graph(runner, root, subcommand, *args):
+    """`strata graph SUBCOMMAND --path ROOT ...`."""
+    return runner.invoke(cli, ["graph", subcommand, "--path", str(root), *args])
+
+
+def _nodes(runner, root, *args) -> dict:
+    result = _graph(runner, root, "nodes", "-o", "json", *args)
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    return json.loads(result.output)["data"]
+
+
+def _node(data: dict, kind: str, name: str) -> dict:
+    [row] = [row for row in data["nodes"] if (row["kind"], row["name"]) == (kind, name)]
+    return row
+
+
+def test_graph_nodes_rows_carry_every_grouping_field(runner, layered):
+    data = _nodes(runner, layered)
+    for row in data["nodes"]:
+        assert {"tenant", "tenants", "partial", "layers", "labels", "tags", "unreferenced"} <= row.keys()
+
+    leaf = _node(data, "deployment", "api-contoso-prd")
+    assert leaf["tenant"] == "contoso"
+    assert leaf["tenants"] == ["contoso"]
+    assert leaf["partial"] is False
+    assert leaf["layers"] == {
+        "follows": "ring-path",
+        "segments": {"hub": "zone-eu", "project": "contosop01", "ring": "prd"},
+    }
+    assert leaf["labels"] == {"version": "1"}
+    assert leaf["tags"] == ["contoso", "zone-eu"]
+
+
+def test_graph_nodes_a_template_has_no_tenant_and_is_reached_by_every_tenant_using_it(runner, layered):
+    template = _node(_nodes(runner, layered), "deployment", "api-template")
+    assert template["partial"] is True
+    assert template["tenant"] is None
+    assert template["tenants"] == ["contoso", "fabrikam"]
+    assert template["layers"] is None  # stacks/ is under no convention
+
+
+def test_graph_nodes_a_document_two_tenants_reach_lists_both(runner, layered):
+    shared = _node(_nodes(runner, layered), "environment", "shared")
+    assert shared["tenant"] is None
+    assert shared["tenants"] == ["contoso", "fabrikam"]
+    # The most specific convention that matches: here only the hub-wide one does.
+    assert shared["layers"] == {"follows": "hub-wide", "segments": {"hub": "zone-eu"}}
+
+
+def test_graph_nodes_a_tenant_is_its_own_tenant_and_layers_are_directory_captures_only(runner, layered):
+    tenant = _node(_nodes(runner, layered), "tenant", "contoso")
+    assert tenant["tenant"] == "contoso"
+    assert tenant["tenants"] == ["contoso"]
+    assert tenant["layers"] == {"follows": "tenant-path", "segments": {"code": "contoso"}}
+
+
+def test_graph_nodes_says_why_a_document_is_unreferenced(runner, layered):
+    _write(layered, "spare-provider.yaml", "provider", "spare", "  type: azure\n  region: westeurope\n")
+    data = _nodes(runner, layered)
+    assert _node(data, "provider", "spare")["unreferenced"] == "unreferenced"
+    assert _node(data, "provider", "azure-main")["unreferenced"] is None
+
+
+def test_graph_nodes_lists_the_conventions_once_with_their_segments(runner, layered):
+    conventions = {item["name"]: item["segments"] for item in _nodes(runner, layered)["conventions"]}
+    assert conventions["ring-path"] == [
+        {"name": "hub", "description": "The hub a project runs in"},
+        {"name": "project", "description": None},
+        {"name": "ring", "description": None},
+    ]
+    assert conventions["hub-wide"] == [{"name": "hub", "description": None}]
+
+
+def test_graph_nodes_without_a_configuration_has_no_layers(runner, solution):
+    data = _nodes(runner, solution)
+    assert data["conventions"] == []
+    assert all(row["layers"] is None for row in data["nodes"])
+    assert "edges" not in data
+
+
+def test_graph_nodes_edges_are_the_rows_graph_edges_gives(runner, layered):
+    data = _nodes(runner, layered, "--edges")
+    result = _graph(runner, layered, "edges", "-o", "json")
+    assert data["edges"] == json.loads(result.output)["data"]["edges"]
+
+
+def test_graph_nodes_console_is_unchanged_and_edges_follow(runner, layered):
+    plain = _graph(runner, layered, "nodes").output
+    assert "zone-eu" not in plain.replace("deploy/hubs/zone-eu", "")  # no grouping values on the console
+    assert "spec.extends" not in plain
+    both = _graph(runner, layered, "nodes", "--edges").output
+    node_lines = [line for line in plain.splitlines() if line.startswith("  deployment/")]
+    assert node_lines and all(line in both for line in node_lines)
+    assert both.index(node_lines[0]) < both.index("spec.extends -> deployment/api-template")

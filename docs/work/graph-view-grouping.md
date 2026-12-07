@@ -1,6 +1,6 @@
 # Graph View Grouping and Search — Work
 
-- Status: in-progress (phases 1 and 2 built; phases 3-5 to do)
+- Status: in-progress (phases 1-3 built; phases 4-5 to do)
 - Last updated: 2026-12-07
 
 ## Overview
@@ -153,8 +153,10 @@ The view's data comes from the CLI on refresh only; switching Show or Group by, 
 tree from what is loaded, with no CLI call.
 
 - **CLI 2.17 or later:** one call, `strata graph nodes --edges --output json` (D7): documents with their tenant,
-  tenants, layers, labels, tags, `partial` and cleanup reason, plus the edges. One start-up instead of two: on the
-  team's solution a refresh goes from about 13 seconds to about 6.
+  tenants, layers, labels, tags, `partial` and cleanup reason, plus the edges. One process instead of three. Measured
+  on the team's solution (Phase 3): about 8 seconds, as long as the three parallel calls take together, since the
+  new fields resolve the deployment chains and walk the graph as `graph unreferenced` does. The gain is one process
+  on the machine instead of three, and every field read from one load of the solution, not a faster refresh.
 - **CLI 2.16:** `graph edges`, `graph unreferenced` and `deploy list`, run **at the same time** rather than one after
   the other: about 7 seconds instead of 13 today, despite the third call. With Deployments that is enough: every
   deployment has edges, and an edge row carries its source's path. All documents also needs `graph nodes` (an edge
@@ -260,7 +262,24 @@ under Used by. Not yet run in VS Code itself.
   reveal for a found document.
 - **Docs:** README, walkthrough, CHANGELOG.
 
-### Phase 3. `graph nodes` gives tenant, tenants, layers, labels, tags and `--edges` (CLI, 2.17)
+### Phase 3. `graph nodes` gives tenant, tenants, layers, labels, tags and `--edges` (CLI, 2.17) — done
+
+Built as planned, with these differences:
+
+- **`partial` is any document's `partial: true` as written**, not deployments only: environments and tenants have
+  bases too, and the field costs nothing more.
+- **The layers come from `semantic_checks.py`** (`document_layers()`, `path_convention_levels()`), beside the path
+  checks, so a document's path is taken relative to the folder it was discovered in exactly as `_check_paths()`
+  takes it (a remote checkout included). `layers_of()` in `utils/path_conventions.py` does the matching.
+- **`tenants` walks once per deployable deployment with a tenant** (`tenants_reaching()` in
+  `document_reachability.py`). A template is reached by every tenant whose leaves extend it, so its `tenants` lists
+  them all.
+- **The unreferenced reasons include unused artifacts**: the command's `_cleanup_candidates()` is now shared by
+  `graph nodes` and `graph unreferenced`, so both give the same reasons.
+
+Tried against the team's solution: 219 documents, 396 edges, its six conventions. A leaf gives `hub`, `spoke`,
+`project` and `ring`; 49 documents are reached by more than one tenant (Shared); a template has no tenant or layers.
+`graph nodes --edges` takes about 8 seconds there (D6).
 
 - `graph_controller.py`: `GraphNode` gains the D7 fields; `build_nodes()` takes the resolved deployments and the path
   conventions.
@@ -333,6 +352,8 @@ under Used by. Not yet run in VS Code itself.
   their own (proposed, GV3); search over every value the graph returns (GV4).
 - 2026-12-07: Phase 1 built: the tree, Show, Group by (Tenant, Folder, Kind, Flat), Templates with Used by, the
   calls in parallel, and the extension's first unit tests.
+- 2026-12-07: Phase 3 built: `graph nodes` gives the grouping fields and `data.conventions`, and `--edges`. Measured:
+  the one call takes as long as the three parallel ones (D6 corrected).
 - 2026-12-07: Phase 2 built: Find, Filter and Clear Filter; a template matched through its users; a filtered tree
   expanded.
 - 2026-12-07: Design (D1-D8) and implementation plan (phases 1-5). Measured a CLI call at about 6 seconds on the

@@ -105,6 +105,23 @@ node; it stays an edge with `resolved: false`. The console dims a document with 
 `in 0` is not "unused": a deployment is a starting point, and kinds bound by type (`integration`,
 `attributeconfig`, `providerconfig`) are never named. `graph unreferenced` is the cleanup question.
 
+Each JSON row also carries what a view groups a document by, every key always present:
+
+| Field | Value |
+| --- | --- |
+| `tenant` | A deployment's resolved `spec.tenant`; a tenant document's own name; else `null`. A value still holding `${` (a template's `${param:tenant}`) is `null`. |
+| `tenants` | The tenants of the deployable deployments (not partial, with a workspace) that reach the document, sorted: one `graph reach` walk per such deployment. `[]` when none. A document two tenants reach is shared. |
+| `partial` | `partial: true` as written: a base others `extends`. |
+| `layers` | `{"follows": NAME, "segments": {SEGMENT: VALUE}}`: the `spec.paths` convention whose scope holds the document and whose directory `pattern` matches its folder, the one with the most captures when several do, and its captures in pattern order (`utils/path_conventions.py`'s `layers_of()`). `null` outside every convention, when none matches, or without a single configuration. Read from the path for every document, environments included; never checked. |
+| `labels`, `tags` | `meta.labels` and `meta.tags` as written, or `null`. |
+| `unreferenced` | The reason `graph unreferenced` lists the document for, or `null`. |
+
+`data.conventions` lists each convention once, `{"name", "segments": [{"name", "description"}]}`, its segments the
+directory pattern's captures in order: the level names (and tooltips) of a grouping by layers.
+
+`--edges` adds `data.edges`, the rows `graph edges` gives with no query, so a consumer that wants both (the VS Code
+Graph view) pays strata's start-up once. On the console the edges follow the nodes, as `graph edges` prints them.
+
 ## Reach
 
 `graph reach DEPLOYMENT` (a name, or `deployment/NAME`) lists what one deployment reaches: the walk
@@ -132,6 +149,8 @@ exits 2, listing the deployments, and points at `strata validate` when documents
 
 - **The VS Code Graph view** (`graphViewProvider.ts`) draws `graph edges` grouped by source document, tags and
   colours an edge by `via` (`reference` looks plain), and shows an **Unreferenced** group from `graph unreferenced`.
+  Its grouping (by tenant, layers, folder or kind) and search read the `graph nodes` fields, and from 2.17 it asks
+  `graph nodes --edges` once.
   It computes nothing about the graph itself. The extension is versioned apart from the CLI and runs whatever
   `strata` it finds: when the envelope's `command` is `graph` (a CLI from before the group, which read `edges` or
   `unreferenced` as its `PATH`), it asks the old form instead. When the unreferenced list cannot be had, the group
@@ -255,5 +274,8 @@ file.
 - Conditional edges are opt-in in `build_reference_graph()` so `strata validate` did not change: counting a pin as
   reaching a module would hide a module no namespace deploys.
 - `graph nodes` is a subcommand of its own rather than a `nodes` list beside the edges: one question per command.
+  `--edges` later added the edges to it as an option, not as the default: on a large solution each run costs about
+  five seconds of start-up, and the VS Code view asked three commands for one tree. The grouping fields were added
+  to `graph nodes` rather than to `deploy list` because the view groups every document, not deployments only.
 - `path` relative to the solution root was added to every row in the same release as the break, since the output
   changed anyway; `source_path` stays absolute.
