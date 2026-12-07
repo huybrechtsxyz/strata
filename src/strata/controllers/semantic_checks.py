@@ -47,6 +47,7 @@ from strata.controllers.document_reachability import check_unreferenced_document
 from strata.controllers.reachable_documents import documents_reached_by_deployment, reachable_environment_names
 from strata.controllers.review_instructions import INSTRUCTIONS_LIMIT, InstructionsError, read_instructions
 from strata.controllers.solution_controller import DocumentIndex, IndexEntry
+from strata.controllers.source_path_checks import check_source_paths
 from strata.controllers.value_references import resolve_document_value_references
 from strata.controllers.version_composition import VersionMatrix, check_version_composition
 from strata.integrations.base import Integration
@@ -174,6 +175,7 @@ def run_semantic_checks(
     diagnostics.extend(_check_path_remote_pushes(index, solution))
     diagnostics.extend(_check_value_references(index))
     diagnostics.extend(_check_paths(index, root, solution))
+    diagnostics.extend(check_source_paths(index, solution, root, resolved))
     diagnostics.extend(check_version_composition(index, resolved, version_matrix))
     diagnostics.extend(check_unreferenced_documents(index, resolved))
     diagnostics.extend(check_unused_bases(index))

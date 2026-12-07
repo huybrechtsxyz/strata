@@ -1,7 +1,7 @@
 # Remotes — Design
 
 - Status: current
-- Last updated: 2026-11-27
+- Last updated: 2026-12-07
 
 ## Overview
 
@@ -160,6 +160,41 @@ refuse a checkout outside the range before they take a file from it.
   `validate --strict` for it (the reason 2.3.1's warning for a `path` outside the solution was dropped). A missing
   checkout is skipped because a developer may validate without every repository checked out.
 
+### Checked at validate
+
+`build run` copies a provisioner's and a module's `source.source_path`, and an asset's `spec.source_path`, and stops on
+one that is not there, after the build has started. `validate` finds the same mistake first
+(`controllers/source_path_checks.py`), offline: it never clones, so it judges only a repository already on disk,
+where `resolve_remote()` would find it.
+
+| The source names              | Looked for in                                       |
+| ----------------------------- | --------------------------------------------------- |
+| No remote                     | the solution                                        |
+| A `type: local` remote        | its `url`, from the solution root                   |
+| A `path` remote               | its checkout, when it is there                      |
+| A git remote                  | `.strata/remotes/<name>/<ref>`, when it is there    |
+| An asset's `location`         | `.strata/assets/<name>/<ref>`, when it is there     |
+
+- A path that is not there is `source_path_missing` on the field (`spec.provisioners.<n>.source.source_path`,
+  `spec.source.source_path`, `spec.source_path`). So is one there only in another case (`path_safety.case_mismatch()`:
+  Windows and macOS would find it, the Linux pipeline and git would not), and one that resolves outside its repository
+  through a link (`resolve_within()`, which the build applies).
+- A `script` provisioner's `script.file` must be a file in its source directory, where the build looks for it:
+  `provisioner_script_missing` on `spec.provisioners.<n>.script.file`.
+- **Error or warning**: an error for a document a deployment builds, a warning for one none does (no deployment
+  reaches it, or every namespace that attaches the module sets `enabled: false`). One stale path in a document nothing
+  builds must not stop `build run` for every deployment; `validate --strict` still fails on it.
+- **Not judged**:
+  - a checkout that is not there: the build clones it, or the pipeline places it, and a developer may validate
+    without every repository, as for `requires`;
+  - a git remote or an asset a `version` document pins: the build copies from the pinned reference's checkout
+    (`apply_remote_version_pins()`), another folder than the declared reference's, so that one proves nothing;
+  - a path inside a git submodule (`.gitmodules` of the repository holding the solution) whose folder is missing or
+    empty: the pipeline may run `git submodule update` before the build;
+  - a chart source, and an asset path with a `{name}` token or a glob wildcard, filled or matched at build time.
+- **Not covered**: a source folder an earlier pipeline step generates. It is judged like any other path in the
+  solution, so validate must run after that step, or the folder must be committed.
+
 ### Not covered
 
 - Fetching `oci` and `helm` remotes. Helm pulls charts itself; nothing yet needs strata to fetch a non-chart OCI
@@ -197,6 +232,15 @@ refuse a checkout outside the range before they take a file from it.
   computed path is exactly what avoids v1's stored-location drift.
 - The first draft also wanted to realign `RemoteType` with v1's `bundled`/`gitops`/`container`. `RemoteFetch`'s own
   docstring already cites the real `config/remotes.yaml` case; the split `type` + `fetch` is the deliberate correction.
+- **`source_path` is checked at validate, but never clones**: a wrong path used to surface only when `build run` copied
+  it, after the build had started. Cloning at validate would make it slow, need network and credentials, and change
+  `.strata/`; judging only a checkout already on disk keeps validate offline and quick, and the build still reports
+  the rest. Most test fixtures declared a source without its files (about 280 tests), so they now create the folders
+  their documents name (`tests/solution_files.py`, which reads their YAML), as a real repository has them.
+- **Only what a deployment builds is an error, pins and submodules are skipped**: a first version judged every
+  document against the declared reference. A review found three ways that went wrong: a pinned remote was judged in
+  the wrong checkout (a false error that blocked the build, or a false pass), a module disabled in every namespace
+  blocked every deployment, and a submodule CI had not initialised failed validation.
 - Credentials were first skipped because the one production case with private repositories used `fetch: external`.
   They were added for per-customer assets, without a `SourceIntegration` class: the integration's `authentication` is
   read directly. `fetch: external` stays the choice when CI already has the repository.

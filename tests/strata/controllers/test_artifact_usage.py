@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from solution_files import create_declared_sources
 
 from strata.commands.cli import cli
 from strata.commands.exit_codes import EXIT_SUCCESS, EXIT_VALIDATION
@@ -27,6 +28,7 @@ def _write(root: Path, relative: str, kind: str, name: str, spec: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_HEADER.format(kind=kind, name=name) + spec, encoding="utf-8")
+    create_declared_sources(root, spec)
 
 
 def _solution(tmp_path: Path, *, deployments: str = "app", service_artifact: str | None = "web") -> Path:

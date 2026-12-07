@@ -96,7 +96,7 @@ include = ["strata*"]
 strata = ["py.typed", "templates/**/*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]
 testpaths = ["tests"]
 python_files = ["test_*.py", "*_test.py"]
 # No `-n` here: pytest-xdist pays a few seconds of worker start-up on every run, which makes a

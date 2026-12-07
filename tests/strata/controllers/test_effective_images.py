@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
+from solution_files import create_declared_sources
 
 from strata.controllers.effective_images import (
     _received_variable_keys,
@@ -37,6 +38,7 @@ def _write(root: Path, relative: str, kind: str, name: str, spec: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_HEADER.format(kind=kind, name=name) + spec, encoding="utf-8")
+    create_declared_sources(root, spec)
 
 
 def _solution(

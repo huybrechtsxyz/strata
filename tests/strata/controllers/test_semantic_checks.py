@@ -11,6 +11,7 @@ own unit tests).
 from pathlib import Path
 
 import pytest
+from solution_files import create_declared_sources
 
 from strata.controllers.solution_context import open_solution
 from strata.utils.diagnostics import Severity
@@ -27,6 +28,7 @@ def _write(root: Path, relative: str, content: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
+    create_declared_sources(root, content)
 
 
 def _base_solution(tmp_path: Path) -> Path:
@@ -4460,6 +4462,7 @@ def _script_values_solution(tmp_path: Path, values: str) -> Path:
         ),
         encoding="utf-8",
     )
+    _write(root, "scripts/run.py", "")
     return root
 
 

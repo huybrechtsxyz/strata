@@ -287,7 +287,9 @@ State backends and the state format are shared, so `backend` does not change.
 
 `tool: script` runs a `.ps1`, `.sh`, `.bash`, `.py` or `.bat` file as a step. `script` is required for this tool and
 rejected for any other built-in one, and `source` is required as for every tool: `source.source_path` is the directory
-that is materialised, and `script.file` is relative to it.
+that is materialised, and `script.file` is relative to it. `strata validate` reports a `source_path` or a
+`script.file` that is not in the solution or a remote checkout on disk (`source_path_missing`,
+`provisioner_script_missing`); see [remotes.md](../design/remotes.md#checked-at-validate).
 
 ```yaml
 provisioners:

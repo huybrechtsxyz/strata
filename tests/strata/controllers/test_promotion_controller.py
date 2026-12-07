@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from solution_files import create_declared_sources
 
 from strata.controllers.promotion_controller import apply_promotion, build_promotion_view, build_status_rows
 from strata.controllers.solution_context import open_solution
@@ -60,6 +61,7 @@ def _write(root: Path, relative: str, content: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
+    create_declared_sources(root, content)
 
 
 def _base(tmp_path: Path) -> Path:
