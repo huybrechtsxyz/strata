@@ -7,7 +7,6 @@ from strata.utils.path_conventions import (
     compile_pattern,
     fill_pattern,
     in_scope,
-    layers_of,
     match_directory,
     match_filename,
     matches_segment_pattern,
@@ -207,35 +206,3 @@ def test_segment_tokens_returns_every_token_in_order():
 
 def test_segment_tokens_returns_empty_list_for_a_template_with_no_tokens():
     assert segment_tokens("assets/openapi") == []
-
-
-# ---------------------------------------------------------------------------
-# layers_of()
-# ---------------------------------------------------------------------------
-
-_CONVENTIONS = [
-    ("hub-wide", "deploy/hubs/**", "deploy/hubs/{hub}"),
-    ("ring-path", "deploy/hubs/**", "deploy/hubs/{hub}/{project}/{ring}"),
-    ("ring-again", "deploy/hubs/**", "deploy/hubs/{zone}/{customer}/{stage}"),
-    ("tenant-path", "customers/**", "customers/{code}"),
-]
-
-
-def test_layers_of_takes_the_convention_with_the_most_captures_in_pattern_order():
-    assert layers_of("deploy/hubs/eu/p01/prd/api.yaml", _CONVENTIONS) == (
-        "ring-path",
-        {"hub": "eu", "project": "p01", "ring": "prd"},
-    )
-
-
-def test_layers_of_a_shallower_directory_matches_the_shallower_convention():
-    assert layers_of("deploy/hubs/eu/env.yaml", _CONVENTIONS) == ("hub-wide", {"hub": "eu"})
-
-
-def test_layers_of_reads_directory_captures_only():
-    assert layers_of("customers/contoso/tenant.yaml", _CONVENTIONS) == ("tenant-path", {"code": "contoso"})
-
-
-@pytest.mark.parametrize("relative", ["stacks/api/deployment.yaml", "deploy/hubs/eu/p01/api.yaml", "strata.yaml"])
-def test_layers_of_is_none_outside_every_scope_or_when_nothing_matches(relative):
-    assert layers_of(relative, _CONVENTIONS) is None

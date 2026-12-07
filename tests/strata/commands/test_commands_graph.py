@@ -424,7 +424,7 @@ def test_graph_nodes_a_document_two_tenants_reach_lists_both(runner, layered):
     shared = _node(_nodes(runner, layered), "environment", "shared")
     assert shared["tenant"] is None
     assert shared["tenants"] == ["contoso", "fabrikam"]
-    # The most specific convention that matches: here only the hub-wide one does.
+    # The convention whose pattern its folder matches: here only the hub-wide one does.
     assert shared["layers"] == {"follows": "hub-wide", "segments": {"hub": "zone-eu"}}
 
 
@@ -473,3 +473,36 @@ def test_graph_nodes_console_is_unchanged_and_edges_follow(runner, layered):
     node_lines = [line for line in plain.splitlines() if line.startswith("  deployment/")]
     assert node_lines and all(line in both for line in node_lines)
     assert both.index(node_lines[0]) < both.index("spec.extends -> deployment/api-template")
+
+
+SAME_DEPTH_PATHS = """  paths:
+    - name: ring-file
+      scope: "deploy/hubs/**"
+      pattern: "deploy/hubs/{hub}/{ring}"
+      filename_pattern: "deployment.yaml"
+    - name: zone-path
+      scope: "deploy/hubs/**"
+      pattern: "deploy/hubs/{hub}/{zone}"
+    - name: stage-path
+      scope: "deploy/hubs/**"
+      pattern: "deploy/hubs/{hub}/{stage}"
+"""
+
+
+def _same_depth(solution: Path, *, follows: str | None = None) -> Path:
+    _write(solution, "configuration.yaml", "configuration", "config", SAME_DEPTH_PATHS)
+    layers = f"  layers:\n    follows: {follows}\n" if follows else ""
+    _write(solution, "deploy/hubs/eu/x/api.yaml", "deployment", "api", "  partial: true\n  workspace: main\n" + layers)
+    return solution
+
+
+def test_graph_nodes_layers_follow_the_path_checks_first_declared_match(runner, solution):
+    """As `validate` judges it: a convention whose filename pattern does not match is passed over, and of those that
+    match, the first declared wins."""
+    layers = _node(_nodes(runner, _same_depth(solution)), "deployment", "api")["layers"]
+    assert layers == {"follows": "zone-path", "segments": {"hub": "eu", "zone": "x"}}
+
+
+def test_graph_nodes_layers_prefer_the_convention_a_deployment_follows(runner, solution):
+    layers = _node(_nodes(runner, _same_depth(solution, follows="stage-path")), "deployment", "api")["layers"]
+    assert layers == {"follows": "stage-path", "segments": {"hub": "eu", "stage": "x"}}

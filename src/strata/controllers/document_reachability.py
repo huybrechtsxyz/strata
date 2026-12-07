@@ -119,32 +119,60 @@ def walk_references(index: DocumentIndex, edges: dict[Node, set[Node]], roots: l
     return reached
 
 
-def reached_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> set[Node] | None:
-    """Every `(kind, name)` some deployable deployment reaches, or `None` when there is no deployable deployment."""
-    roots: list[Node] = []
+def reached_documents(
+    index: DocumentIndex, resolved: dict[str, DeploymentModel], edges: dict[Node, set[Node]] | None = None
+) -> set[Node] | None:
+    """Every `(kind, name)` some deployable deployment reaches, or `None` when there is no deployable deployment.
+
+    `edges` is `reference_edges(index, resolved)`, for a caller that already built it.
+    """
+    roots = [(PlatformKind.DEPLOYMENT.value, name) for name, _deployment in _deployable(index, resolved)]
+    if not roots:
+        return None
+    return walk_references(index, edges if edges is not None else reference_edges(index, resolved), roots)
+
+
+def _deployable(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> list[tuple[str, DeploymentModel]]:
+    """`(name, deployment)` of every deployable deployment: not a partial base, with a workspace."""
+    found = []
     for entry in index.all_of(PlatformKind.DEPLOYMENT):
         deployment = deployment_of(entry, resolved)
         if deployment is not None and not deployment.spec.partial and deployment.spec.workspace:
-            roots.append((PlatformKind.DEPLOYMENT.value, entry.ref.name))
-    if not roots:
-        return None
-    return walk_references(index, reference_edges(index, resolved), roots)
+            found.append((entry.ref.name, deployment))
+    return found
 
 
-def tenants_reaching(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> dict[Node, list[str]]:
-    """`(kind, name)` -> the tenants of the deployable deployments that reach it, sorted: one walk per deployable
-    deployment with a tenant, the walk `reached_documents()` makes for all of them at once. A document no such
-    deployment reaches is left out. For `strata graph nodes` (docs/work/graph-view-grouping.md D7)."""
-    edges = reference_edges(index, resolved)
-    found: dict[Node, set[str]] = defaultdict(set)
-    for entry in index.all_of(PlatformKind.DEPLOYMENT):
-        deployment = deployment_of(entry, resolved)
-        if deployment is None or deployment.spec.partial or not deployment.spec.workspace:
-            continue
+def tenants_reaching(
+    index: DocumentIndex, resolved: dict[str, DeploymentModel], edges: dict[Node, set[Node]] | None = None
+) -> dict[Node, list[str]]:
+    """`(kind, name)` -> the tenants of the deployable deployments that reach it, sorted: the walk
+    `reached_documents()` makes, from each tenant's deployments in turn. A document no such deployment reaches is
+    left out. For `strata graph nodes` (docs/work/graph-view-grouping.md D7).
+
+    One walk per tenant, not per deployment, over a graph with every document's `${value:}` tokens read once:
+    `walk_references()` reads them again on every visit, which one walk can afford and hundreds cannot. `edges`
+    is `reference_edges(index, resolved)`, for a caller that already built it.
+    """
+    graph: dict[Node, set[Node]] = defaultdict(set)
+    for node, targets in (edges if edges is not None else reference_edges(index, resolved)).items():
+        graph[node] |= targets
+    for entry in index.all():
+        graph[(entry.ref.kind.value, entry.ref.name)] |= _value_token_targets(entry.model)
+    roots: dict[str, list[Node]] = defaultdict(list)
+    for name, deployment in _deployable(index, resolved):
         tenant = deployment.spec.tenant
-        if not tenant or "${" in tenant:
-            continue
-        for node in walk_references(index, edges, [(PlatformKind.DEPLOYMENT.value, entry.ref.name)]):
+        if tenant and "${" not in tenant:
+            roots[tenant].append((PlatformKind.DEPLOYMENT.value, name))
+    found: dict[Node, set[str]] = defaultdict(set)
+    for tenant, starts in roots.items():
+        reached: set[Node] = set()
+        pending = list(starts)
+        while pending:
+            node = pending.pop()
+            if node not in reached:
+                reached.add(node)
+                pending.extend(graph.get(node, ()))
+        for node in reached:
             found[node].add(tenant)
     return {node: sorted(tenants) for node, tenants in found.items()}
 
@@ -206,9 +234,11 @@ def check_unused_bases(index: DocumentIndex) -> Diagnostics:
     return diagnostics
 
 
-def unreferenced_documents(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> list[IndexEntry]:
+def unreferenced_documents(
+    index: DocumentIndex, resolved: dict[str, DeploymentModel], edges: dict[Node, set[Node]] | None = None
+) -> list[IndexEntry]:
     """Every document of a `CHECKED_KINDS` kind no deployable deployment reaches (none without such a deployment)."""
-    reached = reached_documents(index, resolved)
+    reached = reached_documents(index, resolved, edges)
     if reached is None:
         return []
     return [
@@ -219,12 +249,15 @@ def unreferenced_documents(index: DocumentIndex, resolved: dict[str, DeploymentM
     ]
 
 
-def cleanup_candidates(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> list[tuple[IndexEntry, str]]:
+def cleanup_candidates(
+    index: DocumentIndex, resolved: dict[str, DeploymentModel], edges: dict[Node, set[Node]] | None = None
+) -> list[tuple[IndexEntry, str]]:
     """`(entry, reason)` for every document `strata graph unreferenced` lists from the index alone:
     `unreferenced` (no deployment reaches it), `base_unused` (a partial base nothing extends) and `version_unlisted`
     (a version document no deployment lists; CI may still use it through `--pin`). The same sets `strata validate`
-    reports. Unused artifacts need the solution context and are added by the command (`artifact_unreferenced`)."""
-    found = [(entry, "unreferenced") for entry in unreferenced_documents(index, resolved)]
+    reports. Unused artifacts need the solution context and are added by the command (`artifact_unreferenced`).
+    `edges` is `reference_edges(index, resolved)`, for a caller that already built it."""
+    found = [(entry, "unreferenced") for entry in unreferenced_documents(index, resolved, edges)]
     found += [(entry, "base_unused") for entry in unused_bases(index)]
     found += [(entry, "version_unlisted") for entry in unlisted_versions(index, resolved)]
     return sorted(found, key=lambda item: (item[0].ref.kind.value, item[0].ref.name))

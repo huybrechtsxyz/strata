@@ -109,10 +109,10 @@ Each JSON row also carries what a view groups a document by, every key always pr
 
 | Field | Value |
 | --- | --- |
-| `tenant` | A deployment's resolved `spec.tenant`; a tenant document's own name; else `null`. A value still holding `${` (a template's `${param:tenant}`) is `null`. |
-| `tenants` | The tenants of the deployable deployments (not partial, with a workspace) that reach the document, sorted: one `graph reach` walk per such deployment. `[]` when none. A document two tenants reach is shared. |
+| `tenant` | A deployment's resolved `spec.tenant`; a tenant document's own name (a partial tenant base has none); else `null`. A value still holding `${` (a template's `${param:tenant}`) is `null`. |
+| `tenants` | The tenants of the deployable deployments (not partial, with a workspace) that reach the document, sorted: the walk `graph reach` makes, from each tenant's deployments (one walk per tenant, over a graph with every document's tokens read once). `[]` when none. A document two tenants reach is shared. |
 | `partial` | `partial: true` as written: a base others `extends`. |
-| `layers` | `{"follows": NAME, "segments": {SEGMENT: VALUE}}`: the `spec.paths` convention whose scope holds the document and whose directory `pattern` matches its folder, the one with the most captures when several do, and its captures in pattern order (`utils/path_conventions.py`'s `layers_of()`). `null` outside every convention, when none matches, or without a single configuration. Read from the path for every document, environments included; never checked. |
+| `layers` | `{"follows": NAME, "segments": {SEGMENT: VALUE}}`: the `spec.paths` convention the path checks hold the document to, by their own rule (`semantic_checks.document_layers()`): the one a deployment names in `layers.follows` when its file matches it, else the first declared in-scope convention whose `pattern` and `filename_pattern` match. `segments` are its directory captures in pattern order. `null` outside every convention, when none matches, or without a single configuration. Read from the path for every document, environments included; never checked. |
 | `labels`, `tags` | `meta.labels` and `meta.tags` as written, or `null`. |
 | `unreferenced` | The reason `graph unreferenced` lists the document for, or `null`. |
 
