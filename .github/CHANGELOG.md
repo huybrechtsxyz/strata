@@ -8,6 +8,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-07
+
 ### Added
 
 - **`strata graph edges` draws every reference a document makes, and says how it was found.** Besides the fields that always name a document (`via: reference`), it now draws a `store: artifact` variable to its artifact (`store`), an `${artifact:}` or `${value:}` token to the document it reads (`token`), and a version pin to the module, artifact or asset it pins (`pin`; an `images` pin through the module that runs the service, `remotes` left out). JSON edges carry `via`; the console tags such an edge `[store]`, `[token]` or `[pin]` and leaves a `reference` edge unmarked. `strata validate` and `graph unreferenced` are unchanged: a pin does not make what it names deployed. How to use the graph before a change: [find-what-uses-a-document.md](../docs/how-to/find-what-uses-a-document.md).
@@ -27,6 +29,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   place in the list. A wrong path used to pass validation and skip the AI review at deploy time.
 
 ### Changed
+
+**Breaking, in a minor release ([ADR-0069](../docs/decisions/0069-strata-graph-becomes-a-command-group.md)):** change a script that runs `strata graph PATH` or `strata graph --unreferenced` before upgrading, upgrade the VS Code extension with the CLI, and run `strata sln update` in each solution to refresh its agent skill.
 
 - **`strata graph` is a command group (breaking; [ADR-0069](../docs/decisions/0069-strata-graph-becomes-a-command-group.md)).** `strata graph PATH` is now `strata graph edges --path PATH`, and `strata graph --unreferenced` is now `strata graph unreferenced [--path PATH]`; output and exit codes are otherwise unchanged. The old forms (`graph PATH`, `graph -o json`, `graph --unreferenced` and bare `strata graph`) exit 2 with a message naming the command to run instead; `strata graph --help` lists the subcommands. JSON rows gain `path`, the file relative to the solution root, beside the absolute `source_path`; on `graph unreferenced`, `path` was absolute and is now relative (`source_path` holds the absolute one). The envelope's `command` is `graph edges` or `graph unreferenced`. The VS Code extension asks `graph edges`, and falls back to `strata graph` for an older CLI. Refresh a solution's agent skill (`.claude/skills/strata/SKILL.md`) with `strata sln update`; a copy without strata's marker is the team's to edit.
 
@@ -1145,7 +1149,12 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.16.0...HEAD
+[2.16.0]: https://github.com/huybrechtsxyz/strata/compare/v2.15.1...v2.16.0
+[2.15.1]: https://github.com/huybrechtsxyz/strata/compare/v2.15.0...v2.15.1
+[2.15.0]: https://github.com/huybrechtsxyz/strata/compare/v2.14.0...v2.15.0
+[2.14.0]: https://github.com/huybrechtsxyz/strata/compare/v2.13.0...v2.14.0
+[2.13.0]: https://github.com/huybrechtsxyz/strata/compare/v2.11.0...v2.13.0
 [2.11.0]: https://github.com/huybrechtsxyz/strata/compare/v2.10.1...v2.11.0
 [2.10.1]: https://github.com/huybrechtsxyz/strata/compare/v2.10.0...v2.10.1
 [2.10.0]: https://github.com/huybrechtsxyz/strata/compare/v2.9.0...v2.10.0
