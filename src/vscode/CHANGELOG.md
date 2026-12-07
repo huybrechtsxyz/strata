@@ -8,6 +8,21 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
+Group by Layers, the Shared group, the wider search and the one call need strata 2.17; against an older CLI the
+view works as before, with Layers listed as needing 2.17.
+
+### Added
+
+- **Group by Layers.** One level per segment of the path convention a document's folder matches
+  (`hub: zone-eu` › `spoke: …` › `ring: prd`), each level's tooltip the segment's description from `spec.paths`;
+  a document outside every convention goes under "Not in a layer".
+- **Shared.** With every document shown and grouped by tenant, a document goes under the tenant whose deployments
+  use it, and under **Shared** when several tenants' do.
+- **Find and Filter match more.** Besides name, path and tenant: the tenants that use a document, its layer
+  segments (`ring:prd`), its tags and its label values.
+- **One CLI call per refresh.** Against strata 2.17 the view asks `strata graph nodes --edges` once instead of
+  three commands, and loads every document with it, so Find and All documents need no further call.
+
 ### Changed
 
 - **The Graph view is a tree.** It lists the deployments grouped by tenant, each expanding to its references as

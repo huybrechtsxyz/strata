@@ -1,8 +1,11 @@
 /**
  * graphViewProvider.ts — "Graph" tree view: the solution's documents, grouped as the view's Group by says and
  * limited to what Show and the filter say (docs/work/graph-view-grouping.md), each expanding to the references it
- * makes; the documents nothing uses; and Find, a pick list of every document that reveals the one chosen. From `strata graph edges`, `strata graph unreferenced`, `strata deploy list` and, while
- * Show is All documents, `strata graph nodes`, all `--output json` and run at the same time.
+ * makes; the documents nothing uses; and Find, a pick list of every document that reveals the one chosen.
+ *
+ * From one `strata graph nodes --edges` (CLI 2.17); from an older CLI, `strata graph edges`, `strata graph
+ * unreferenced`, `strata deploy list` and, while Show is All documents, `strata graph nodes`, run at the same time;
+ * all `--output json`.
  *
  * Deliberately a thin renderer. Everything about *what* references what —
  * including whether a reference resolves, how it was found (`via`) and which
@@ -19,6 +22,8 @@ import * as vscode from 'vscode';
 import {
     GraphEdge,
     GraphEdgeVia,
+    GraphNodesData,
+    Envelope,
     StrataCLIError,
     StrataCLINotFoundError,
     StrataClient,
@@ -124,6 +129,7 @@ export class UnreferencedItem extends vscode.TreeItem {
 /** The icon of a group, by what it groups. */
 const GROUP_ICON: Record<Grouping, string> = {
     tenant: 'organization',
+    layers: 'layers',
     folder: 'folder',
     kind: 'symbol-class',
     flat: 'folder',
@@ -149,6 +155,8 @@ export class GroupItem extends vscode.TreeItem {
         } else if (node.role === 'usedBy') {
             this.iconPath = new vscode.ThemeIcon('references');
             this.description = `${countLinks(node)}`;
+        } else if (node.role === 'shared') {
+            this.iconPath = new vscode.ThemeIcon('git-merge');
         } else if (node.role === 'trailing') {
             this.iconPath = new vscode.ThemeIcon('question');
         } else {
@@ -253,11 +261,14 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     private readonly _items = new Map<TreeNode, GraphItem>();
     /** The filter as typed; `''` for none. Not kept across a reload (D5). */
     private _filter = '';
+    /** Whether the CLI answers `graph nodes --edges` (2.17); `undefined` until the first refresh asks. */
+    private _oneCall: boolean | undefined;
 
     constructor(private readonly _state: vscode.Memento) { }
 
     setClient(client: StrataClient): void {
         this._client = client;
+        this._oneCall = undefined;
     }
 
     /** The tree view, for its description (what Show and Group by are set to). */
@@ -271,9 +282,16 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         return value !== undefined && value in SHOW_LABELS ? (value as Show) : 'deployments';
     }
 
+    /** The grouping in use: the one chosen, except Layers while the CLI gives no layers (then Tenant). */
     get grouping(): Grouping {
         const value = this._state.get<string>(GROUPING_KEY);
-        return value !== undefined && value in GROUPING_LABELS ? (value as Grouping) : 'tenant';
+        const chosen = value !== undefined && value in GROUPING_LABELS ? (value as Grouping) : 'tenant';
+        return chosen === 'layers' && !this._hasLayers ? 'tenant' : chosen;
+    }
+
+    /** Whether the loaded data gives layers: from a CLI 2.17 or later. */
+    private get _hasLayers(): boolean {
+        return this._loaded.conventions !== undefined;
     }
 
     /**
@@ -283,6 +301,20 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     async refresh(): Promise<void> {
         if (!this._client) return;
         const client = this._client;
+        if (this._oneCall !== false) {
+            try {
+                const view = await client.graphView();
+                this._oneCall = view !== 'unsupported';
+                if (view !== 'unsupported') {
+                    this._loadView(view);
+                    this._rebuild();
+                    return;
+                }
+            } catch (err) {
+                this._failed(err);
+                return;
+            }
+        }
         const [edges, unreferenced, deployments, nodes] = await Promise.allSettled([
             client.graph(),
             client.unreferenced(),
@@ -302,31 +334,70 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
                     ? (unreferenced.value.data?.unreferenced ?? undefined)
                     : undefined;
         } else {
-            this._loaded = { root: undefined, edges: [], deployments: undefined, nodes: undefined };
-            this._unreferenced = undefined;
-            const err = edges.reason;
-            const message =
-                err instanceof StrataCLINotFoundError
-                    ? err.message
-                    : err instanceof StrataCLIError
-                        ? (err.stderr || err.message)
-                        : String(err);
-            void vscode.window.showWarningMessage(`Strata: graph failed to run — ${message}`);
+            this._failed(edges.reason);
+            return;
         }
         this._rebuild();
     }
 
-    /** Group by: a pick list of the groupings, the current one marked. */
+    /** What one `graph nodes --edges` gave: the documents with their grouping values, the edges, and Unreferenced. */
+    private _loadView(view: Envelope<GraphNodesData>): void {
+        const nodes = view.data?.nodes ?? [];
+        this._loaded = {
+            root: view.context.root,
+            edges: view.data?.edges ?? [],
+            deployments: undefined,
+            nodes,
+            conventions: view.data?.conventions ?? [],
+        };
+        // The rows give the reason `graph unreferenced` would; a failed run gives none, so the group is left out.
+        this._unreferenced = view.ok
+            ? nodes
+                  .filter((row) => row.unreferenced)
+                  .map((row) => ({
+                      kind: row.kind,
+                      name: row.name,
+                      path: row.path,
+                      source_path: row.source_path,
+                      reason: row.unreferenced as string,
+                  }))
+            : undefined;
+    }
+
+    /** The CLI could not be run, or failed with no answer: an empty view and a warning saying why. */
+    private _failed(err: unknown): void {
+        this._loaded = { root: undefined, edges: [], deployments: undefined, nodes: undefined };
+        this._unreferenced = undefined;
+        const message =
+            err instanceof StrataCLINotFoundError
+                ? err.message
+                : err instanceof StrataCLIError
+                    ? (err.stderr || err.message)
+                    : String(err);
+        void vscode.window.showWarningMessage(`Strata: graph failed to run — ${message}`);
+        this._rebuild();
+    }
+
+    /** Group by: a pick list of the groupings, the current one marked; Layers says when the CLI cannot give it. */
     async chooseGrouping(): Promise<void> {
         const current = this.grouping;
+        const unavailable = (grouping: Grouping): boolean => grouping === 'layers' && !this._hasLayers;
         const picked = await vscode.window.showQuickPick(
             (Object.keys(GROUPING_LABELS) as Grouping[]).map((grouping) => ({
                 label: `${grouping === current ? '$(check)' : '$(blank)'} ${GROUPING_LABELS[grouping]}`,
+                description: unavailable(grouping) ? 'needs strata 2.17' : undefined,
                 grouping,
             })),
             { title: 'Strata Graph: Group by', placeHolder: `Grouped by ${GROUPING_LABELS[current]}` },
         );
         if (!picked || picked.grouping === current) return;
+        if (unavailable(picked.grouping)) {
+            void vscode.window.showInformationMessage(
+                'Strata: grouping by layers needs strata 2.17 or later, which gives each document the segments of its ' +
+                    'path convention (spec.paths). Upgrade the CLI, then refresh the Graph view.',
+            );
+            return;
+        }
         await this._state.update(GROUPING_KEY, picked.grouping);
         this._rebuild();
     }
@@ -516,6 +587,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
             show: this.show,
             grouping: this.grouping,
             filter: this._filter,
+            conventions: this._loaded.conventions,
         });
         this._items.clear();
         this._describe();

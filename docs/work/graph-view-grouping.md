@@ -1,6 +1,6 @@
 # Graph View Grouping and Search — Work
 
-- Status: in-progress (phases 1-3 built; phases 4-5 to do)
+- Status: in-progress (phases 1-4 built; phase 5 to do)
 - Last updated: 2026-12-07
 
 ## Overview
@@ -295,7 +295,27 @@ Tried against the team's solution: 219 documents, 396 edges, its six conventions
 - **Docs:** `docs/design/graph-command.md` (Nodes), `docs/design/path-conventions.md` (the derived value and its one
   consumer), CHANGELOG, the agent skill's graph row.
 
-### Phase 4. Layers, tenants for all documents, the one call (extension, CLI 2.17)
+### Phase 4. Layers, tenants for all documents, the one call (extension, CLI 2.17) — done
+
+Built as planned, with these choices:
+
+- **The client remembers which CLI it has.** The first refresh asks `graph nodes --edges`; a 2.16 CLI rejects
+  the option (exit 2, `No such option`, no envelope) and one from before 2.16 answers as `graph`. Either way the
+  view uses the Phase 1 calls from then on, until the client changes, so an old CLI pays the failed call once.
+- **Layers chosen against an old CLI** is listed with "needs strata 2.17", and picking it says why instead of
+  grouping everything under "Not in a layer". A stored Layers choice shows as Tenant until the CLI gives
+  layers.
+- **A Layers level is `segment: value`**, its tooltip the segment's description; a convention's levels sit
+  beside another's (`code: contoso` beside `hub: zone-eu`).
+- **Shared** sits after the tenants and before "No tenant". A document's own tenant wins over the tenants
+  that reach it, so a deployment stays under its tenant.
+- **The search text** gains the tenants, `segment:value` per layer segment, tags and label values.
+- Every deployment is read from `graph nodes`, since 2.17 needs no `deploy list`: a template that names nothing
+  is still shown.
+
+Tried against the team's solution's real 2.17 output: Layers gives hub › spoke › project › ring with the
+descriptions from their `spec.paths`; Tenant with All documents puts 39 documents under Shared. Not yet run in
+VS Code itself.
 
 - `strataClient.ts`: `graph nodes --edges` first, the Phase 1 calls when it is a usage error.
 - `graphTree.ts`: the Layers grouping (levels from `layers`, tooltips from `data.conventions`); Tenant with All
@@ -352,6 +372,8 @@ Tried against the team's solution: 219 documents, 396 edges, its six conventions
   their own (proposed, GV3); search over every value the graph returns (GV4).
 - 2026-12-07: Phase 1 built: the tree, Show, Group by (Tenant, Folder, Kind, Flat), Templates with Used by, the
   calls in parallel, and the extension's first unit tests.
+- 2026-12-07: Phase 4 built: Layers, Shared, the wider search, one call against 2.17 with the older calls as
+  the fallback.
 - 2026-12-07: Phase 3 built: `graph nodes` gives the grouping fields and `data.conventions`, and `--edges`. Measured:
   the one call takes as long as the three parallel ones (D6 corrected).
 - 2026-12-07: Phase 2 built: Find, Filter and Clear Filter; a template matched through its users; a filtered tree

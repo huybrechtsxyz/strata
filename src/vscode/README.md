@@ -40,8 +40,8 @@ documents that don't exist, variables nothing provides and dangling version pins
 ### See how your documents connect
 
 The **Graph** view lists your deployments grouped by tenant, each expanding to the references it
-makes: its workspace, environments, tenant and versions. **Group by** switches to folders, kinds or
-a flat list, and **Show** switches between deployments (the default), deployments without
+makes: its workspace, environments, tenant and versions. **Group by** switches to the layers of
+your path conventions (`hub` › `spoke` › `ring`, with strata 2.17), folders, kinds or a flat list, and **Show** switches between deployments (the default), deployments without
 templates, and every document. The templates the deployments extend sit in their own group, each
 listing the deployments that use it. References that don't resolve are flagged, and a click takes
 you straight to the field. A reference found in a `store: artifact` variable, a token or a
@@ -112,7 +112,7 @@ Open the Command Palette (`Ctrl+Shift+P`) and type **Strata**.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Strata: Validate Solution**     | Validate the whole solution now and show a summary.                                                                                              |
 | **Strata: Refresh Graph**         | Reload the Graph view after larger edits.                                                                                                        |
-| **Strata: Group Graph By...**     | Group the Graph view by tenant, folder or kind, or list it flat. Also in the view's title bar.                                                   |
+| **Strata: Group Graph By...**     | Group the Graph view by tenant, layers (strata 2.17), folder or kind, or list it flat. Also in the view's title bar.                             |
 | **Strata: Show in Graph...**      | Show deployments, deployments without templates, or every document. Also in the view's title bar.                                                |
 | **Strata: Find Document...**      | Pick any document by name, path or tenant and reveal it in the Graph view. Also in the view's title bar.                                         |
 | **Strata: Filter Graph...**       | Keep the documents in the Graph view that match every word typed. **Strata: Clear Graph Filter** (the filled funnel) removes it.                 |

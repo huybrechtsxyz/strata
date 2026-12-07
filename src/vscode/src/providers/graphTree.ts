@@ -7,13 +7,20 @@
  */
 
 import * as path from 'path';
-import type { DeploymentRow, GraphEdge, GraphNodeRow, UnreferencedRow } from '../strataClient';
+import type {
+    ConventionLevels,
+    DeploymentRow,
+    GraphEdge,
+    GraphNodeRow,
+    NodeLayers,
+    UnreferencedRow,
+} from '../strataClient';
 
 /** Which documents the tree holds (D2). */
 export type Show = 'deployments' | 'deploymentsWithoutTemplates' | 'all';
 
-/** How the documents are grouped (D3). Layers needs the CLI to give layer segments, so it is not here yet. */
-export type Grouping = 'tenant' | 'folder' | 'kind' | 'flat';
+/** How the documents are grouped (D3). Layers needs a CLI that gives layer segments (2.17). */
+export type Grouping = 'tenant' | 'layers' | 'folder' | 'kind' | 'flat';
 
 export const SHOW_LABELS: Record<Show, string> = {
     deployments: 'Deployments',
@@ -23,6 +30,7 @@ export const SHOW_LABELS: Record<Show, string> = {
 
 export const GROUPING_LABELS: Record<Grouping, string> = {
     tenant: 'Tenant',
+    layers: 'Layers',
     folder: 'Folder',
     kind: 'Kind',
     flat: 'Flat',
@@ -40,6 +48,13 @@ export interface DocumentInfo {
     tenant: string | null;
     /** A partial deployment: a template. */
     partial: boolean;
+    /** The tenants of the deployments that reach it (CLI 2.17); `[]` when none or unknown. */
+    tenants: string[];
+    /** The layer segments its folder gives (CLI 2.17); `null` when none or unknown. */
+    layers: NodeLayers | null;
+    /** `meta.labels` and `meta.tags` (CLI 2.17), for the search text. */
+    labels: Record<string, unknown> | null;
+    tags: unknown[] | null;
 }
 
 /** A group: a tenant, a folder, a kind, or one of the fixed groups (Templates, Used by, the trailing group). */
@@ -47,7 +62,7 @@ export interface GroupNode {
     type: 'group';
     id: string;
     label: string;
-    role: 'group' | 'templates' | 'usedBy' | 'trailing';
+    role: 'group' | 'templates' | 'usedBy' | 'shared' | 'trailing';
     tooltip?: string;
     children: TreeNode[];
     parent: GroupNode | DocumentNode | undefined;
@@ -81,10 +96,13 @@ export interface TreeInput {
     grouping: Grouping;
     /** The view's filter as typed; empty or absent for none (D5). */
     filter?: string;
+    /** The path conventions' segments, for the Layers levels' tooltips. */
+    conventions?: ConventionLevels[];
 }
 
 const TRAILING_LABEL: Record<Grouping, string | undefined> = {
     tenant: 'No tenant',
+    layers: 'Not in a layer',
     folder: undefined,
     kind: undefined,
     flat: undefined,
@@ -113,11 +131,16 @@ export function showFor(document: DocumentInfo, show: Show): Show {
 }
 
 /**
- * The text Find and the filter match a document on (D5): `kind/name`, its path, its tenant, and `template` for a
- * template. Lower case. Phase 4 adds the layer segments, tags and labels the CLI will give.
+ * The text Find and the filter match a document on (D5): `kind/name`, its path, its tenant and the tenants that
+ * reach it, its layer segments (`hub:zone-eu`), its tags and label values, and `template` for a template. Lower
+ * case. Against a CLI before 2.17 only `kind/name`, path, tenant and `template` are known.
  */
 export function searchText(document: DocumentInfo): string {
     const values = [documentKey(document.kind, document.name), document.path, document.tenant ?? ''];
+    values.push(...document.tenants);
+    for (const [segment, value] of Object.entries(document.layers?.segments ?? {})) values.push(`${segment}:${value}`);
+    values.push(...(document.tags ?? []).map(String));
+    values.push(...Object.values(document.labels ?? {}).map(String));
     if (document.partial) values.push('template');
     return values.join(' ').toLowerCase();
 }
@@ -152,11 +175,29 @@ function selectDocuments(documents: DocumentInfo[], show: Show): { templates: Do
     return { templates, others };
 }
 
-/** The group a document belongs in for `grouping`, outermost first; `[]` for none (Flat, or the root folder). */
-function groupPath(document: DocumentInfo, grouping: Grouping): string[] | undefined {
+/** A document several tenants reach, under Tenant: in the Shared group, not under each. */
+const SHARED = 'shared';
+
+/** The label of a Layers level: the segment and its value, `hub: zone-eu`. */
+function layerLabel(segment: string, value: string): string {
+    return `${segment}: ${value}`;
+}
+
+/**
+ * The group a document belongs in for `grouping`, outermost first; `[]` for none (Flat, or the root folder);
+ * `undefined` for the trailing group; `SHARED` for the Shared group. Under Tenant, a document without a tenant of
+ * its own goes under the one tenant that reaches it, or Shared when several do (D3).
+ */
+function groupPath(document: DocumentInfo, grouping: Grouping): string[] | undefined | typeof SHARED {
     switch (grouping) {
         case 'tenant':
-            return document.tenant ? [document.tenant] : undefined;
+            if (document.tenant) return [document.tenant];
+            if (document.tenants.length === 1) return [document.tenants[0]];
+            return document.tenants.length > 1 ? SHARED : undefined;
+        case 'layers': {
+            const segments = Object.entries(document.layers?.segments ?? {});
+            return segments.length > 0 ? segments.map(([segment, value]) => layerLabel(segment, value)) : undefined;
+        }
         case 'kind':
             return [document.kind];
         case 'folder': {
@@ -181,6 +222,7 @@ function groupDocuments(
     prefix: string,
     parent: GroupNode | undefined,
     leaf: Leaf,
+    descriptions: Map<string, string> = new Map(),
 ): TreeNode[] {
     interface Branch {
         groups: Map<string, Branch>;
@@ -188,10 +230,15 @@ function groupDocuments(
     }
     const root: Branch = { groups: new Map(), documents: [] };
     const unplaced: DocumentInfo[] = [];
+    const shared: DocumentInfo[] = [];
     for (const document of documents) {
         const path = groupPath(document, grouping);
         if (path === undefined) {
             unplaced.push(document);
+            continue;
+        }
+        if (path === SHARED) {
+            shared.push(document);
             continue;
         }
         let branch = root;
@@ -221,6 +268,8 @@ function groupDocuments(
                 id: `${prefix}${groupPathParts.join('/')}`,
                 label: names.join('/'),
                 role: 'group',
+                // A Layers level: what its segment means, as the path convention describes it.
+                tooltip: grouping === 'layers' ? descriptions.get(label.split(': ')[0]) : undefined,
                 children: [],
                 parent: owner,
             };
@@ -232,6 +281,19 @@ function groupDocuments(
     };
 
     const nodes = build(root, [], parent);
+    if (shared.length > 0) {
+        const group: GroupNode = {
+            type: 'group',
+            id: `${prefix}~shared`,
+            label: 'Shared',
+            role: 'shared',
+            tooltip: 'Documents the deployments of several tenants use',
+            children: [],
+            parent,
+        };
+        group.children = [...shared].sort(byKindAndName).map((document) => leaf(document, group));
+        nodes.push(group);
+    }
     const trailing = TRAILING_LABEL[grouping];
     if (unplaced.length > 0 && trailing) {
         const group: GroupNode = {
@@ -274,6 +336,12 @@ export function buildTree(input: TreeInput): TreeNode[] {
         parent,
     });
 
+    const descriptions = new Map<string, string>();
+    for (const convention of input.conventions ?? []) {
+        for (const segment of convention.segments) {
+            if (segment.description && !descriptions.has(segment.name)) descriptions.set(segment.name, segment.description);
+        }
+    }
     const words = filterWords(input.filter);
     const matches = (document: DocumentInfo): boolean => matchesWords(searchText(document), words);
     const usersOf = (template: DocumentInfo): DocumentInfo[] =>
@@ -328,7 +396,14 @@ export function buildTree(input: TreeInput): TreeNode[] {
                         document: user,
                         parent: parent ?? usedBy,
                     });
-                    usedBy.children = groupDocuments(users, input.grouping, `usedby:${template.name}:group:`, usedBy, link);
+                    usedBy.children = groupDocuments(
+                        users,
+                        input.grouping,
+                        `usedby:${template.name}:group:`,
+                        usedBy,
+                        link,
+                        descriptions,
+                    );
                     node.children = [usedBy];
                 }
                 return node;
@@ -336,7 +411,9 @@ export function buildTree(input: TreeInput): TreeNode[] {
         nodes.push(group);
     }
 
-    nodes.push(...groupDocuments(others, input.grouping, `group:${input.grouping}:`, undefined, documentNode));
+    nodes.push(
+        ...groupDocuments(others, input.grouping, `group:${input.grouping}:`, undefined, documentNode, descriptions),
+    );
     return nodes;
 }
 
@@ -358,6 +435,8 @@ export interface LoadedGraph {
     deployments: DeploymentRow[] | undefined;
     /** `undefined` until Show is All documents, or from a CLI without `graph nodes`. */
     nodes: GraphNodeRow[] | undefined;
+    /** The path conventions' segments; `undefined` from a CLI before 2.17, which gives no layers. */
+    conventions?: ConventionLevels[];
 }
 
 /** `file` relative to `root`, with `/` separators, as the CLI's `path` fields are. */
@@ -389,6 +468,10 @@ export function documentsOf(loaded: LoadedGraph, unreferenced: UnreferencedRow[]
             sourcePath: absolute,
             tenant: kind === 'tenant' ? name : null,
             partial: false,
+            tenants: [],
+            layers: null,
+            labels: null,
+            tags: null,
         });
     };
     for (const edge of loaded.edges) {
@@ -397,6 +480,10 @@ export function documentsOf(loaded: LoadedGraph, unreferenced: UnreferencedRow[]
         }
     }
     for (const row of loaded.deployments ?? []) add('deployment', row.name, undefined, row.source);
+    // Every deployment from `graph nodes` too: from 2.17 it replaces `deploy list`, and a template may name nothing.
+    for (const row of loaded.nodes ?? []) {
+        if (row.kind === 'deployment') add(row.kind, row.name, row.path, row.source_path);
+    }
     if (show === 'all') {
         for (const row of loaded.nodes ?? []) add(row.kind, row.name, row.path, row.source_path);
         // An older CLI's `path` here was absolute; `source_path` is absent from it.
@@ -408,6 +495,17 @@ export function documentsOf(loaded: LoadedGraph, unreferenced: UnreferencedRow[]
             document.tenant = tenantOf(row.tenant);
             document.partial = row.partial;
         }
+    }
+    // A CLI from 2.17 gives every document's grouping values in `graph nodes`; an older one leaves them out.
+    for (const row of loaded.nodes ?? []) {
+        const document = documents.get(documentKey(row.kind, row.name));
+        if (!document || row.tenants === undefined) continue;
+        document.tenant = tenantOf(row.tenant);
+        document.tenants = row.tenants;
+        document.partial = row.partial ?? document.partial;
+        document.layers = row.layers ?? null;
+        document.labels = row.labels ?? null;
+        document.tags = row.tags ?? null;
     }
     return [...documents.values()];
 }

@@ -6,7 +6,8 @@ Activity Bar) shows every one of those links.
 
 - Your deployments, grouped by tenant; the templates they extend in a group of their own, each
   listing the deployments that use it
-- **Group by** (title bar) groups by tenant, folder or kind, or lists them flat; **Show** switches
+- **Group by** (title bar) groups by tenant, by the layers of your path conventions (hub, spoke,
+  ring), by folder or kind, or lists them flat; **Show** switches
   to every document, or leaves the templates out
 - **Find** (the search icon) picks any document by name, path or tenant and reveals it; **Filter**
   (the funnel) keeps the documents matching every word you type, `contoso prd` for instance

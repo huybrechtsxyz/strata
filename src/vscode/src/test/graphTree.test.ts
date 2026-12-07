@@ -1,5 +1,5 @@
 /**
- * graphTree.test.ts — the Graph view's tree (docs/work/graph-view-grouping.md, D2-D5), without VS Code:
+ * graphTree.test.ts — the Graph view's tree (docs/work/graph-view-grouping.md, D2-D5, Phase 4), without VS Code:
  * `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
  */
 
@@ -9,6 +9,7 @@ import type { GraphEdge } from '../strataClient';
 import {
     allNodes,
     buildTree,
+    documentsOf,
     DocumentInfo,
     filterWords,
     findDocumentNode,
@@ -22,7 +23,19 @@ import {
 } from '../providers/graphTree';
 
 function doc(kind: string, name: string, path: string, extra: Partial<DocumentInfo> = {}): DocumentInfo {
-    return { kind, name, path, sourcePath: `/root/${path}`, tenant: null, partial: false, ...extra };
+    return {
+        kind,
+        name,
+        path,
+        sourcePath: `/root/${path}`,
+        tenant: null,
+        partial: false,
+        tenants: [],
+        layers: null,
+        labels: null,
+        tags: null,
+        ...extra,
+    };
 }
 
 function extendsEdge(source: string, template: string): GraphEdge {
@@ -168,7 +181,7 @@ describe('buildTree', () => {
     });
 
     it('gives every node a unique id that is the same in the next build', () => {
-        for (const grouping of ['tenant', 'folder', 'kind', 'flat'] as Grouping[]) {
+        for (const grouping of ['tenant', 'layers', 'folder', 'kind', 'flat'] as Grouping[]) {
             for (const show of ['deployments', 'deploymentsWithoutTemplates', 'all'] as Show[]) {
                 const first = allNodes(build(show, grouping)).map((node) => node.id);
                 const second = allNodes(build(show, grouping)).map((node) => node.id);
@@ -274,5 +287,132 @@ describe('find', () => {
         const template = findDocumentNode(tree, 'deployment', 'api-template');
         assert.equal(template?.parent?.id, 'templates');
         assert.equal(findDocumentNode(tree, 'environment', 'api-contoso-prd-env'), undefined);
+    });
+});
+
+// --- Phase 4: what CLI 2.17 gives (layers, tenants, tags, labels) ---------------------------------------------------
+
+const EU = { follows: 'ring-path', segments: { hub: 'zone-eu', project: 'contosop01', ring: 'prd' } };
+
+const LAYERED: DocumentInfo[] = [
+    doc('deployment', 'api-template', 'stacks/api/deployment.yaml', { partial: true, tenants: ['contoso', 'fabrikam'] }),
+    doc('deployment', 'api-contoso-prd', 'deploy/hubs/zone-eu/contosop01/prd/api.yaml', {
+        tenant: 'contoso',
+        tenants: ['contoso'],
+        layers: EU,
+        tags: ['contoso', 'web'],
+        labels: { version: '7' },
+    }),
+    doc('deployment', 'api-contoso-dev', 'deploy/hubs/zone-eu/contosop01/dev/api.yaml', {
+        tenant: 'contoso',
+        tenants: ['contoso'],
+        layers: { ...EU, segments: { ...EU.segments, ring: 'dev' } },
+    }),
+    doc('deployment', 'bootstrap', 'deploy/bootstrap.yaml'),
+    doc('environment', 'shared-env', 'deploy/hubs/zone-eu/env.yaml', {
+        tenants: ['contoso', 'fabrikam'],
+        layers: { follows: 'hub-wide', segments: { hub: 'zone-eu' } },
+    }),
+    doc('environment', 'contoso-env', 'deploy/hubs/zone-eu/contosop01/prd/env.yaml', { tenants: ['contoso'], layers: EU }),
+];
+
+const CONVENTIONS = [
+    {
+        name: 'ring-path',
+        segments: [
+            { name: 'hub', description: 'The hub a project runs in' },
+            { name: 'project', description: null },
+            { name: 'ring', description: 'The release ring' },
+        ],
+    },
+];
+
+function layered(show: Show, grouping: Grouping, filter?: string): TreeNode[] {
+    return buildTree({ documents: LAYERED, edges: [], show, grouping, filter, conventions: CONVENTIONS }).filter(
+        (node) => node.id !== 'templates',
+    );
+}
+
+describe('Phase 4', () => {
+    it('groups by layers, one level per segment, the unplaced in Not in a layer', () => {
+        assert.deepEqual(outline(layered('all', 'layers')), [
+            '[hub: zone-eu]',
+            '  [project: contosop01]',
+            '    [ring: dev]',
+            '      deployment/api-contoso-dev',
+            '    [ring: prd]',
+            '      deployment/api-contoso-prd',
+            '      environment/contoso-env',
+            '  environment/shared-env',
+            '[Not in a layer]',
+            '  deployment/bootstrap',
+        ]);
+    });
+
+    it("gives a Layers level its segment's description as the tooltip", () => {
+        const [hub] = layered('deployments', 'layers');
+        assert.ok(hub.type === 'group');
+        assert.equal(hub.tooltip, 'The hub a project runs in');
+        const project = hub.children[0];
+        assert.ok(project.type === 'group');
+        assert.equal(project.tooltip, undefined);
+    });
+
+    it('puts a document several tenants reach under Shared, one tenant reaches under that tenant', () => {
+        assert.deepEqual(outline(layered('all', 'tenant')), [
+            '[contoso]',
+            '  deployment/api-contoso-dev',
+            '  deployment/api-contoso-prd',
+            '  environment/contoso-env',
+            '[Shared]',
+            '  environment/shared-env',
+            '[No tenant]',
+            '  deployment/bootstrap',
+        ]);
+    });
+
+    it('searches the tenants, layer segments, tags and label values too', () => {
+        const prd = LAYERED[1];
+        const text = searchText(prd);
+        for (const word of ['hub:zone-eu', 'ring:prd', 'web', '7']) assert.ok(text.includes(word), word);
+        assert.deepEqual(outline(layered('all', 'flat', 'ring:prd')), ['deployment/api-contoso-prd', 'environment/contoso-env']);
+        assert.ok(searchText(LAYERED[4]).includes('fabrikam'));
+    });
+
+    it('reads the grouping values from graph nodes rows, and every deployment even one that names nothing', () => {
+        const row = {
+            kind: 'deployment',
+            name: 'spare-template',
+            path: 'stacks/spare.yaml',
+            source_path: '/root/stacks/spare.yaml',
+            in: 0,
+            out: 0,
+            tenant: null,
+            tenants: [],
+            partial: true,
+            layers: null,
+            labels: null,
+            tags: ['spare'],
+            unreferenced: 'base_unused',
+        };
+        const env = {
+            ...row,
+            kind: 'environment',
+            name: 'prd',
+            path: 'deploy/hubs/zone-eu/prd.yaml',
+            partial: false,
+            tenants: ['contoso'],
+            layers: { follows: 'hub-wide', segments: { hub: 'zone-eu' } },
+            tags: null,
+            unreferenced: null,
+        };
+        const loaded = { root: '/root', edges: [], deployments: undefined, nodes: [row, env], conventions: [] };
+        const [template] = documentsOf(loaded, undefined, 'deployments');
+        assert.equal(template.name, 'spare-template');
+        assert.equal(template.partial, true);
+        assert.deepEqual(template.tags, ['spare']);
+        const prd = documentsOf(loaded, undefined, 'all').find((document) => document.name === 'prd');
+        assert.deepEqual(prd?.tenants, ['contoso']);
+        assert.deepEqual(prd?.layers?.segments, { hub: 'zone-eu' });
     });
 });
