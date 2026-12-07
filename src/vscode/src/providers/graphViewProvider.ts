@@ -263,12 +263,15 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     private _filter = '';
     /** Whether the CLI answers `graph nodes --edges` (2.17); `undefined` until the first refresh asks. */
     private _oneCall: boolean | undefined;
+    /** The version of the CLI that did not; another version on a later refresh asks again (an upgrade). */
+    private _oneCallRefusedBy: string | undefined;
 
     constructor(private readonly _state: vscode.Memento) { }
 
     setClient(client: StrataClient): void {
         this._client = client;
         this._oneCall = undefined;
+        this._oneCallRefusedBy = undefined;
     }
 
     /** The tree view, for its description (what Show and Group by are set to). */
@@ -323,6 +326,15 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
             this.show === 'all' || this._loaded.nodes !== undefined ? client.nodes() : Promise.resolve(undefined),
         ]);
         if (edges.status === 'fulfilled') {
+            // An upgraded CLI answers with another version than the one that refused the one call: ask it again.
+            const version = edges.value.version;
+            if (this._oneCallRefusedBy === undefined) {
+                this._oneCallRefusedBy = version;
+            } else if (version !== this._oneCallRefusedBy) {
+                this._oneCall = undefined;
+                this._oneCallRefusedBy = undefined;
+                return this.refresh();
+            }
             this._loaded = {
                 root: edges.value.context.root,
                 edges: edges.value.data.edges ?? [],
@@ -426,7 +438,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     async find(): Promise<void> {
         const pick = vscode.window.createQuickPick<FindItem>();
         pick.title = 'Strata Graph: Find Document';
-        pick.placeholder = 'Type part of a name, a path or a tenant';
+        pick.placeholder = 'Type part of a name, a path, a tenant or a layer (ring: prd)';
         pick.matchOnDescription = true;
         pick.matchOnDetail = true;
         const open: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('go-to-file'), tooltip: 'Open File' };
@@ -436,7 +448,12 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
                 .map((document) => ({
                     label: documentKey(document.kind, document.name),
                     description: document.path,
-                    detail: [document.tenant ? `tenant: ${document.tenant}` : '', document.partial ? 'template' : '']
+                    // Matched too: the tenant and, from strata 2.17, the layer segments (`ring: prd`).
+                    detail: [
+                        document.tenant ? `tenant: ${document.tenant}` : '',
+                        ...Object.entries(document.layers?.segments ?? {}).map(([segment, value]) => `${segment}: ${value}`),
+                        document.partial ? 'template' : '',
+                    ]
                         .filter((part) => part)
                         .join(' · ') || undefined,
                     buttons: [open],
@@ -478,7 +495,9 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     async chooseFilter(): Promise<void> {
         const typed = await vscode.window.showInputBox({
             title: 'Strata Graph: Filter',
-            prompt: 'Words to match on kind/name, path and tenant (all of them, case ignored). Empty clears the filter.',
+            prompt:
+                'Words to match, all of them, case ignored: kind/name, path, tenant and, with strata 2.17, the tenants ' +
+                'that use it, layer segments (ring:prd), tags and labels. Empty clears the filter.',
             placeHolder: 'contoso prd',
             value: this._filter,
         });

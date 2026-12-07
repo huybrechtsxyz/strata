@@ -308,12 +308,19 @@ Built as planned, with these choices:
 
 - **The client remembers which CLI it has.** The first refresh asks `graph nodes --edges`; a 2.16 CLI rejects
   the option (exit 2, `No such option`, no envelope) and one from before 2.16 answers as `graph`. Either way the
-  view uses the Phase 1 calls from then on, until the client changes, so an old CLI pays the failed call once.
+  view uses the Phase 1 calls from then on, so an old CLI pays the failed call once. It notes the version that
+  refused: when a later refresh's answer gives another version (the CLI was upgraded), it asks the one call again
+  at once, so Layers appears without a reload (code review).
 - **Layers chosen against an old CLI** is listed with "needs strata 2.17", and picking it says why instead of
   grouping everything under "Not in a layer". A stored Layers choice shows as Tenant until the CLI gives
   layers.
-- **A Layers level is `segment: value`**, its tooltip the segment's description; a convention's levels sit
-  beside another's (`code: contoso` beside `hub: zone-eu`).
+- **A Layers level is `segment: value`**, its tooltip the segment's description in the conventions its documents
+  follow (two conventions may both name a `zone`; code review); a convention's levels sit beside another's
+  (`code: contoso` beside `hub: zone-eu`).
+- **Only a partial deployment is a template.** The CLI's `partial` is any base; a partial environment or tenant
+  is shown as the document it is (code review).
+- **Find's detail line shows the layer segments**, so Find matches `ring: prd` as the filter does; the Filter
+  prompt names every value it matches (code review).
 - **Shared** sits after the tenants and before "No tenant". A document's own tenant wins over the tenants
   that reach it, so a deployment stays under its tenant.
 - **The search text** gains the tenants, `segment:value` per layer segment, tags and label values.
@@ -357,6 +364,10 @@ VS Code itself.
 
 ## Out of scope
 
+- **Folders of a remote checkout outside the solution root.** Group by Folder reads a document's `path`, which
+  is absolute for such a document, so it groups by the absolute folders (on Windows, not at all). The CLI could
+  give the path relative to the folder the document was discovered in, as the path checks take it. Found in code
+  review; left until a team uses such a checkout.
 - **A view that starts from one deployment** and shows everything it uses (`graph reach`). Find and a deployment's
   references cover most of it; revisit once grouping is in use.
 - **Grouping by two properties at once** (Tenant › Ring). Layers already nests; a general "group by A then B" waits

@@ -416,3 +416,54 @@ describe('Phase 4', () => {
         assert.deepEqual(prd?.layers?.segments, { hub: 'zone-eu' });
     });
 });
+
+describe('code review fixes', () => {
+    it('reads a Layers tooltip from the convention its documents follow, not the first with that segment', () => {
+        const documents = [
+            doc('deployment', 'hub-app', 'deploy/hubs/eu/app.yaml', { layers: { follows: 'hub-path', segments: { zone: 'eu' } } }),
+            doc('deployment', 'control-app', 'deploy/control/ops/app.yaml', {
+                layers: { follows: 'control-path', segments: { zone: 'ops' } },
+            }),
+        ];
+        const conventions = [
+            { name: 'hub-path', segments: [{ name: 'zone', description: 'An Azure region' }] },
+            { name: 'control-path', segments: [{ name: 'zone', description: 'A control plane' }] },
+        ];
+        const tree = buildTree({ documents, edges: [], show: 'deployments', grouping: 'layers', conventions });
+        const tooltips = tree.map((node) => (node.type === 'group' ? [node.label, node.tooltip] : []));
+        assert.deepEqual(tooltips, [
+            ['zone: eu', 'An Azure region'],
+            ['zone: ops', 'A control plane'],
+        ]);
+    });
+
+    it('treats only a partial deployment as a template, not a partial environment or tenant base', () => {
+        const base = {
+            path: 'bases/x.yaml',
+            source_path: '/root/bases/x.yaml',
+            in: 1,
+            out: 0,
+            tenant: null,
+            tenants: [],
+            partial: true,
+            layers: null,
+            labels: null,
+            tags: null,
+            unreferenced: null,
+        };
+        const loaded = {
+            root: '/root',
+            edges: [],
+            deployments: undefined,
+            nodes: [
+                { ...base, kind: 'environment', name: 'env-base' },
+                { ...base, kind: 'deployment', name: 'app-base' },
+            ],
+            conventions: [],
+        };
+        const documents = documentsOf(loaded, undefined, 'all');
+        const partial = Object.fromEntries(documents.map((document) => [document.name, document.partial]));
+        assert.deepEqual(partial, { 'app-base': true, 'env-base': false });
+        assert.ok(!searchText(documents.find((document) => document.name === 'env-base')!).includes('template'));
+    });
+});

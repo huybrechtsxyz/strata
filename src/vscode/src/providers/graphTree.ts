@@ -183,6 +183,25 @@ function layerLabel(segment: string, value: string): string {
     return `${segment}: ${value}`;
 }
 
+/** The key of a segment's description: the convention and the segment, as two conventions may share a name. */
+function segmentKey(convention: string, segment: string): string {
+    return `${convention}\u0000${segment}`;
+}
+
+/**
+ * A Layers level's tooltip: its segment's description in the conventions the documents under it follow; several
+ * different ones joined, none when no convention describes it.
+ */
+function levelTooltip(conventions: Set<string>, label: string, descriptions: Map<string, string>): string | undefined {
+    const segment = label.split(': ')[0];
+    const found = new Set<string>();
+    for (const convention of [...conventions].sort()) {
+        const description = descriptions.get(segmentKey(convention, segment));
+        if (description) found.add(description);
+    }
+    return found.size > 0 ? [...found].join(' / ') : undefined;
+}
+
 /**
  * The group a document belongs in for `grouping`, outermost first; `[]` for none (Flat, or the root folder);
  * `undefined` for the trailing group; `SHARED` for the Shared group. Under Tenant, a document without a tenant of
@@ -227,8 +246,11 @@ function groupDocuments(
     interface Branch {
         groups: Map<string, Branch>;
         documents: DocumentInfo[];
+        /** The path conventions of the documents at or below it, for a Layers level's tooltip. */
+        conventions: Set<string>;
     }
-    const root: Branch = { groups: new Map(), documents: [] };
+    const newBranch = (): Branch => ({ groups: new Map(), documents: [], conventions: new Set() });
+    const root: Branch = newBranch();
     const unplaced: DocumentInfo[] = [];
     const shared: DocumentInfo[] = [];
     for (const document of documents) {
@@ -243,8 +265,9 @@ function groupDocuments(
         }
         let branch = root;
         for (const part of path) {
-            if (!branch.groups.has(part)) branch.groups.set(part, { groups: new Map(), documents: [] });
+            if (!branch.groups.has(part)) branch.groups.set(part, newBranch());
             branch = branch.groups.get(part)!;
+            if (document.layers) branch.conventions.add(document.layers.follows);
         }
         branch.documents.push(document);
     }
@@ -268,8 +291,8 @@ function groupDocuments(
                 id: `${prefix}${groupPathParts.join('/')}`,
                 label: names.join('/'),
                 role: 'group',
-                // A Layers level: what its segment means, as the path convention describes it.
-                tooltip: grouping === 'layers' ? descriptions.get(label.split(': ')[0]) : undefined,
+                // A Layers level: what its segment means, as the conventions of the documents under it describe it.
+                tooltip: grouping === 'layers' ? levelTooltip(child.conventions, label, descriptions) : undefined,
                 children: [],
                 parent: owner,
             };
@@ -339,7 +362,7 @@ export function buildTree(input: TreeInput): TreeNode[] {
     const descriptions = new Map<string, string>();
     for (const convention of input.conventions ?? []) {
         for (const segment of convention.segments) {
-            if (segment.description && !descriptions.has(segment.name)) descriptions.set(segment.name, segment.description);
+            if (segment.description) descriptions.set(segmentKey(convention.name, segment.name), segment.description);
         }
     }
     const words = filterWords(input.filter);
@@ -502,7 +525,8 @@ export function documentsOf(loaded: LoadedGraph, unreferenced: UnreferencedRow[]
         if (!document || row.tenants === undefined) continue;
         document.tenant = tenantOf(row.tenant);
         document.tenants = row.tenants;
-        document.partial = row.partial ?? document.partial;
+        // `partial` is any base as written; only a partial deployment is a template here.
+        document.partial = row.kind === 'deployment' && (row.partial ?? document.partial);
         document.layers = row.layers ?? null;
         document.labels = row.labels ?? null;
         document.tags = row.tags ?? null;
