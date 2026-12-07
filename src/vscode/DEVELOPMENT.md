@@ -48,9 +48,10 @@ Logs from `console.log(...)` land in the outer window's **Debug Console**. Break
 
 **Not wired up yet.** `package.json` declares `"test": "vscode-test"` and the
 `@vscode/test-cli`/`@vscode/test-electron` dev dependencies are installed, but there is no
-`.vscode-test.mjs` config and no test files — running `npm test` will fail. This was a deliberate
-scope cut for the initial scaffold (see the CHANGELOG), not an oversight to work around; add the
-config and a first suite before relying on it.
+`.vscode-test.mjs` config and no test files — running `npm test` will fail. Until a suite exists,
+check a change by hand in the Extension Development Host (see Running & Debugging), against the CLI
+in this checkout and, for a change to a CLI call, against the last released CLI. Add the config and
+a first suite before relying on `npm test`.
 
 ## Project Structure
 
@@ -61,8 +62,11 @@ src/vscode/
 │   ├── strataClient.ts               # CLI wrapper — spawns `strata`, parses its JSON envelope
 │   ├── fieldLocation.ts              # Dotted field-path -> editor Range heuristic
 │   └── providers/
+│       ├── deploymentSelector.ts     # `strata deploy list` -> status bar picker; scopes the two views below
 │       ├── diagnosticsProvider.ts    # `strata validate` -> Problems panel
 │       ├── graphViewProvider.ts      # `strata graph edges` + `graph unreferenced` -> "Graph" tree view
+│       ├── integrationsViewProvider.ts # `strata integration list`/`check` -> "Integrations" tree view
+│       ├── policiesViewProvider.ts   # `strata policy list`/`check`/`findings` -> "Policies" tree view
 │       └── statusBarProvider.ts      # `strata version` -> status bar item
 ├── resources/
 │   ├── icon.svg                      # Activity Bar container icon
