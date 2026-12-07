@@ -38,6 +38,7 @@ from strata.models.audit_manifest_model import (
     DeploymentChangesModel,
     DeploymentChangesNoteModel,
     DeploymentManifestModel,
+    InstructionFileModel,
 )
 from strata.models.review_model import ReviewModel
 from strata.utils.diagnostics import Diagnostics
@@ -160,6 +161,7 @@ def read_changes_answer(
     digest: str | None,
     content: str,
     previous: str,
+    files: tuple[InstructionFileModel, ...] = (),
 ) -> DeploymentChangesModel:
     """Check the answer against `CHANGES_SCHEMA` and keep only notes about pins that changed.
 
@@ -180,6 +182,7 @@ def read_changes_answer(
         model=answer.model,
         prompt_version=PROMPT_VERSION,
         instructions_sha256=digest,
+        instructions=list(files) or None,
         input_sha256=hashlib.sha256(content.encode("utf-8")).hexdigest(),
         previous=previous,
         summary=one_paragraph(answer.data["summary"], SUMMARY_LIMIT),
@@ -224,6 +227,7 @@ def narrate_changes(
             integration=name,
             provider=call.provider,
             digest=call.instructions_sha256,
+            files=call.instruction_files,
             content=content,
             previous=previous,
         ),

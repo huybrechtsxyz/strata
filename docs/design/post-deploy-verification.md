@@ -314,6 +314,9 @@ step is applied instead of as an unknown check after it (`semantic_checks.py`):
   - an `http` check's `ca_file`, loaded as the check will load it: missing, or holding no certificate, is
     `verify_ca_file_unusable`.
 
+  A path named in another case than the file on disk counts as missing, with the file's own name in the message
+  (`path_safety.case_mismatch()`): Windows and macOS would find it, the Linux pipeline would not.
+
   Only relative paths without tokens are judged. A bare `run[0]` is found on `PATH`, and an absolute path (Linux
   or Windows style) names a file on the machine that deploys; neither need exist where `validate` runs.
 

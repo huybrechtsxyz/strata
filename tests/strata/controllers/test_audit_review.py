@@ -196,6 +196,34 @@ def test_the_ai_section_s_verdict_is_recorded(root, terraform):
     }
 
 
+def test_the_instructions_files_the_ai_read_are_recorded_in_order(root, terraform):
+    _cli(root, "deploy", "plan", "--summary")
+    path = root / "build" / "app" / "_review.json"
+    review = json.loads(path.read_text(encoding="utf-8"))
+    files = [{"path": "reviews/_shared.txt", "sha256": "a" * 64}, {"path": "reviews/ring.txt", "sha256": "b" * 64}]
+    review["ai"] = {
+        "integration": "claude",
+        "provider": "claude",
+        "model": "claude-haiku-5-5",
+        "risk": "low",
+        "summary": "Adds a tag.",
+        "notes": [],
+        "prompt_version": "plan-review/1",
+        "instructions_sha256": "c" * 64,
+        "instructions": files,
+        "input_tokens": 1,
+        "output_tokens": 1,
+        "dropped": 0,
+    }
+    path.write_text(json.dumps(review), encoding="utf-8")
+
+    _cli(root, "deploy", "apply")
+
+    ai = _manifest(root)["review"]["ai"]
+    assert ai["instructions_sha256"] == "c" * 64
+    assert ai["instructions"] == files
+
+
 def test_a_git_sink_receives_both_review_files(tmp_path, terraform, monkeypatch):
     from strata.controllers.audit_push import PushResult
 

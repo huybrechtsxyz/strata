@@ -385,6 +385,18 @@ def test_validate_checks_the_documentation_template(tmp_path):
     assert not _validate_codes(root)
 
 
+def test_validate_refuses_a_documentation_template_named_in_another_case(tmp_path, case_insensitive):
+    root = _solution(tmp_path, git_sink=True, documentation="    template: Docs/Handover.md.j2\n")
+    _write(root, "docs/handover.md.j2", "# Handover\n")
+    context = open_solution(root)
+    context.resolve()
+
+    [finding] = [item for item in context.diagnostics.errors if item.code == "documentation_template_missing"]
+
+    if case_insensitive:
+        assert "the file is 'docs/handover.md.j2'" in finding.message
+
+
 def test_a_successful_deploy_pushes_the_handover_document_with_the_audit_record(tmp_path, monkeypatch):
     import strata.controllers.audit_run as audit_run_module
     from strata.controllers.audit_push import PushResult

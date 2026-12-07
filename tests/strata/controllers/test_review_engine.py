@@ -23,11 +23,11 @@ from strata.controllers.plan_review import (
 from strata.controllers.review_engine import (
     ANSWER_SCHEMA,
     INSTRUCTIONS_HEADING,
-    INSTRUCTIONS_LIMIT,
     PROMPT_VERSION,
     add_ai_review,
     system_prompt,
 )
+from strata.controllers.review_instructions import INSTRUCTIONS_LIMIT
 from strata.controllers.review_redaction import safe_review
 from strata.integrations.capabilities import ReviewIntegration
 from strata.integrations.errors import ReviewUnavailableError
@@ -466,6 +466,41 @@ def test_the_instructions_go_in_their_own_section_after_the_frame_and_are_hashed
 
     expected = hashlib.sha256((root / "reviews" / "plan.md").read_bytes()).hexdigest()
     assert reviewed.ai.instructions_sha256 == expected
+    assert [(f.path, f.sha256) for f in reviewed.ai.instructions] == [("reviews/plan.md", expected)]
+
+
+def test_a_list_of_instructions_is_joined_in_order_and_each_file_is_hashed(tmp_path, fake):
+    root = _solution(
+        tmp_path,
+        "  review:\n    integration: claude\n    instructions:\n      - reviews/_shared.txt\n      - reviews/ring.txt\n",
+    )
+    (root / "reviews").mkdir()
+    (root / "reviews" / "_shared.txt").write_bytes(b"Deployments are named <ring>-<layer>.\n")
+    (root / "reviews" / "ring.txt").write_bytes(b"A ring 0 database is the riskiest change.\n")
+    import hashlib
+
+    reviewed, _ = _run(root)
+
+    system = fake.requests[0].system
+    joined = "Deployments are named <ring>-<layer>.\n\nA ring 0 database is the riskiest change.\n"
+    assert system.endswith(joined)
+    assert reviewed.ai.instructions_sha256 == hashlib.sha256(joined.encode("utf-8")).hexdigest()
+    assert [f.path for f in reviewed.ai.instructions] == ["reviews/_shared.txt", "reviews/ring.txt"]
+    shared = hashlib.sha256((root / "reviews" / "_shared.txt").read_bytes()).hexdigest()
+    assert reviewed.ai.instructions[0].sha256 == shared
+    assert reviewed.ai.to_dict()["instructions"][1]["path"] == "reviews/ring.txt"
+
+
+def test_the_limit_holds_for_the_joined_instructions(tmp_path, fake):
+    half = INSTRUCTIONS_LIMIT // 2
+    root = _solution(tmp_path, "  review:\n    integration: claude\n    instructions: [reviews/a.txt, reviews/b.txt]\n")
+    _write(root, "reviews/a.txt", "a" * half)
+    _write(root, "reviews/b.txt", "b" * half)
+
+    reviewed, _ = _run(root)
+
+    assert fake.requests == []
+    assert f"the 2 review.instructions files are {INSTRUCTIONS_LIMIT + 2} bytes joined" in reviewed.ai_skipped
 
 
 @pytest.mark.parametrize(

@@ -36,6 +36,7 @@ from strata.models.audit_manifest_model import (
     DeploymentManifestModel,
     FailureEvidenceModel,
     FailureExplanationModel,
+    InstructionFileModel,
     ManifestExplanationModel,
 )
 from strata.models.review_model import ReviewModel
@@ -177,6 +178,7 @@ def read_explain_answer(
     provider: str,
     digest: str | None,
     content: str,
+    files: tuple[InstructionFileModel, ...] = (),
 ) -> FailureExplanationModel:
     """Check the answer against `EXPLAIN_SCHEMA`, and keep only evidence the run recorded, in the step named.
 
@@ -201,6 +203,7 @@ def read_explain_answer(
         model=answer.model,
         prompt_version=PROMPT_VERSION,
         instructions_sha256=digest,
+        instructions=list(files) or None,
         input_sha256=hashlib.sha256(content.encode("utf-8")).hexdigest(),
         cause=one_paragraph(answer.data["cause"], CAUSE_LIMIT),
         evidence=evidence,
@@ -250,6 +253,7 @@ def explain_failure(
             integration=name,
             provider=call.provider,
             digest=call.instructions_sha256,
+            files=call.instruction_files,
             content=content,
         ),
         integration_name=name,

@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.value_controller import resolve_deployment_workspace
+from strata.models.audit_manifest_model import InstructionFileModel
 from strata.models.deployment_model import VersionPins
 from strata.models.review_model import ReviewAskForPersonModel, ReviewModel
 from strata.utils.version import get_version
@@ -158,6 +159,8 @@ class AiSection:
     notes: tuple[AiNote, ...] = ()
     prompt_version: str = ""
     instructions_sha256: str | None = None
+    #: Each `review.instructions` file and its SHA-256, in the order joined.
+    instructions: tuple[InstructionFileModel, ...] = ()
     input_tokens: int = 0
     output_tokens: int = 0
     #: Notes about an address the plan does not hold, left out (the hallucination guard).
@@ -173,6 +176,7 @@ class AiSection:
             "notes": [{"step": n.step, "address": n.address, "note": n.note} for n in self.notes],
             "prompt_version": self.prompt_version,
             "instructions_sha256": self.instructions_sha256,
+            "instructions": [file.model_dump() for file in self.instructions] or None,
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
             "dropped": self.dropped,

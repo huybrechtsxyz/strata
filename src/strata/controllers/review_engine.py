@@ -11,7 +11,6 @@ fails the canary. Each is one warning and an `ai_skipped` line in the summary; t
 exit code. `review.ask_for_person.when_unavailable: ask` turns it into a reason to ask for a person.
 """
 
-import hashlib
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -23,6 +22,7 @@ from typing import Any, Generic, Protocol, TypeVar, cast
 from jsonschema import Draft202012Validator
 
 from strata.controllers.plan_review import AiNote, AiSection, PlanReview
+from strata.controllers.review_instructions import InstructionsError, read_instructions
 from strata.controllers.review_redaction import RedactionError, check_payload, check_text, review_payload
 from strata.controllers.security_gate_controller import bind_resolved_credentials
 from strata.controllers.solution_context import SolutionContext
@@ -32,6 +32,7 @@ from strata.integrations.errors import IntegrationError, ReviewUnavailableError
 from strata.integrations.registry import get as get_integration
 from strata.integrations.review_types import ReviewAnswer, ReviewRequest
 from strata.logging.config import get_logger
+from strata.models.audit_manifest_model import InstructionFileModel
 from strata.models.common_models import PlatformKind
 from strata.models.deployment_model import VersionPins
 from strata.models.integration_model import IntegrationModel
@@ -44,8 +45,6 @@ log = get_logger(__name__)
 #: strata's prompt frame. Raise `PROMPT_VERSION` with every change to its meaning: the review records it.
 FRAME = Path(__file__).resolve().parent.parent / "templates" / "review" / "plan_system.md"
 PROMPT_VERSION = "plan-review/1"
-#: The team's instructions file, at most this many bytes.
-INSTRUCTIONS_LIMIT = 8 * 1024
 INSTRUCTIONS_HEADING = "## Guidance from the team that owns this solution"
 SUMMARY_LIMIT = 1200
 NOTE_LIMIT = 400
@@ -85,33 +84,6 @@ class ReviewSkippedError(Exception):
         self.reason = reason
 
 
-def read_instructions(root: Path, relative: str | None) -> tuple[str | None, str | None]:
-    """The team's instructions and their SHA-256, or `(None, None)` without a file.
-
-    Raises:
-        ReviewSkippedError: The file is outside the solution, missing, over `INSTRUCTIONS_LIMIT` or not UTF-8 text.
-    """
-    if relative is None:
-        return None, None
-    base = root.resolve()
-    path = (base / relative).resolve()
-    if not path.is_relative_to(base):
-        raise ReviewSkippedError("instructions", f"review.instructions '{relative}' is outside the solution")
-    try:
-        data = path.read_bytes()
-    except OSError:
-        raise ReviewSkippedError("instructions", f"review.instructions '{relative}' cannot be read") from None
-    if len(data) > INSTRUCTIONS_LIMIT:
-        raise ReviewSkippedError(
-            "instructions", f"review.instructions '{relative}' is {len(data)} bytes, over {INSTRUCTIONS_LIMIT}"
-        )
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ReviewSkippedError("instructions", f"review.instructions '{relative}' is not UTF-8 text") from None
-    return text, hashlib.sha256(data).hexdigest()
-
-
 def system_prompt(instructions: str | None, frame_path: Path = FRAME) -> str:
     """strata's frame (`frame_path`, the plan review's by default), then the team's instructions in their own marked
     section. Never in place of the frame."""
@@ -134,6 +106,8 @@ class PreparedCall:
     provider: str
     system: str
     instructions_sha256: str | None
+    #: Each `review.instructions` file and its SHA-256, in the order joined; empty without instructions.
+    instruction_files: tuple[InstructionFileModel, ...] = ()
 
 
 def prepare_call(
@@ -165,10 +139,20 @@ def prepare_call(
     bound = bind_resolved_credentials(context, integration, None, deployment, version_pin=pin, on_secret=secrets.add)
     if not bound.ok:
         raise ReviewSkippedError("credentials", "; ".join(item.message for item in bound.errors))
-    instructions, digest = read_instructions(context.root, settings.instructions)
+    try:
+        instructions = read_instructions(context.root, settings.instruction_paths)
+    except InstructionsError as exc:
+        raise ReviewSkippedError("instructions", str(exc)) from None
+    text = instructions.text if instructions is not None else None
     # The team's text only: strata's frame is its own words, and a secret equal to one must not stop every review.
-    check_text(instructions or "", secrets, what="prompt")
-    return PreparedCall(integration, provider, system_prompt(instructions, frame_path), digest)
+    check_text(text or "", secrets, what="prompt")
+    return PreparedCall(
+        integration,
+        provider,
+        system_prompt(text, frame_path),
+        instructions.sha256 if instructions is not None else None,
+        instructions.files if instructions is not None else (),
+    )
 
 
 def _integration(context: SolutionContext, name: str) -> tuple[ReviewIntegration, str]:
@@ -322,6 +306,7 @@ def ask_model(
         model=answer.model,
         prompt_version=prompt_version,
         instructions_sha256=call.instructions_sha256,
+        **({"instructions": [file.path for file in call.instruction_files]} if call.instruction_files else {}),
         input_tokens=answer.input_tokens,
         output_tokens=answer.output_tokens,
         duration_seconds=round(clock() - started, 3),
@@ -343,7 +328,13 @@ def _provider_version(integration: ReviewIntegration) -> str | None:
 
 
 def read_answer(
-    answer: ReviewAnswer, review: PlanReview, *, integration: str, provider: str, digest: str | None
+    answer: ReviewAnswer,
+    review: PlanReview,
+    *,
+    integration: str,
+    provider: str,
+    digest: str | None,
+    files: tuple[InstructionFileModel, ...] = (),
 ) -> AiSection:
     """Check the answer against `ANSWER_SCHEMA` and keep only notes about addresses the plan holds.
 
@@ -370,6 +361,7 @@ def read_answer(
         notes=tuple(notes),
         prompt_version=PROMPT_VERSION,
         instructions_sha256=digest,
+        instructions=files,
         input_tokens=answer.input_tokens,
         output_tokens=answer.output_tokens,
         dropped=dropped,
@@ -419,7 +411,12 @@ def add_ai_review(
         schema=ANSWER_SCHEMA,
         content=lambda: check_payload(review_payload(review), secrets),
         read=lambda answer, call, _content: read_answer(
-            answer, review, integration=name, provider=call.provider, digest=call.instructions_sha256
+            answer,
+            review,
+            integration=name,
+            provider=call.provider,
+            digest=call.instructions_sha256,
+            files=call.instruction_files,
         ),
         pin=pin,
         log_fields=lambda section: {"risk": section.risk},
