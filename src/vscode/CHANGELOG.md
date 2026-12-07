@@ -18,6 +18,14 @@ version with no section here made no change to the extension. For 1.x, see the
   group ("No tenant").
 - **Templates in a group of their own.** The partial deployments the others `extends` are shown once, in a Templates
   group, each expanding to its references and to **Used by**: the deployments that extend it, grouped as the view is.
+- **Find a document.** **Find** (the search icon, or **Strata: Find Document...**) lists every document, whatever
+  Show says, matched on `kind/name`, path and tenant, and reveals the one chosen in the tree. When Show or the filter
+  hides it, Show switches and the filter is cleared, and the status bar says so. The button on an item opens its file
+  instead.
+- **Filter the tree.** **Filter** (the funnel, or **Strata: Filter Graph...**) keeps the documents whose name, path or
+  tenant holds every word typed, case ignored, with the groups above them, expanded. A template stays when a
+  deployment that extends it matches, with only those under Used by; Unreferenced is filtered too. The view's title
+  shows the filter, and the filled funnel clears it.
 - **A refresh runs its CLI calls at the same time** (`graph edges`, `graph unreferenced`, `deploy list`, and
   `graph nodes` while every document is shown), instead of one after the other.
 

@@ -46,8 +46,10 @@ templates, and every document. The templates the deployments extend sit in their
 listing the deployments that use it. References that don't resolve are flagged, and a click takes
 you straight to the field. A reference found in a `store: artifact` variable, a token or a
 version pin is tagged `store`, `token` or `pin`. The **Unreferenced** group at the top lists the
-documents nothing uses, with the reason: a cleanup list. Use the view to answer *"what breaks if I
-rename this?"* before you rename it.
+documents nothing uses, with the reason: a cleanup list. To get to one document, **Find** lists
+every document by name, path and tenant and reveals the one you pick; **Filter** keeps the
+documents that match the words you type, with their groups. Use the view to answer *"what breaks if
+I rename this?"* before you rename it.
 
 ### Integrations and policies at a glance
 
@@ -112,6 +114,8 @@ Open the Command Palette (`Ctrl+Shift+P`) and type **Strata**.
 | **Strata: Refresh Graph**         | Reload the Graph view after larger edits.                                                                                                        |
 | **Strata: Group Graph By...**     | Group the Graph view by tenant, folder or kind, or list it flat. Also in the view's title bar.                                                   |
 | **Strata: Show in Graph...**      | Show deployments, deployments without templates, or every document. Also in the view's title bar.                                                |
+| **Strata: Find Document...**      | Pick any document by name, path or tenant and reveal it in the Graph view. Also in the view's title bar.                                         |
+| **Strata: Filter Graph...**       | Keep the documents in the Graph view that match every word typed. **Strata: Clear Graph Filter** (the filled funnel) removes it.                 |
 | **Strata: Select Deployment**     | Choose the deployment the Integrations and Policies views show. Also on the status bar.                                                          |
 | **Strata: Refresh Integrations**  | Reload the Integrations view for the selected deployment.                                                                                        |
 | **Strata: Refresh Policies**      | Reload the Policies view for the selected deployment.                                                                                            |

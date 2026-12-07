@@ -1,6 +1,6 @@
 /**
- * graphTree.ts — the Graph view's tree, built from what the CLI returned and the view's Show and Group by choices
- * (docs/work/graph-view-grouping.md, D2-D4).
+ * graphTree.ts — the Graph view's tree, built from what the CLI returned, the view's Show and Group by choices and
+ * its filter (docs/work/graph-view-grouping.md, D2-D5).
  *
  * No `vscode` import, so it runs under `node --test` (src/test/graphTree.test.ts). The provider turns these nodes
  * into tree items; the edges under a document are drawn by the provider, not built here.
@@ -79,6 +79,8 @@ export interface TreeInput {
     edges: GraphEdge[];
     show: Show;
     grouping: Grouping;
+    /** The view's filter as typed; empty or absent for none (D5). */
+    filter?: string;
 }
 
 const TRAILING_LABEL: Record<Grouping, string | undefined> = {
@@ -97,12 +99,57 @@ function byKindAndName(a: DocumentInfo, b: DocumentInfo): number {
     return documentKey(a.kind, a.name).localeCompare(documentKey(b.kind, b.name));
 }
 
+/** Whether `show` holds `document`. */
+export function isShown(document: DocumentInfo, show: Show): boolean {
+    if (show === 'all') return true;
+    if (document.kind !== 'deployment') return false;
+    return !(show === 'deploymentsWithoutTemplates' && document.partial);
+}
+
+/** The Show to switch to so that `document` is in the tree: `show` itself when it already is, else the nearest. */
+export function showFor(document: DocumentInfo, show: Show): Show {
+    if (isShown(document, show)) return show;
+    return document.kind === 'deployment' ? 'deployments' : 'all';
+}
+
+/**
+ * The text Find and the filter match a document on (D5): `kind/name`, its path, its tenant, and `template` for a
+ * template. Lower case. Phase 4 adds the layer segments, tags and labels the CLI will give.
+ */
+export function searchText(document: DocumentInfo): string {
+    const values = [documentKey(document.kind, document.name), document.path, document.tenant ?? ''];
+    if (document.partial) values.push('template');
+    return values.join(' ').toLowerCase();
+}
+
+/** The words of a filter, lower case; `[]` for none. */
+export function filterWords(filter: string | undefined): string[] {
+    return (filter ?? '').toLowerCase().split(/\s+/).filter((word) => word.length > 0);
+}
+
+/** Whether `text` (a search text) holds every word. No words: everything matches. */
+export function matchesWords(text: string, words: string[]): boolean {
+    return words.every((word) => text.includes(word));
+}
+
+/** Whether an Unreferenced row is kept by the filter: on `kind/name` and its path, as a document is. */
+export function unreferencedMatches(row: UnreferencedRow, words: string[]): boolean {
+    return matchesWords(`${documentKey(row.kind, row.name)} ${row.path}`.toLowerCase(), words);
+}
+
+/** The node a found document is revealed at: its place in the grouping, or under Templates. */
+export function findDocumentNode(nodes: TreeNode[], kind: string, name: string): DocumentNode | undefined {
+    const id = `doc:${documentKey(kind, name)}`;
+    const found = allNodes(nodes).find((node) => node.id === id);
+    return found?.type === 'document' ? found : undefined;
+}
+
 /** The documents Show keeps, split into templates and the rest. */
 function selectDocuments(documents: DocumentInfo[], show: Show): { templates: DocumentInfo[]; others: DocumentInfo[] } {
-    const shown = show === 'all' ? documents : documents.filter((document) => document.kind === 'deployment');
+    const shown = documents.filter((document) => isShown(document, show));
     const templates = shown.filter((document) => document.kind === 'deployment' && document.partial);
     const others = shown.filter((document) => !(document.kind === 'deployment' && document.partial));
-    return { templates: show === 'deploymentsWithoutTemplates' ? [] : templates, others };
+    return { templates, others };
 }
 
 /** The group a document belongs in for `grouping`, outermost first; `[]` for none (Flat, or the root folder). */
@@ -204,6 +251,10 @@ function groupDocuments(
 /**
  * The tree: the Templates group (when there are templates to show), then the other documents grouped. Each
  * template expands to Used by: the deployments that `extends` it, grouped as the view is.
+ *
+ * With a filter, a document is kept when its search text holds every word, with the groups above it. A template is
+ * also kept when one of the deployments that extend it matches; its Used by then lists only those (filter `contoso`:
+ * the templates contoso's deployments use, each with contoso's deployments under Used by).
  */
 export function buildTree(input: TreeInput): TreeNode[] {
     const edgesBySource = new Map<string, GraphEdge[]>();
@@ -223,7 +274,28 @@ export function buildTree(input: TreeInput): TreeNode[] {
         parent,
     });
 
-    const { templates, others } = selectDocuments(input.documents, input.show);
+    const words = filterWords(input.filter);
+    const matches = (document: DocumentInfo): boolean => matchesWords(searchText(document), words);
+    const usersOf = (template: DocumentInfo): DocumentInfo[] =>
+        input.edges
+            .filter(
+                (edge) =>
+                    edge.source_kind === 'deployment' &&
+                    edge.location === 'spec.extends' &&
+                    edge.target_kind === 'deployment' &&
+                    edge.target_name === template.name,
+            )
+            .map((edge) => byKey.get(documentKey(edge.source_kind, edge.source_name)))
+            .filter((user): user is DocumentInfo => user !== undefined);
+
+    const selected = selectDocuments(input.documents, input.show);
+    const others = selected.others.filter(matches);
+    const templates = selected.templates
+        .map((template) => {
+            const users = usersOf(template);
+            return { template, users: matches(template) ? users : users.filter(matches) };
+        })
+        .filter(({ template, users }) => matches(template) || users.length > 0);
     const nodes: TreeNode[] = [];
 
     if (templates.length > 0) {
@@ -236,39 +308,31 @@ export function buildTree(input: TreeInput): TreeNode[] {
             children: [],
             parent: undefined,
         };
-        group.children = [...templates].sort(byKindAndName).map((template) => {
-            const node = documentNode(template, group);
-            const users = input.edges
-                .filter(
-                    (edge) =>
-                        edge.source_kind === 'deployment' &&
-                        edge.location === 'spec.extends' &&
-                        edge.target_kind === 'deployment' &&
-                        edge.target_name === template.name,
-                )
-                .map((edge) => byKey.get(documentKey(edge.source_kind, edge.source_name)))
-                .filter((user): user is DocumentInfo => user !== undefined);
-            if (users.length > 0) {
-                const usedBy: GroupNode = {
-                    type: 'group',
-                    id: `usedby:${template.name}`,
-                    label: 'Used by',
-                    role: 'usedBy',
-                    tooltip: `The deployments that extend ${template.name}`,
-                    children: [],
-                    parent: node,
-                };
-                const link: Leaf = (user, parent) => ({
-                    type: 'link',
-                    id: `usedby:${template.name}:${documentKey(user.kind, user.name)}`,
-                    document: user,
-                    parent: parent ?? usedBy,
-                });
-                usedBy.children = groupDocuments(users, input.grouping, `usedby:${template.name}:group:`, usedBy, link);
-                node.children = [usedBy];
-            }
-            return node;
-        });
+        group.children = [...templates]
+            .sort((a, b) => byKindAndName(a.template, b.template))
+            .map(({ template, users }) => {
+                const node = documentNode(template, group);
+                if (users.length > 0) {
+                    const usedBy: GroupNode = {
+                        type: 'group',
+                        id: `usedby:${template.name}`,
+                        label: 'Used by',
+                        role: 'usedBy',
+                        tooltip: `The deployments that extend ${template.name}`,
+                        children: [],
+                        parent: node,
+                    };
+                    const link: Leaf = (user, parent) => ({
+                        type: 'link',
+                        id: `usedby:${template.name}:${documentKey(user.kind, user.name)}`,
+                        document: user,
+                        parent: parent ?? usedBy,
+                    });
+                    usedBy.children = groupDocuments(users, input.grouping, `usedby:${template.name}:group:`, usedBy, link);
+                    node.children = [usedBy];
+                }
+                return node;
+            });
         nodes.push(group);
     }
 

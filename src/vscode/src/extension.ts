@@ -170,6 +170,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
         vscode.commands.registerCommand('strata.graphShow', () => _graphView!.chooseShow()),
 
+        vscode.commands.registerCommand('strata.graphFind', () => _graphView!.find()),
+
+        vscode.commands.registerCommand('strata.graphFilter', () => _graphView!.chooseFilter()),
+
+        vscode.commands.registerCommand('strata.graphClearFilter', () => _graphView!.clearFilter()),
+
         vscode.commands.registerCommand('strata.updateSolution', async () => {
             await updateSolution(_client!, _output!);
         }),

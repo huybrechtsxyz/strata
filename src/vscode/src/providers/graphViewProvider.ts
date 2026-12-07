@@ -1,7 +1,7 @@
 /**
  * graphViewProvider.ts — "Graph" tree view: the solution's documents, grouped as the view's Group by says and
- * limited to what Show says (docs/work/graph-view-grouping.md), each expanding to the references it makes; and the
- * documents nothing uses. From `strata graph edges`, `strata graph unreferenced`, `strata deploy list` and, while
+ * limited to what Show and the filter say (docs/work/graph-view-grouping.md), each expanding to the references it
+ * makes; the documents nothing uses; and Find, a pick list of every document that reveals the one chosen. From `strata graph edges`, `strata graph unreferenced`, `strata deploy list` and, while
  * Show is All documents, `strata graph nodes`, all `--output json` and run at the same time.
  *
  * Deliberately a thin renderer. Everything about *what* references what —
@@ -26,9 +26,12 @@ import {
 } from '../strataClient';
 import {
     buildTree,
+    DocumentInfo,
     DocumentNode,
     documentsOf,
     documentKey,
+    filterWords,
+    findDocumentNode,
     GroupNode,
     Grouping,
     GROUPING_LABELS,
@@ -36,7 +39,9 @@ import {
     LoadedGraph,
     Show,
     SHOW_LABELS,
+    showFor,
     TreeNode,
+    unreferencedMatches,
 } from './graphTree';
 
 export type GraphItem = UnreferencedGroupItem | UnreferencedItem | GroupItem | DocumentItem | LinkItem | EdgeItem;
@@ -78,12 +83,20 @@ function fileUri(root: string | undefined, file: string): vscode.Uri {
 
 /** The "Unreferenced" group at the top of the view: what `strata graph unreferenced` lists. */
 export class UnreferencedGroupItem extends vscode.TreeItem {
-    constructor(public readonly rows: UnreferencedRow[]) {
+    constructor(
+        public readonly rows: UnreferencedRow[],
+        filtered: boolean,
+    ) {
         super(
             'Unreferenced',
-            rows.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None,
+            rows.length
+                ? filtered
+                    ? vscode.TreeItemCollapsibleState.Expanded
+                    : vscode.TreeItemCollapsibleState.Collapsed
+                : vscode.TreeItemCollapsibleState.None,
         );
-        this.id = 'unreferenced';
+        // Another id while filtered, so VS Code takes the expanded state instead of the one it remembers.
+        this.id = filtered ? 'unreferenced?filtered' : 'unreferenced';
         this.contextValue = 'strataGraphUnreferenced';
         this.iconPath = new vscode.ThemeIcon('trash');
         this.description = rows.length ? `${rows.length}` : 'every document is used';
@@ -116,14 +129,19 @@ const GROUP_ICON: Record<Grouping, string> = {
     flat: 'folder',
 };
 
-/** A tenant, a folder or a kind; or Templates, Used by, or the trailing group of documents a grouping cannot place. */
+/**
+ * A tenant, a folder or a kind; or Templates, Used by, or the trailing group of documents a grouping cannot place.
+ * Expanded while a filter is on, so what matched is in sight.
+ */
 export class GroupItem extends vscode.TreeItem {
     constructor(
         public readonly node: GroupNode,
         grouping: Grouping,
+        filtered: boolean,
     ) {
-        super(node.label, vscode.TreeItemCollapsibleState.Collapsed);
-        this.id = node.id;
+        super(node.label, filtered ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+        // Another id while filtered, so VS Code takes the expanded state instead of the one it remembers.
+        this.id = filtered ? `${node.id}?filtered` : node.id;
         this.contextValue = `strataGraphGroup;${node.role}`;
         this.tooltip = node.tooltip;
         if (node.role === 'templates') {
@@ -215,6 +233,12 @@ export class EdgeItem extends vscode.TreeItem {
 
 const SHOW_KEY = 'strata.graph.show';
 const GROUPING_KEY = 'strata.graph.groupBy';
+/** The context key the title bar reads to show Filter or Clear Filter. */
+const FILTERED_CONTEXT = 'strata.graphFiltered';
+
+interface FindItem extends vscode.QuickPickItem {
+    document: DocumentInfo;
+}
 
 export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vscode.Disposable {
     private readonly _onDidChangeTreeData = new vscode.EventEmitter<GraphItem | undefined>();
@@ -227,6 +251,8 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     private _unreferenced: UnreferencedRow[] | undefined;
     private _tree: TreeNode[] = [];
     private readonly _items = new Map<TreeNode, GraphItem>();
+    /** The filter as typed; `''` for none. Not kept across a reload (D5). */
+    private _filter = '';
 
     constructor(private readonly _state: vscode.Memento) { }
 
@@ -261,7 +287,8 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
             client.graph(),
             client.unreferenced(),
             client.deploymentList(),
-            this.show === 'all' ? client.nodes() : Promise.resolve(undefined),
+            // Every document: for All documents, and again once Find needed it, so Find stays quick.
+            this.show === 'all' || this._loaded.nodes !== undefined ? client.nodes() : Promise.resolve(undefined),
         ]);
         if (edges.status === 'fulfilled') {
             this._loaded = {
@@ -316,11 +343,80 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         );
         if (!picked || picked.show === current) return;
         await this._state.update(SHOW_KEY, picked.show);
-        if (picked.show === 'all' && this._loaded.nodes === undefined && this._client && this._loaded.root) {
-            const nodes = await this._client.nodes().catch(() => undefined);
-            this._loaded = { ...this._loaded, nodes: nodes?.data?.nodes };
-        }
+        if (picked.show === 'all') await this._loadNodes();
         this._rebuild();
+    }
+
+    /**
+     * Find: a pick list of every document, whatever Show says, matched on `kind/name`, path and tenant. The one
+     * chosen is revealed and selected in the tree; Show is switched (and the filter cleared) when they hide it. The
+     * button on an item opens its file instead.
+     */
+    async find(): Promise<void> {
+        const pick = vscode.window.createQuickPick<FindItem>();
+        pick.title = 'Strata Graph: Find Document';
+        pick.placeholder = 'Type part of a name, a path or a tenant';
+        pick.matchOnDescription = true;
+        pick.matchOnDetail = true;
+        const open: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('go-to-file'), tooltip: 'Open File' };
+        const fill = (): void => {
+            pick.items = documentsOf(this._loaded, this._unreferenced, 'all')
+                .sort((a, b) => documentKey(a.kind, a.name).localeCompare(documentKey(b.kind, b.name)))
+                .map((document) => ({
+                    label: documentKey(document.kind, document.name),
+                    description: document.path,
+                    detail: [document.tenant ? `tenant: ${document.tenant}` : '', document.partial ? 'template' : '']
+                        .filter((part) => part)
+                        .join(' · ') || undefined,
+                    buttons: [open],
+                    document,
+                }));
+        };
+        fill();
+        if (this._loaded.nodes === undefined && this._loaded.root) {
+            // The documents that name nothing are known only from `graph nodes`: list what is loaded meanwhile.
+            pick.busy = true;
+            void this._loadNodes().then(() => {
+                pick.busy = false;
+                fill();
+            });
+        }
+        const chosen = await new Promise<{ document: DocumentInfo; openFile: boolean } | undefined>((resolve) => {
+            pick.onDidAccept(() => {
+                const [item] = pick.selectedItems;
+                resolve(item ? { document: item.document, openFile: false } : undefined);
+                pick.hide();
+            });
+            pick.onDidTriggerItemButton((event) => {
+                resolve({ document: event.item.document, openFile: true });
+                pick.hide();
+            });
+            pick.onDidHide(() => resolve(undefined));
+            pick.show();
+        });
+        pick.dispose();
+        if (!chosen) return;
+        if (chosen.openFile) {
+            await vscode.commands.executeCommand('vscode.open', fileUri(this._loaded.root, chosen.document.sourcePath));
+            return;
+        }
+        await this._reveal(chosen.document);
+    }
+
+    /** Filter: keep the documents whose search text holds every word typed, with the groups above them. */
+    async chooseFilter(): Promise<void> {
+        const typed = await vscode.window.showInputBox({
+            title: 'Strata Graph: Filter',
+            prompt: 'Words to match on kind/name, path and tenant (all of them, case ignored). Empty clears the filter.',
+            placeHolder: 'contoso prd',
+            value: this._filter,
+        });
+        if (typed === undefined) return;
+        await this._setFilter(typed);
+    }
+
+    async clearFilter(): Promise<void> {
+        await this._setFilter('');
     }
 
     getTreeItem(element: GraphItem): vscode.TreeItem {
@@ -330,7 +426,12 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     getChildren(element?: GraphItem): GraphItem[] {
         if (!element) {
             const top = this._tree.map((node) => this._itemOf(node));
-            return this._unreferenced ? [new UnreferencedGroupItem(this._unreferenced), ...top] : top;
+            if (!this._unreferenced) return top;
+            const words = filterWords(this._filter);
+            const rows = this._unreferenced.filter((row) => unreferencedMatches(row, words));
+            // While filtering, an Unreferenced group with no match is left out like any other group.
+            if (words.length > 0 && rows.length === 0) return top;
+            return [new UnreferencedGroupItem(rows, words.length > 0), ...top];
         }
         if (element instanceof UnreferencedGroupItem) {
             return element.rows.map((row) => new UnreferencedItem(row, this._loaded.root));
@@ -363,7 +464,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         if (!item) {
             item =
                 node.type === 'group'
-                    ? new GroupItem(node, this.grouping)
+                    ? new GroupItem(node, this.grouping, this._filter.length > 0)
                     : node.type === 'document'
                         ? new DocumentItem(node, this._loaded.root)
                         : new LinkItem(node, this._loaded.root);
@@ -372,12 +473,49 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         return item;
     }
 
+    /** `graph nodes`, once: every document, also those that name nothing. A CLI without it leaves them out. */
+    private async _loadNodes(): Promise<void> {
+        if (this._loaded.nodes !== undefined || !this._client || !this._loaded.root) return;
+        const nodes = await this._client.nodes().catch(() => undefined);
+        this._loaded = { ...this._loaded, nodes: nodes?.data?.nodes };
+    }
+
+    private async _setFilter(filter: string): Promise<void> {
+        this._filter = filter.trim();
+        await vscode.commands.executeCommand('setContext', FILTERED_CONTEXT, this._filter.length > 0);
+        this._rebuild();
+    }
+
+    /** Reveal and select `document`: switch Show when it hides the document, and clear a filter that does. */
+    private async _reveal(document: DocumentInfo): Promise<void> {
+        const notes: string[] = [];
+        const show = showFor(document, this.show);
+        if (show !== this.show) {
+            await this._state.update(SHOW_KEY, show);
+            if (show === 'all') await this._loadNodes();
+            notes.push(`Show is now ${SHOW_LABELS[show]}`);
+        }
+        this._rebuild();
+        let node = findDocumentNode(this._tree, document.kind, document.name);
+        if (!node && this._filter) {
+            await this._setFilter('');
+            notes.push('the filter is cleared');
+            node = findDocumentNode(this._tree, document.kind, document.name);
+        }
+        if (notes.length > 0) {
+            vscode.window.setStatusBarMessage(`Strata Graph: ${notes.join('; ')}, to show ${document.name}.`, 5000);
+        }
+        if (!node || !this._view) return;
+        await this._view.reveal(this._itemOf(node), { select: true, focus: true, expand: false });
+    }
+
     private _rebuild(): void {
         this._tree = buildTree({
             documents: documentsOf(this._loaded, this._unreferenced, this.show),
             edges: this._loaded.edges,
             show: this.show,
             grouping: this.grouping,
+            filter: this._filter,
         });
         this._items.clear();
         this._describe();
@@ -385,6 +523,15 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     }
 
     private _describe(): void {
-        if (this._view) this._view.description = `${SHOW_LABELS[this.show]} · ${GROUPING_LABELS[this.grouping]}`;
+        if (!this._view) return;
+        const parts = [SHOW_LABELS[this.show], GROUPING_LABELS[this.grouping]];
+        if (this._filter) parts.push(`filter: ${this._filter}`);
+        this._view.description = parts.join(' · ');
+        const words = filterWords(this._filter);
+        const none =
+            words.length > 0 &&
+            this._tree.length === 0 &&
+            !(this._unreferenced ?? []).some((row) => unreferencedMatches(row, words));
+        this._view.message = none ? `No document matches "${this._filter}".` : undefined;
     }
 }

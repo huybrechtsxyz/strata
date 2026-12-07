@@ -1,6 +1,6 @@
 # Graph View Grouping and Search — Work
 
-- Status: in-progress (Phase 1 built; phases 2-5 to do)
+- Status: in-progress (phases 1 and 2 built; phases 3-5 to do)
 - Last updated: 2026-12-07
 
 ## Overview
@@ -236,7 +236,22 @@ Not yet run in VS Code itself.
 - **Docs:** extension README (the Graph view section, the commands table), walkthrough `graph.md`, extension
   CHANGELOG, DEVELOPMENT.md (the unit tests).
 
-### Phase 2. Find and Filter (extension, CLI 2.16)
+### Phase 2. Find and Filter (extension, CLI 2.16) — done
+
+Built as planned, with three choices D5 left open:
+
+- **A template matches through its users.** Filtered on `contoso`, a template stays when a deployment that extends it
+  matches, with only those under Used by; a template that matches itself keeps all its users. Otherwise a filter on a
+  tenant would drop every template, since a template has no tenant of its own.
+- **A filtered tree is expanded.** Groups are expanded while a filter is on (their ids change with it, so VS Code
+  takes the new state rather than the one it remembers), and collapse back when it is cleared.
+- **Find loads every document once.** Find lists what is loaded at once and `graph nodes` meanwhile, when it is not
+  loaded yet (a busy bar on the pick list); later refreshes keep loading it, so the next Find is immediate. A found
+  document the filter hides clears the filter, as one Show hides switches Show; the status bar says which.
+
+The search text also holds `template` for a template. Tried against the team's solution's real output: a filter on one
+customer keeps its deployments and environments, and the templates they extend with only that customer's deployments
+under Used by. Not yet run in VS Code itself.
 
 - The search text per document (`graphTree.ts`), the filter applied in the build.
 - `Strata: Find Document`: pick list, reveal, Show switched when needed.
@@ -318,5 +333,7 @@ Not yet run in VS Code itself.
   their own (proposed, GV3); search over every value the graph returns (GV4).
 - 2026-12-07: Phase 1 built: the tree, Show, Group by (Tenant, Folder, Kind, Flat), Templates with Used by, the
   calls in parallel, and the extension's first unit tests.
+- 2026-12-07: Phase 2 built: Find, Filter and Clear Filter; a template matched through its users; a filtered tree
+  expanded.
 - 2026-12-07: Design (D1-D8) and implementation plan (phases 1-5). Measured a CLI call at about 6 seconds on the
   team's solution, so the view makes one call on 2.17 and parallel calls before (D6, GV5, GV6).

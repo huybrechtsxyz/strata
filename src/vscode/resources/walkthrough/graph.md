@@ -8,6 +8,8 @@ Activity Bar) shows every one of those links.
   listing the deployments that use it
 - **Group by** (title bar) groups by tenant, folder or kind, or lists them flat; **Show** switches
   to every document, or leaves the templates out
+- **Find** (the search icon) picks any document by name, path or tenant and reveals it; **Filter**
+  (the funnel) keeps the documents matching every word you type, `contoso prd` for instance
 - Expand a document to see each reference it makes: the field, and the document it points to
 - References that don't resolve are flagged **unresolved**
 - A reference found in a `store: artifact` variable, a `${...}` token or a version pin is tagged

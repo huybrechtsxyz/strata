@@ -12,7 +12,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 - **The VS Code Graph view is a tree of deployments.** It groups the deployments by tenant (or by folder or kind, or
   flat), with the templates they extend in a group of their own, each listing the deployments that use it; **Show**
-  switches to every document. Its CLI calls now run at the same time. See the extension's changelog.
+  switches to every document. **Find** reveals any document by name, path or tenant, and **Filter** keeps the ones
+  matching the words typed. Its CLI calls now run at the same time. See the extension's changelog.
 
 ## [2.16.0] - 2026-12-07
 
