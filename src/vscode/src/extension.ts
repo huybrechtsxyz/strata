@@ -97,9 +97,12 @@ export function activate(context: vscode.ExtensionContext): void {
     _diagnostics.register(context);
     context.subscriptions.push(_diagnostics);
 
-    _graphView = new GraphViewProvider();
+    _graphView = new GraphViewProvider(context.workspaceState);
     _graphView.setClient(_client);
-    context.subscriptions.push(_graphView, vscode.window.registerTreeDataProvider('strataGraph', _graphView));
+    // A TreeView, not only a provider: its description says what Show and Group by are set to.
+    const graphTree = vscode.window.createTreeView('strataGraph', { treeDataProvider: _graphView });
+    _graphView.setView(graphTree);
+    context.subscriptions.push(_graphView, graphTree);
 
     _statusBar = new StatusBarProvider();
     _statusBar.setClient(_client);
@@ -162,6 +165,10 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('strata.refreshGraph', async () => {
             await _graphView!.refresh();
         }),
+
+        vscode.commands.registerCommand('strata.graphGroupBy', () => _graphView!.chooseGrouping()),
+
+        vscode.commands.registerCommand('strata.graphShow', () => _graphView!.chooseShow()),
 
         vscode.commands.registerCommand('strata.updateSolution', async () => {
             await updateSolution(_client!, _output!);

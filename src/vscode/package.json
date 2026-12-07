@@ -54,6 +54,16 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "strata.graphGroupBy",
+        "title": "Strata: Group Graph By...",
+        "icon": "$(group-by-ref-type)"
+      },
+      {
+        "command": "strata.graphShow",
+        "title": "Strata: Show in Graph...",
+        "icon": "$(eye)"
+      },
+      {
         "command": "strata.openGraphLocation",
         "title": "Strata: Open Reference Location"
       },
@@ -96,9 +106,19 @@
     "menus": {
       "view/title": [
         {
+          "command": "strata.graphGroupBy",
+          "when": "view == strataGraph",
+          "group": "navigation@1"
+        },
+        {
+          "command": "strata.graphShow",
+          "when": "view == strataGraph",
+          "group": "navigation@2"
+        },
+        {
           "command": "strata.refreshGraph",
           "when": "view == strataGraph",
-          "group": "navigation"
+          "group": "navigation@9"
         },
         {
           "command": "strata.selectDeployment",
@@ -257,7 +277,8 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
-    "test": "vscode-test"
+    "test": "vscode-test",
+    "test:unit": "node --test out/test/graphTree.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

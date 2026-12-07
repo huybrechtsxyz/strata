@@ -6,6 +6,21 @@ the `strata` CLI it wraps: every strata release publishes the extension with the
 version with no section here made no change to the extension. For 1.x, see the
 [v1 changelog](https://github.com/huybrechtsxyz/strata/blob/v1.11.2/src/vscode/CHANGELOG.md).
 
+## [Unreleased]
+
+### Changed
+
+- **The Graph view is a tree.** It lists the deployments grouped by tenant, each expanding to its references as
+  before, instead of one flat list of every document. **Group by** in the view's title bar groups by tenant, folder
+  (a chain of single-child folders as one, as the Explorer shows them) or kind, or lists them flat; **Show** switches
+  between deployments (the default), deployments without templates, and every document. The choices are kept per
+  workspace, and the view's title says which are set. A grouping that cannot place a document puts it in a trailing
+  group ("No tenant").
+- **Templates in a group of their own.** The partial deployments the others `extends` are shown once, in a Templates
+  group, each expanding to its references and to **Used by**: the deployments that extend it, grouped as the view is.
+- **A refresh runs its CLI calls at the same time** (`graph edges`, `graph unreferenced`, `deploy list`, and
+  `graph nodes` while every document is shown), instead of one after the other.
+
 ## [2.16.0] - 2026-12-07
 
 Works with any strata 2.x CLI. The `store`, `token` and `pin` edges and the `extends` fix need CLI 2.16; an older

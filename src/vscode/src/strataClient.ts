@@ -102,6 +102,22 @@ export interface UnreferencedData {
     unreferenced: UnreferencedRow[];
 }
 
+/** One `strata graph nodes` row (2.16): every document, with how many edges leave it and point at it. */
+export interface GraphNodeRow {
+    kind: string;
+    name: string;
+    /** Relative to the solution root. */
+    path: string;
+    /** Absolute. */
+    source_path: string;
+    in: number;
+    out: number;
+}
+
+export interface GraphNodesData {
+    nodes: GraphNodeRow[];
+}
+
 /** One `strata deploy list` row (`DeploymentSummary` in deployment_resolution.py). */
 export interface DeploymentRow {
     name: string;
@@ -363,6 +379,21 @@ export class StrataClient {
             }
         }
         return envelope.command === 'graph' ? this.run<T>(legacy) : envelope;
+    }
+
+    /**
+     * `strata graph nodes [--path path]` — every document, including one that names nothing; `undefined` from a CLI
+     * without the command (before 2.16). Such a CLI reads `nodes` as a PATH: it either answers as the old `graph`
+     * (`command: 'graph'`) or fails, and there is no older form to ask.
+     */
+    async nodes(path?: string): Promise<Envelope<GraphNodesData> | undefined> {
+        try {
+            const envelope = await this.run<GraphNodesData>(['graph', 'nodes', ...(path ? ['--path', path] : [])]);
+            return envelope.command === 'graph nodes' ? envelope : undefined;
+        } catch (err) {
+            if (err instanceof StrataCLIError) return undefined;
+            throw err;
+        }
     }
 
     /** `strata sln update` — rewrites `.strata/` and creates missing scaffold files; never overwrites a user-owned one. */

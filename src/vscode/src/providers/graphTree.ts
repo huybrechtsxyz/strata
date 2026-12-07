@@ -1,0 +1,349 @@
+/**
+ * graphTree.ts — the Graph view's tree, built from what the CLI returned and the view's Show and Group by choices
+ * (docs/work/graph-view-grouping.md, D2-D4).
+ *
+ * No `vscode` import, so it runs under `node --test` (src/test/graphTree.test.ts). The provider turns these nodes
+ * into tree items; the edges under a document are drawn by the provider, not built here.
+ */
+
+import * as path from 'path';
+import type { DeploymentRow, GraphEdge, GraphNodeRow, UnreferencedRow } from '../strataClient';
+
+/** Which documents the tree holds (D2). */
+export type Show = 'deployments' | 'deploymentsWithoutTemplates' | 'all';
+
+/** How the documents are grouped (D3). Layers needs the CLI to give layer segments, so it is not here yet. */
+export type Grouping = 'tenant' | 'folder' | 'kind' | 'flat';
+
+export const SHOW_LABELS: Record<Show, string> = {
+    deployments: 'Deployments',
+    deploymentsWithoutTemplates: 'Deployments without templates',
+    all: 'All documents',
+};
+
+export const GROUPING_LABELS: Record<Grouping, string> = {
+    tenant: 'Tenant',
+    folder: 'Folder',
+    kind: 'Kind',
+    flat: 'Flat',
+};
+
+/** One document, as the loaded data describes it. */
+export interface DocumentInfo {
+    kind: string;
+    name: string;
+    /** Relative to the solution root, with `/` separators. */
+    path: string;
+    /** Absolute. */
+    sourcePath: string;
+    /** A deployment's resolved tenant, a tenant document's own name; `null` otherwise or when unknown. */
+    tenant: string | null;
+    /** A partial deployment: a template. */
+    partial: boolean;
+}
+
+/** A group: a tenant, a folder, a kind, or one of the fixed groups (Templates, Used by, the trailing group). */
+export interface GroupNode {
+    type: 'group';
+    id: string;
+    label: string;
+    role: 'group' | 'templates' | 'usedBy' | 'trailing';
+    tooltip?: string;
+    children: TreeNode[];
+    parent: GroupNode | DocumentNode | undefined;
+}
+
+/** A document of the tree. It expands to its edges (drawn by the provider) and, for a template, to Used by. */
+export interface DocumentNode {
+    type: 'document';
+    id: string;
+    document: DocumentInfo;
+    edges: GraphEdge[];
+    /** A template's Used by group; empty for any other document. */
+    children: GroupNode[];
+    parent: GroupNode | undefined;
+}
+
+/** A deployment under a template's Used by: a link to it, not a second copy of it (no edges, no expansion). */
+export interface LinkNode {
+    type: 'link';
+    id: string;
+    document: DocumentInfo;
+    parent: GroupNode;
+}
+
+export type TreeNode = GroupNode | DocumentNode | LinkNode;
+
+export interface TreeInput {
+    documents: DocumentInfo[];
+    edges: GraphEdge[];
+    show: Show;
+    grouping: Grouping;
+}
+
+const TRAILING_LABEL: Record<Grouping, string | undefined> = {
+    tenant: 'No tenant',
+    folder: undefined,
+    kind: undefined,
+    flat: undefined,
+};
+
+/** `kind/name`, the key every document and edge end is known by. */
+export function documentKey(kind: string, name: string): string {
+    return `${kind}/${name}`;
+}
+
+function byKindAndName(a: DocumentInfo, b: DocumentInfo): number {
+    return documentKey(a.kind, a.name).localeCompare(documentKey(b.kind, b.name));
+}
+
+/** The documents Show keeps, split into templates and the rest. */
+function selectDocuments(documents: DocumentInfo[], show: Show): { templates: DocumentInfo[]; others: DocumentInfo[] } {
+    const shown = show === 'all' ? documents : documents.filter((document) => document.kind === 'deployment');
+    const templates = shown.filter((document) => document.kind === 'deployment' && document.partial);
+    const others = shown.filter((document) => !(document.kind === 'deployment' && document.partial));
+    return { templates: show === 'deploymentsWithoutTemplates' ? [] : templates, others };
+}
+
+/** The group a document belongs in for `grouping`, outermost first; `[]` for none (Flat, or the root folder). */
+function groupPath(document: DocumentInfo, grouping: Grouping): string[] | undefined {
+    switch (grouping) {
+        case 'tenant':
+            return document.tenant ? [document.tenant] : undefined;
+        case 'kind':
+            return [document.kind];
+        case 'folder': {
+            const parts = document.path.split('/');
+            return parts.slice(0, -1).filter((part) => part.length > 0);
+        }
+        case 'flat':
+            return [];
+    }
+}
+
+type Leaf = (document: DocumentInfo, parent: GroupNode | undefined) => TreeNode;
+
+/**
+ * Group `documents` under `parent` by `grouping`: groups sorted by label, then the documents at this level, then the
+ * trailing group ("No tenant") for the ones the grouping cannot place. Ids are `prefix` plus the group path, so the
+ * same group has the same id in every build.
+ */
+function groupDocuments(
+    documents: DocumentInfo[],
+    grouping: Grouping,
+    prefix: string,
+    parent: GroupNode | undefined,
+    leaf: Leaf,
+): TreeNode[] {
+    interface Branch {
+        groups: Map<string, Branch>;
+        documents: DocumentInfo[];
+    }
+    const root: Branch = { groups: new Map(), documents: [] };
+    const unplaced: DocumentInfo[] = [];
+    for (const document of documents) {
+        const path = groupPath(document, grouping);
+        if (path === undefined) {
+            unplaced.push(document);
+            continue;
+        }
+        let branch = root;
+        for (const part of path) {
+            if (!branch.groups.has(part)) branch.groups.set(part, { groups: new Map(), documents: [] });
+            branch = branch.groups.get(part)!;
+        }
+        branch.documents.push(document);
+    }
+
+    const build = (branch: Branch, path: string[], owner: GroupNode | undefined): TreeNode[] => {
+        const nodes: TreeNode[] = [];
+        for (const [label, child] of [...branch.groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+            // A folder holding only one folder is shown as one, `deploy/hubs/zone-eu`, as the Explorer does.
+            let names = [label];
+            let target = child;
+            if (grouping === 'folder') {
+                while (target.documents.length === 0 && target.groups.size === 1) {
+                    const [[nextLabel, next]] = [...target.groups.entries()];
+                    names = [...names, nextLabel];
+                    target = next;
+                }
+            }
+            const groupPathParts = [...path, ...names];
+            const group: GroupNode = {
+                type: 'group',
+                id: `${prefix}${groupPathParts.join('/')}`,
+                label: names.join('/'),
+                role: 'group',
+                children: [],
+                parent: owner,
+            };
+            group.children = build(target, groupPathParts, group);
+            nodes.push(group);
+        }
+        for (const document of [...branch.documents].sort(byKindAndName)) nodes.push(leaf(document, owner));
+        return nodes;
+    };
+
+    const nodes = build(root, [], parent);
+    const trailing = TRAILING_LABEL[grouping];
+    if (unplaced.length > 0 && trailing) {
+        const group: GroupNode = {
+            type: 'group',
+            id: `${prefix}~trailing`,
+            label: trailing,
+            role: 'trailing',
+            children: [],
+            parent,
+        };
+        group.children = [...unplaced].sort(byKindAndName).map((document) => leaf(document, group));
+        nodes.push(group);
+    }
+    return nodes;
+}
+
+/**
+ * The tree: the Templates group (when there are templates to show), then the other documents grouped. Each
+ * template expands to Used by: the deployments that `extends` it, grouped as the view is.
+ */
+export function buildTree(input: TreeInput): TreeNode[] {
+    const edgesBySource = new Map<string, GraphEdge[]>();
+    for (const edge of input.edges) {
+        const key = documentKey(edge.source_kind, edge.source_name);
+        if (!edgesBySource.has(key)) edgesBySource.set(key, []);
+        edgesBySource.get(key)!.push(edge);
+    }
+    const byKey = new Map(input.documents.map((document) => [documentKey(document.kind, document.name), document]));
+
+    const documentNode = (document: DocumentInfo, parent: GroupNode | undefined): DocumentNode => ({
+        type: 'document',
+        id: `doc:${documentKey(document.kind, document.name)}`,
+        document,
+        edges: edgesBySource.get(documentKey(document.kind, document.name)) ?? [],
+        children: [],
+        parent,
+    });
+
+    const { templates, others } = selectDocuments(input.documents, input.show);
+    const nodes: TreeNode[] = [];
+
+    if (templates.length > 0) {
+        const group: GroupNode = {
+            type: 'group',
+            id: 'templates',
+            label: 'Templates',
+            role: 'templates',
+            tooltip: 'Partial deployments the others extend. Each is shown once; Used by lists what extends it.',
+            children: [],
+            parent: undefined,
+        };
+        group.children = [...templates].sort(byKindAndName).map((template) => {
+            const node = documentNode(template, group);
+            const users = input.edges
+                .filter(
+                    (edge) =>
+                        edge.source_kind === 'deployment' &&
+                        edge.location === 'spec.extends' &&
+                        edge.target_kind === 'deployment' &&
+                        edge.target_name === template.name,
+                )
+                .map((edge) => byKey.get(documentKey(edge.source_kind, edge.source_name)))
+                .filter((user): user is DocumentInfo => user !== undefined);
+            if (users.length > 0) {
+                const usedBy: GroupNode = {
+                    type: 'group',
+                    id: `usedby:${template.name}`,
+                    label: 'Used by',
+                    role: 'usedBy',
+                    tooltip: `The deployments that extend ${template.name}`,
+                    children: [],
+                    parent: node,
+                };
+                const link: Leaf = (user, parent) => ({
+                    type: 'link',
+                    id: `usedby:${template.name}:${documentKey(user.kind, user.name)}`,
+                    document: user,
+                    parent: parent ?? usedBy,
+                });
+                usedBy.children = groupDocuments(users, input.grouping, `usedby:${template.name}:group:`, usedBy, link);
+                node.children = [usedBy];
+            }
+            return node;
+        });
+        nodes.push(group);
+    }
+
+    nodes.push(...groupDocuments(others, input.grouping, `group:${input.grouping}:`, undefined, documentNode));
+    return nodes;
+}
+
+/** Every node of `nodes` and below, depth first: for finding a node by id and for tests. */
+export function allNodes(nodes: TreeNode[]): TreeNode[] {
+    const found: TreeNode[] = [];
+    const visit = (node: TreeNode): void => {
+        found.push(node);
+        if (node.type !== 'link') node.children.forEach(visit);
+    };
+    nodes.forEach(visit);
+    return found;
+}
+
+/** What the CLI returned on the last refresh; Show and Group by rebuild the tree from it without a call. */
+export interface LoadedGraph {
+    root: string | undefined;
+    edges: GraphEdge[];
+    deployments: DeploymentRow[] | undefined;
+    /** `undefined` until Show is All documents, or from a CLI without `graph nodes`. */
+    nodes: GraphNodeRow[] | undefined;
+}
+
+/** `file` relative to `root`, with `/` separators, as the CLI's `path` fields are. */
+function relativeTo(root: string | undefined, file: string): string {
+    const relative = root ? path.relative(root, file) : file;
+    return relative.split(path.sep).join('/');
+}
+
+/** A tenant value still holding a parameter (`${param:...}`) names no tenant yet. */
+function tenantOf(value: string | null | undefined): string | null {
+    return value && !value.includes('${') ? value : null;
+}
+
+/**
+ * The documents the tree is built from. Deployments come from the edges (every deployment names its workspace) and
+ * from `deploy list`, which gives their tenant and whether they are templates. With All documents, every document
+ * from `graph nodes`; from a CLI without it (before 2.16), the documents that name something and the unreferenced
+ * ones, which is what that CLI can tell.
+ */
+export function documentsOf(loaded: LoadedGraph, unreferenced: UnreferencedRow[] | undefined, show: Show): DocumentInfo[] {
+    const documents = new Map<string, DocumentInfo>();
+    const add = (kind: string, name: string, relative: string | undefined, absolute: string): void => {
+        const key = documentKey(kind, name);
+        if (documents.has(key)) return;
+        documents.set(key, {
+            kind,
+            name,
+            path: relative ?? relativeTo(loaded.root, absolute),
+            sourcePath: absolute,
+            tenant: kind === 'tenant' ? name : null,
+            partial: false,
+        });
+    };
+    for (const edge of loaded.edges) {
+        if (show === 'all' || edge.source_kind === 'deployment') {
+            add(edge.source_kind, edge.source_name, edge.path, edge.source_path);
+        }
+    }
+    for (const row of loaded.deployments ?? []) add('deployment', row.name, undefined, row.source);
+    if (show === 'all') {
+        for (const row of loaded.nodes ?? []) add(row.kind, row.name, row.path, row.source_path);
+        // An older CLI's `path` here was absolute; `source_path` is absent from it.
+        for (const row of unreferenced ?? []) add(row.kind, row.name, undefined, row.source_path ?? row.path);
+    }
+    for (const row of loaded.deployments ?? []) {
+        const document = documents.get(documentKey('deployment', row.name));
+        if (document) {
+            document.tenant = tenantOf(row.tenant);
+            document.partial = row.partial;
+        }
+    }
+    return [...documents.values()];
+}

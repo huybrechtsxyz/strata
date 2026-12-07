@@ -1,6 +1,6 @@
 # Graph View Grouping and Search — Work
 
-- Status: in-progress (design and plan written; nothing built)
+- Status: in-progress (Phase 1 built; phases 2-5 to do)
 - Last updated: 2026-12-07
 
 ## Overview
@@ -214,7 +214,14 @@ derived value exists yet)": this is that consumer, read-only.
 One PR per phase. The extension is published with each strata release, at the CLI's version, so phases 1 and 2 can go
 out in a 2.16.x release before the CLI work.
 
-### Phase 1. The tree, Show and Group by (extension, CLI 2.16)
+### Phase 1. The tree, Show and Group by (extension, CLI 2.16) — done
+
+Built as planned, with two differences: Layers is left out of the Group by list until Phase 4 rather than listed and
+disabled, and the step that turns the CLI's answers into documents (`documentsOf()`) moved into `graphTree.ts` with
+the tree, so it is tested too. Tried against the team's solution's real `graph edges`, `graph nodes` and `deploy
+list` output: Tenant gives one group per customer, Folder gives hub › spoke › project › ring (a hub with one spoke
+shows as one `hub/spoke` entry, as the Explorer compacts it), and a template no deployment extends has no Used by.
+Not yet run in VS Code itself.
 
 - `graphTree.ts`: Flat, Kind, Folder and Tenant; Show's three choices; Templates with Used by; Unreferenced; "No
   tenant"; folder chains compacted.
@@ -309,5 +316,7 @@ out in a 2.16.x release before the CLI work.
 - 2026-12-07: Created from the team's request, with the options read from their solution.
 - 2026-12-07: Customers are tenants; Show switch with Deployments as the default (GV1); templates in a group of
   their own (proposed, GV3); search over every value the graph returns (GV4).
+- 2026-12-07: Phase 1 built: the tree, Show, Group by (Tenant, Folder, Kind, Flat), Templates with Used by, the
+  calls in parallel, and the extension's first unit tests.
 - 2026-12-07: Design (D1-D8) and implementation plan (phases 1-5). Measured a CLI call at about 6 seconds on the
   team's solution, so the view makes one call on 2.17 and parallel calls before (D6, GV5, GV6).
