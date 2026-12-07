@@ -74,7 +74,8 @@ class GraphNode:
     out_count: int
     """Edges this document declares, resolved or not, whatever their `via`."""
     tenant: str | None = None
-    """A deployment's resolved `spec.tenant`, a tenant document's own name; else, or while it holds `${`, `None`."""
+    """A deployment's resolved `spec.tenant`, a tenant document's own name (not a partial base's); else, or while it
+    holds `${`, `None`."""
     tenants: tuple[str, ...] = ()
     """The tenants of the deployable deployments that reach this document, sorted."""
     partial: bool = False
@@ -189,9 +190,10 @@ def build_nodes(
 
 
 def _tenant(entry: IndexEntry, resolved: Mapping[str, DeploymentModel]) -> str | None:
-    """A deployment's tenant once resolved, a tenant document's own name; `None` for a value still templated."""
+    """A deployment's tenant once resolved, a tenant document's own name; `None` for a value still templated, and
+    for a partial tenant base, which is no tenant until a tenant extends it."""
     if entry.ref.kind is PlatformKind.TENANT:
-        return entry.ref.name
+        return None if getattr(getattr(entry.as_written, "spec", None), "partial", False) else entry.ref.name
     if entry.ref.kind is not PlatformKind.DEPLOYMENT:
         return None
     deployment = deployment_of(entry, resolved)

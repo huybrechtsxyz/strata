@@ -146,24 +146,3 @@ def matches_segment_pattern(pattern: str, value: str) -> bool:
     every regex operation this feature needs stays in one, pure-regex file.
     """
     return re.match(pattern, value) is not None
-
-
-def layers_of(relative_path: str, conventions: list[tuple[str, str, str]]) -> tuple[str, dict[str, str]] | None:
-    """The layer segments a document's directory gives: `(convention name, {segment: value})`, or `None`.
-
-    `conventions` are `(name, scope, pattern)` in declaration order. Of those whose `scope` holds `relative_path`
-    and whose directory `pattern` matches its directory, the one with the most captures wins, the first declared on
-    a tie; its captures in pattern order. Directory captures only: a `filename_pattern` capture is a file's own
-    name, not a layer (docs/work/graph-view-grouping.md, D7). Read-only, for `strata graph nodes`: no check uses it.
-    """
-    best: tuple[str, dict[str, str]] | None = None
-    for name, scope, pattern in conventions:
-        if not in_scope(relative_path, scope):
-            continue
-        match = match_directory(relative_path, pattern)
-        if match is None:
-            continue
-        segments = match.groupdict()
-        if best is None or len(segments) > len(best[1]):
-            best = (name, segments)
-    return best

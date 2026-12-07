@@ -176,7 +176,7 @@ older calls.
 | `tenant` | A deployment's resolved `spec.tenant`; a tenant document's own name; else `null`. A value still holding `${` is `null`. |
 | `tenants` | The tenants of the deployable deployments (not partial, with a workspace) that reach this document, sorted; the walk `graph reach` and `strata validate` use. `[]` when none. |
 | `partial` | `true` for a partial deployment, else `false`. |
-| `layers` | `{"follows": NAME, "segments": {SEGMENT: VALUE, ...}}`: the path convention whose `pattern` matches the document's directory (`utils/path_conventions.py`'s `match_directory()`), and its directory captures in pattern order. When several match, the one with the most segments. `null` when the document is outside every convention's scope, none matches, or the solution has no single configuration. |
+| `layers` | `{"follows": NAME, "segments": {SEGMENT: VALUE, ...}}`: the path convention the path checks hold the document to (the one a deployment's `layers.follows` names when its file matches it, else the first declared that matches, filename pattern included), and its directory captures in pattern order. `null` when the document is outside every convention's scope, none matches, or the solution has no single configuration. |
 | `labels` | `meta.labels` as written, or `null`. |
 | `tags` | `meta.tags` as written, or `null`. |
 | `unreferenced` | The cleanup reason `graph unreferenced` gives, or `null`. |
@@ -270,28 +270,35 @@ Built as planned, with these differences:
   bases too, and the field costs nothing more.
 - **The layers come from `semantic_checks.py`** (`document_layers()`, `path_convention_levels()`), beside the path
   checks, so a document's path is taken relative to the folder it was discovered in exactly as `_check_paths()`
-  takes it (a remote checkout included). `layers_of()` in `utils/path_conventions.py` does the matching.
-- **`tenants` walks once per deployable deployment with a tenant** (`tenants_reaching()` in
-  `document_reachability.py`). A template is reached by every tenant whose leaves extend it, so its `tenants` lists
-  them all.
+  takes it (a remote checkout included). They pick the convention by the path checks' own rule
+  (`_matching_convention()`, `layers.follows` first): a first build picked the one with the most captures and
+  ignored `filename_pattern`, so the view could name a convention `validate` does not hold the document to
+  (code review).
+- **`tenants` walks once per tenant** (`tenants_reaching()` in `document_reachability.py`), from all that tenant's
+  deployable deployments, over a graph with every document's `${value:}` tokens read once; it shares one
+  `reference_edges()` with the unreferenced walk. A first build walked once per deployment and re-read the tokens on
+  every visit, which grows with deployments × documents (code review). A template is reached by every tenant whose
+  leaves extend it, so its `tenants` lists them all. A partial tenant base is no tenant of its own.
 - **The unreferenced reasons include unused artifacts**: the command's `_cleanup_candidates()` is now shared by
   `graph nodes` and `graph unreferenced`, so both give the same reasons.
 
 Tried against the team's solution: 219 documents, 396 edges, its six conventions. A leaf gives `hub`, `spoke`,
 `project` and `ring`; 49 documents are reached by more than one tenant (Shared); a template has no tenant or layers.
-`graph nodes --edges` takes about 8 seconds there (D6).
+`graph nodes --edges` takes about 8 seconds there (D6). Measured in-process: importing strata takes about 4 seconds,
+loading the solution about 1.2, the unused artifacts (read through the deployments' effective images) about 1.5;
+the tenant walks 0.01 (0.06 the first way), the edges, chains and layers under 0.1 together. The artifacts are the
+one part worth caching if a refresh must get faster.
 
 - `graph_controller.py`: `GraphNode` gains the D7 fields; `build_nodes()` takes the resolved deployments and the path
   conventions.
-- A new `layers_of(relative_path, conventions)` beside `match_directory()` in `utils/path_conventions.py`: most
-  segments wins; directory captures only.
+- The layers by the path checks' own rule, beside them in `semantic_checks.py`; directory captures only.
 - `tenants` from one walk per deployable deployment (`reference_edges()` and `walk_references()` from
   `document_reachability.py`), each walk adding its tenant to every document it reaches.
 - `graph_command.py`: `_node_row()` with the new fields; `data.conventions`; `--edges`; `unreferenced` from
   `cleanup_candidates()`.
 - **Tests:** `test_graph_controller.py` (each field; a templated tenant is `null`; a document reached by two tenants;
   a document outside every scope; the most specific convention; no or two configurations), `test_commands_graph.py`
-  (JSON fields, `--edges` equals `graph edges`, console unchanged), `utils` tests for `layers_of()`.
+  (JSON fields, `--edges` equals `graph edges`, console unchanged; the convention chosen as `validate` would).
 - **Docs:** `docs/design/graph-command.md` (Nodes), `docs/design/path-conventions.md` (the derived value and its one
   consumer), CHANGELOG, the agent skill's graph row.
 

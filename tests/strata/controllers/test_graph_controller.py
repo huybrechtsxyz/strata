@@ -451,3 +451,18 @@ def test_two_configurations_give_no_layers(tmp_path):
     index = context.controller.index
     assert document_layers(index, context.root, None) == {}
     assert path_convention_levels(index) == []
+
+
+def test_a_partial_tenant_base_is_no_tenant(tmp_path):
+    """A base exists to be extended: it is no customer of its own, so a view does not group by it."""
+    context = _documents(
+        tmp_path,
+        [
+            ("tenant", "defaults", "  partial: true\n  display_name: Defaults\n", ""),
+            ("tenant", "contoso", "  extends: defaults\n  display_name: Contoso\n", ""),
+        ],
+    )
+    nodes = {node.name: node for node in build_nodes(context.controller.index, [])}
+    assert nodes["defaults"].tenant is None
+    assert nodes["defaults"].partial is True
+    assert nodes["contoso"].tenant == "contoso"

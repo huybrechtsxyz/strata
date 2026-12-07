@@ -111,7 +111,6 @@ from strata.utils.diagnostics import Diagnostics
 from strata.utils.layout import manifest_path, path_remote_location
 from strata.utils.path_conventions import (
     in_scope,
-    layers_of,
     match_directory,
     match_filename,
     matches_segment_pattern,
@@ -2564,22 +2563,33 @@ def _check_paths(index: DocumentIndex, root: Path | None, solution: SolutionMode
 def document_layers(
     index: DocumentIndex, root: Path, solution: SolutionModel | None
 ) -> dict[tuple[str, str], tuple[str, dict[str, str]]]:
-    """`(kind, name)` -> `(convention, {segment: value})`: the layer segments each document's directory gives under
-    the one `Configuration`'s `spec.paths` (`layers_of()`), its path taken as `_check_paths()` takes it. A document
-    outside every convention, or matching none, is left out; so is every document without a single configuration.
-    Derived for display (`strata graph nodes`, docs/work/graph-view-grouping.md D7); no check reads it.
+    """`(kind, name)` -> `(convention, {segment: value})`: the convention under the one `Configuration`'s
+    `spec.paths` each document follows, and the values its directory gives that convention's segments, in pattern
+    order.
+
+    The convention is the one the path checks hold the document to, by their rules: its path taken as
+    `_check_paths()` takes it, the convention a deployment names in `layers.follows` when its file matches it, else
+    the first declared in-scope convention whose directory and filename patterns match (`_matching_convention()`).
+    A document outside every convention, or matching none, is left out; so is every document without a single
+    configuration. Derived for display (`strata graph nodes`, docs/work/graph-view-grouping.md D7); no check reads
+    it.
     """
     configuration = _single_configuration(index)
     if configuration is None or not configuration.spec.paths:
         return {}
-    conventions = [(c.name, c.scope, c.pattern) for c in configuration.spec.paths]
     roots = _discovery_roots(root, solution)
     found: dict[tuple[str, str], tuple[str, dict[str, str]]] = {}
     for entry in index.all():
         relative = _discovered_relative_path(entry.source, roots)
-        layers = layers_of(relative, conventions) if relative is not None else None
-        if layers is not None:
-            found[(entry.ref.kind.value, entry.ref.name)] = layers
+        if relative is None:
+            continue
+        candidates = [c for c in configuration.spec.paths if in_scope(relative, c.scope)]
+        follows = getattr(getattr(getattr(entry.model, "spec", None), "layers", None), "follows", None)
+        declared = [c for c in candidates if c.name == follows]
+        convention = _matching_convention(relative, declared) or _matching_convention(relative, candidates)
+        match = match_directory(relative, convention.pattern) if convention is not None else None
+        if convention is not None and match is not None:
+            found[(entry.ref.kind.value, entry.ref.name)] = (convention.name, match.groupdict())
     return found
 
 

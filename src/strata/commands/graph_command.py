@@ -38,7 +38,7 @@ from strata.commands.options import output_option, quiet_option, resolve_work_pa
 from strata.commands.run import command_run
 from strata.controllers.artifact_usage import unreferenced_artifacts
 from strata.controllers.deployment_resolution import resolve_deployment_chains
-from strata.controllers.document_reachability import cleanup_candidates, tenants_reaching
+from strata.controllers.document_reachability import Node, cleanup_candidates, reference_edges, tenants_reaching
 from strata.controllers.graph_controller import GraphEdge, GraphNode, build_nodes, build_reference_graph
 from strata.controllers.graph_query import Reached, parse_node_spec, query_edges, reach, spec_is_known
 from strata.controllers.semantic_checks import document_layers, path_convention_levels
@@ -304,12 +304,14 @@ def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, v
         resolved, _ = resolve_deployment_chains(index)
         findings = Diagnostics()
         findings.extend(context.diagnostics)
-        candidates = _cleanup_candidates(context, resolved, findings)
+        # One reference graph for both walks: who reaches each document, and what nothing reaches.
+        reach = reference_edges(index, resolved)
+        candidates = _cleanup_candidates(context, resolved, findings, "graph nodes", reach)
         nodes = build_nodes(
             index,
             edges,
             resolved=resolved,
-            tenants=tenants_reaching(index, resolved),
+            tenants=tenants_reaching(index, resolved, reach),
             layers=document_layers(index, context.root, solution),
             unreferenced={(entry.ref.kind.value, entry.ref.name): reason for entry, reason in candidates},
         )
@@ -366,7 +368,7 @@ def graph_unreferenced(path: Path | None, output: str, quiet: bool, verbose: boo
         resolved, _ = resolve_deployment_chains(context.controller.index)
         findings = Diagnostics()
         findings.extend(context.diagnostics)
-        candidates = _cleanup_candidates(context, resolved, findings)
+        candidates = _cleanup_candidates(context, resolved, findings, "graph unreferenced")
         run.step(f"found {len(candidates)} unreferenced document(s) across {document_count} document(s)")
         if output == "console":
             _print_candidates(candidates, context.root)
@@ -388,14 +390,19 @@ def graph_unreferenced(path: Path | None, output: str, quiet: bool, verbose: boo
 
 
 def _cleanup_candidates(
-    context: SolutionContext, resolved: dict[str, DeploymentModel], findings: Diagnostics
+    context: SolutionContext,
+    resolved: dict[str, DeploymentModel],
+    findings: Diagnostics,
+    command: str,
+    edges: dict[Node, set[Node]] | None = None,
 ) -> list[tuple[IndexEntry, str]]:
     """`(entry, reason)` for every document nothing uses, sorted: `cleanup_candidates()` plus the artifacts nothing
     names. Those are read through the deployments' effective images, which needs a solution that loaded cleanly (a
     staged artifact is left out); when they cannot be judged, `findings` says so, since an empty artifact part must
-    not read as "no unused artifact"."""
+    not read as "no unused artifact". `command` is the one that ran, for the hint; `edges` the reference graph,
+    when the caller already built it."""
     index = context.controller.index
-    candidates = cleanup_candidates(index, resolved)
+    candidates = cleanup_candidates(index, resolved, edges)
     if context.ok:
         for name in unreferenced_artifacts(context):
             artifact = index.get(PlatformKind.ARTIFACT, name)
@@ -406,7 +413,7 @@ def _cleanup_candidates(
             "Artifacts are not listed: whether a deployment uses one is read through its effective images, "
             "which needs a solution that loads without errors.",
             code="graph_artifacts_skipped",
-            hint="Fix the errors above, then run 'strata graph unreferenced' again.",
+            hint=f"Fix the errors above, then run 'strata {command}' again.",
         )
     return sorted(candidates, key=lambda item: (item[0].ref.kind.value, item[0].ref.name))
 

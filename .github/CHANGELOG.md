@@ -12,8 +12,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 - **`strata graph nodes` says what a view groups a document by.** Each row gains `tenant` (a deployment's resolved
   tenant, a tenant's own name, else `null`; a value still templated is `null`), `tenants` (the tenants of the
-  deployments that reach it), `partial`, `layers` (`{"follows", "segments"}`: the `spec.paths` convention its folder
-  matches, the one with the most segments, and the values its folder gives them), `labels`, `tags` and
+  deployments that reach it), `partial`, `layers` (`{"follows", "segments"}`: the `spec.paths` convention the path
+  checks hold it to, and the values its folder gives that convention's segments), `labels`, `tags` and
   `unreferenced` (the reason `graph unreferenced` gives). `data.conventions` lists each convention's segments, with
   their descriptions. The fields are added: a script reading `graph nodes` today is unaffected, and the console is
   unchanged.
