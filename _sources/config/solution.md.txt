@@ -166,7 +166,7 @@ spec:
 
 Each listed checkout is scanned like the solution root:
 
-- **One namespace.** Its documents join the solution's index, so `validate`, `graph --unreferenced`,
+- **One namespace.** Its documents join the solution's index, so `validate`, `graph unreferenced`,
   `promote status` and `deploy list` see every zone at once. A build or deploy of one deployment checks only what
   it needs; see [Checking one deployment](#checking-one-deployment). A zone document can `extends` a base in the solution,
   and a name defined in two roots is the usual `duplicate_document` error, naming both files.

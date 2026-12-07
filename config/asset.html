@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Asset (kind: asset) &mdash; strata 2.15.1 documentation</title>
+  <title>Asset (kind: asset) &mdash; strata 2.16.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ae1beb53"></script>
+      <script src="../_static/documentation_options.js?v=981cb1a1"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -63,6 +63,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/generate-per-instance-terraform-blocks.html">How To: Generate Repeated Per-Instance Terraform Blocks (Providers/Modules) From One Composite Value</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/migrate-v1-workspace-topology-provisioning.html">How To: Migrate a v1 <code class="docutils literal notranslate"><span class="pre">workspace.yaml</span></code> (Topology/Provisioning Decoupling)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/parameterised-deployment-bases.html">How To: Write one deployment base for many spokes with parameter sets</a></li>
@@ -158,7 +159,8 @@ any execution step runs.</p>
 live. May contain <code class="docutils literal notranslate"><span class="pre">{name}</span></code> segment tokens, filled from the deployment’s resolved
 <code class="docutils literal notranslate"><span class="pre">spec.properties</span></code> at build time (e.g. <code class="docutils literal notranslate"><span class="pre">assets/{customer}/{deploy_tier}/openapi</span></code>) — no fixed token
 vocabulary, any <code class="docutils literal notranslate"><span class="pre">properties</span></code> key a workspace already uses works. May also be a glob
-(<code class="docutils literal notranslate"><span class="pre">openapi/**/*.json</span></code>) to select a subset of files</p></li>
+(<code class="docutils literal notranslate"><span class="pre">openapi/**/*.json</span></code>) to select a subset of files. A plain path (no token, no wildcard) is checked by
+<code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> when its repository is on disk (<code class="docutils literal notranslate"><span class="pre">source_path_missing</span></code>)</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">spec.remote</span></code> — optional <a class="reference internal" href="solution.html"><span class="std std-doc">remote</span></a> declared in <code class="docutils literal notranslate"><span class="pre">strata.yaml</span></code> that the files live
 under; omit for this solution’s own repository</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">spec.location</span></code> — optional git repository the files live in, declared on the asset itself

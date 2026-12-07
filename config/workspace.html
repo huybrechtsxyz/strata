@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Workspace (kind: workspace) &mdash; strata 2.15.1 documentation</title>
+  <title>Workspace (kind: workspace) &mdash; strata 2.16.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ae1beb53"></script>
+      <script src="../_static/documentation_options.js?v=981cb1a1"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -63,6 +63,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/generate-per-instance-terraform-blocks.html">How To: Generate Repeated Per-Instance Terraform Blocks (Providers/Modules) From One Composite Value</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/migrate-v1-workspace-topology-provisioning.html">How To: Migrate a v1 <code class="docutils literal notranslate"><span class="pre">workspace.yaml</span></code> (Topology/Provisioning Decoupling)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/parameterised-deployment-bases.html">How To: Write one deployment base for many spokes with parameter sets</a></li>
@@ -238,7 +239,11 @@ short summary and a note per replace or destroy. Only names are sent, never a va
 run knows is masked. <code class="docutils literal notranslate"><span class="pre">ask_for_person.ai_risk</span></code> (default <code class="docutils literal notranslate"><span class="pre">high</span></code>, <code class="docutils literal notranslate"><span class="pre">null</span></code> to never) is the AI risk that also sets
 <code class="docutils literal notranslate"><span class="pre">required</span></code>; the AI can add a reason, never remove one. <code class="docutils literal notranslate"><span class="pre">ask_for_person.when_unavailable</span></code> (<code class="docutils literal notranslate"><span class="pre">continue</span></code> by default,
 or <code class="docutils literal notranslate"><span class="pre">ask</span></code>) says what an AI that gives no review means. <code class="docutils literal notranslate"><span class="pre">review.instructions</span></code> names a plain-text file in the
-solution (at most 8 KB) with your team’s guidance, added to strata’s own prompt and hashed into the review.
+solution with your team’s guidance, or a list of them (guidance every workspace shares first, then this one’s
+own), joined in the order given; at most 8 KB joined. It is added to strata’s own prompt, and the review records
+each file’s SHA-256. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> checks every listed file (inside the solution, named in the case it has on disk,
+UTF-8 text, the joined size)
+and fails on a wrong one (<code class="docutils literal notranslate"><span class="pre">review_instructions_unusable</span></code>).
 <code class="docutils literal notranslate"><span class="pre">review.readme:</span> <span class="pre">true</span></code> (with <code class="docutils literal notranslate"><span class="pre">integration</span></code>) adds an AI paragraph on what changed to the deployment README a git audit
 sink keeps; it sends the changed pins’ values (see
 <a class="reference internal" href="configuration.html#a-readme-per-deployment-in-the-audit-repository"><span class="std std-ref">configuration.md</span></a>).
@@ -444,7 +449,9 @@ again after changing the tool.</p></li>
 <h2>Script provisioner<a class="headerlink" href="#script-provisioner" title="Link to this heading"></a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">script</span></code> runs a <code class="docutils literal notranslate"><span class="pre">.ps1</span></code>, <code class="docutils literal notranslate"><span class="pre">.sh</span></code>, <code class="docutils literal notranslate"><span class="pre">.bash</span></code>, <code class="docutils literal notranslate"><span class="pre">.py</span></code> or <code class="docutils literal notranslate"><span class="pre">.bat</span></code> file as a step. <code class="docutils literal notranslate"><span class="pre">script</span></code> is required for this tool and
 rejected for any other built-in one, and <code class="docutils literal notranslate"><span class="pre">source</span></code> is required as for every tool: <code class="docutils literal notranslate"><span class="pre">source.source_path</span></code> is the directory
-that is materialised, and <code class="docutils literal notranslate"><span class="pre">script.file</span></code> is relative to it.</p>
+that is materialised, and <code class="docutils literal notranslate"><span class="pre">script.file</span></code> is relative to it. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> reports a <code class="docutils literal notranslate"><span class="pre">source_path</span></code> or a
+<code class="docutils literal notranslate"><span class="pre">script.file</span></code> that is not in the solution or a remote checkout on disk (<code class="docutils literal notranslate"><span class="pre">source_path_missing</span></code>,
+<code class="docutils literal notranslate"><span class="pre">provisioner_script_missing</span></code>); see <span class="xref myst">remotes.md</span>.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">provisioners</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">secrets-script</span>
 <span class="w">    </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">script</span>

@@ -370,7 +370,9 @@ spec:
 spec:
   review:
     integration: claude
-    instructions: reviews/plan-review.md   # optional: your team's guidance, plain text, at most 8 KB
+    instructions:                   # optional: your team's guidance, plain text, at most 8 KB joined
+      - reviews/_shared.md          # what every workspace shares, first
+      - reviews/plan-review.md      # then this workspace's own (one file: a plain string)
     ask_for_person:
       ai_risk: high                 # the AI's risk that also sets `required`; null: never
       when_unavailable: continue    # or: ask

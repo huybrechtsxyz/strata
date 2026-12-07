@@ -6,7 +6,8 @@ from either a Helm chart or a Compose-style service list, sourced from a remote.
 ## Schema
 
 - `spec.source` — a [`SourceModel`](solution.md) reference: `remote` + either `chart_name`/
-  `chart_version` (Helm) or `source_path` (Compose/copied files)
+  `chart_version` (Helm) or `source_path` (Compose/copied files). `strata validate` reports a `source_path` that
+  is not there (`source_path_missing`), when its repository is on disk
 - `spec.type` — the deployer tool (e.g. `helm`, `compose`, `argocd`, or a custom provisioner
   plugin name) — required for service deployment commands
 - `spec.release_name` — optional Helm release/ArgoCD Application name (defaults to the module
