@@ -175,7 +175,7 @@ def run_semantic_checks(
     diagnostics.extend(_check_path_remote_pushes(index, solution))
     diagnostics.extend(_check_value_references(index))
     diagnostics.extend(_check_paths(index, root, solution))
-    diagnostics.extend(check_source_paths(index, solution, root))
+    diagnostics.extend(check_source_paths(index, solution, root, resolved))
     diagnostics.extend(check_version_composition(index, resolved, version_matrix))
     diagnostics.extend(check_unreferenced_documents(index, resolved))
     diagnostics.extend(check_unused_bases(index))

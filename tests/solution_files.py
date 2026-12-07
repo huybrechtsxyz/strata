@@ -6,19 +6,46 @@ solution has its Terraform roots and charts committed; a test that writes only t
 `create_declared_sources()`, called by the test module's own `_write()`.
 """
 
-import re
-from pathlib import Path
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
+from typing import Any
 
-#: A `source_path: <path>`, block or flow style. One under a remote also gets a folder in the solution: harmless, as
-#: validate looks for it in the remote's checkout, which a test without one does not have.
-_SOURCE_PATH = re.compile(r"\bsource_path:[ \t]*['\"]?([^'\"\s,}#]+)")
+import yaml
+
 #: A path with a token or a wildcard is filled or matched at build time: nothing to create.
-_PATTERN = re.compile(r"[{}*?\[\]$]")
+_PATTERN_CHARACTERS = frozenset("{}*?[]$")
 
 
 def create_declared_sources(root: Path, content: str) -> None:
-    """Create a folder under `root` for every plain `source_path` in `content`, as the solution's own repository
-    would have it."""
-    for path in _SOURCE_PATH.findall(content):
-        if not _PATTERN.search(path):
-            (root / path).mkdir(parents=True, exist_ok=True)
+    """Create what every `source_path` in `content` names in the solution's own repository, as a real one has it: a
+    file when the last part has an extension (`openapi.json`), a folder otherwise.
+
+    Only a `source_path` beside no `remote` and no `location` is in the solution; one in a remote's or an asset's
+    own repository is left alone. Content that is not YAML, or is a template, creates nothing.
+    """
+    try:
+        documents = list(yaml.safe_load_all(content))
+    except yaml.YAMLError:
+        return
+    for document in documents:
+        for relative in _solution_source_paths(document):
+            if _PATTERN_CHARACTERS.intersection(relative):
+                continue
+            path = root / relative
+            if PurePosixPath(relative).suffix:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch(exist_ok=True)
+            else:
+                path.mkdir(parents=True, exist_ok=True)
+
+
+def _solution_source_paths(node: Any) -> Iterator[str]:
+    if isinstance(node, dict):
+        value = node.get("source_path")
+        if isinstance(value, str) and "remote" not in node and "location" not in node:
+            yield value
+        for child in node.values():
+            yield from _solution_source_paths(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _solution_source_paths(child)
