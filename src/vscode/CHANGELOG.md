@@ -8,14 +8,6 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
-### Fixed
-
-- **A large solution's Graph view no longer comes up empty.** The one `graph nodes --edges` call may read up to
-  256 MB; an answer larger still falls back to the separate calls for that refresh instead of failing.
-- **Find and Filter match a label or tag that is a list or mapping on its content**, not on `[object Object]`.
-- **Group by Layers follows the CLI's fixed layers** (the strata release with this one): an inherited `layers.follows` and a followed
-  convention with a `filename_pattern` now group a deployment as `validate` checks it.
-
 ## [2.17.0] - 2026-12-08
 
 Group by Layers, the Shared group, the wider search and the one call need strata 2.17; against an older CLI the

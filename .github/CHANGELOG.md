@@ -8,15 +8,6 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
-### Fixed
-
-- **`strata graph nodes` gives a deployment the layers `validate` checks it against.** A `layers.follows` the
-  deployment inherits through `extends` now counts, and a followed convention whose `filename_pattern` the file
-  does not match is still used when its directory pattern matches, as the `layers` check takes it. Both used to
-  fall back to the first matching convention.
-- **`strata graph nodes` no longer says "Artifacts are not listed"** on a solution that does not load cleanly: it
-  lists them, and says instead that unused artifacts are not marked.
-
 ## [2.17.0] - 2026-12-08
 
 ### Added
