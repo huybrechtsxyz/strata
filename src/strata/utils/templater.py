@@ -94,6 +94,16 @@ def _referenced_keys(ast: nodes.Template) -> dict[str, set[str]]:
     return result
 
 
+def template_reads(source: str, name: str) -> bool:
+    """Whether `source` (an `output.template`) references the context name `name` anywhere: `{{ name.key }}`,
+    `name[k]`, a loop over it, a filter on it. `False` for a template that does not parse: `build run` rejects it."""
+    try:
+        ast = _ENV.parse(source)
+    except TemplateSyntaxError:
+        return False
+    return name in find_undeclared_variables(ast)
+
+
 def template_secret_keys(source: str) -> set[str] | None:
     """The `secrets` keys `source` (an `output.template`) reads, or `None` when it reads `secrets` in a way that
     cannot be checked statically (`secrets[name]`, `secrets.items()`, `secrets` passed on whole): such a template

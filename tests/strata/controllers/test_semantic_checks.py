@@ -4798,6 +4798,49 @@ def test_another_token_kind_in_a_gitops_output_file_is_an_error(tmp_path, token)
     assert errors[0].hint is not None
 
 
+def _gitops_rendering(tmp_path: Path, template: str) -> Path:
+    """The GitOps step `sync` rendering `templates/values.yaml.j2`, which holds `template`."""
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    _write(root, "templates/values.yaml.j2", template)
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8") + "      output:\n        template: templates/values.yaml.j2\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def _template_secret_errors(context) -> list:
+    return [e for e in context.diagnostics.errors if e.code == "gitops_template_reads_secrets"]
+
+
+def test_a_gitops_template_reading_a_secret_is_an_error(tmp_path):
+    """docs/work/argocd-on-aks.md, Phase 3: the rendered file is pushed, and stays in the repository's history."""
+    root = _gitops_rendering(tmp_path, "password: {{ secrets.DB_PASSWORD }}\n")
+
+    [error] = _template_secret_errors(_resolve(root))
+
+    assert "'sync'" in error.message and "['DB_PASSWORD']" in error.message and "'config-repo'" in error.message
+    assert error.location == "spec.provisioners.0.output.template"
+    assert error.hint is not None
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["{% for key, value in secrets.items() %}{{ key }}: {{ value }}\n{% endfor %}", "{{ secrets | tojson }}"],
+)
+def test_a_gitops_template_reading_secrets_whole_is_an_error(tmp_path, template):
+    [error] = _template_secret_errors(_resolve(_gitops_rendering(tmp_path, template)))
+
+    assert "'secrets'" in error.message
+
+
+def test_a_gitops_template_without_secrets_passes(tmp_path):
+    root = _gitops_rendering(tmp_path, "name: {{ deployment.name }}\nregion: {{ variables.REGION }}\n")
+
+    assert _template_secret_errors(_resolve(root)) == []
+
+
 def _gitops_and_source(tmp_path: Path, source_path: str) -> Path:
     """A GitOps step writing `apps/values.yaml` of path remote `config-repo`, and Terraform taking `source_path`."""
     root = _solution_pushing_to(tmp_path, locator="path: repos/config", pusher="gitops")

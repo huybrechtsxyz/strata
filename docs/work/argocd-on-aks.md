@@ -295,7 +295,7 @@ Rules that follow:
 - **Tests:** a template reading each; an output of a step not depended on is rejected at build time.
 - **Docs:** as Phase 1.
 
-### Phase 3. No secrets in a GitOps file (CLI)
+### Phase 3. No secrets in a GitOps file (CLI) — done
 
 - A `validate` error when an `argocd` or `flux` step's template reads `secrets`: the file lands in git.
 - **Tests and docs:** the finding, CHANGELOG.
@@ -356,3 +356,5 @@ Rules that follow:
   by `build run` and judged by `validate`.
 - 2026-12-08: Phase 2 built: `deployment` and `outputs` in the `output.template` context; sensitive outputs left
   out.
+- 2026-12-08: Phase 3 built: `gitops_template_reads_secrets`, an error for any reference to `secrets` in a GitOps
+  step's template.

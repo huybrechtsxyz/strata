@@ -5,7 +5,7 @@ reference validation only, no rendering)."""
 
 import pytest
 
-from strata.utils.templater import render_template, validate_template_references
+from strata.utils.templater import render_template, template_reads, validate_template_references
 
 KNOWN_NAMES = {
     "graph": None,
@@ -109,3 +109,19 @@ def test_render_template_raises_on_syntax_error():
 
     with pytest.raises(jinja2.TemplateError):
         render_template("{{ variables.REGION ", {"variables": {"REGION": "x"}})
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("{{ secrets.TOKEN }}", True),
+        ("{{ secrets['TOKEN'] }}", True),
+        ("{% for k in secrets %}{{ k }}{% endfor %}", True),
+        ("{{ variables.TOKEN }}", False),
+        ("{% set secrets = {} %}{{ secrets.TOKEN }}", False),
+        ("{{ secrets.TOKEN ", False),
+    ],
+)
+def test_template_reads(source, expected):
+    """A name the template assigns itself is not the context's; a template that does not parse reads nothing."""
+    assert template_reads(source, "secrets") is expected

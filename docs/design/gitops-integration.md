@@ -154,6 +154,12 @@ The template's context also holds `deployment` (the deployment being run, from t
 one depends on), so one template serves every deployment of a shared workspace and a Terraform value reaches
 a chart without a hand copy ([Output template](../config/workspace.md#output-template)).
 
+**No secrets in the file.** The rendered file is committed and pushed, so its values outlive any rotation in
+the repository's history. `strata validate` rejects a GitOps step whose template references `secrets` at all
+(`gitops_template_reads_secrets`; `templater.template_reads()`), and `outputs` leaves sensitive step outputs
+out. v1's `SyncBuilder` excluded secrets from its context for the same reason; v2 kept the name in the
+context for every tool, so the rule is a check on GitOps steps rather than a smaller context.
+
 ### Authentication — fetch (read) and push (write), one capability, two directions
 
 Both `strata.yaml spec.remotes` (fetch — used by every provisioner/module

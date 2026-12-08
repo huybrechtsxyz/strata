@@ -21,6 +21,12 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   `tenant`, `kube_context`, `docker_context`, `file`, `layers`); `outputs` the outputs of the steps it depends on,
   `{{ outputs.STEP.KEY }}`, without the sensitive ones. `build run` rejects a step it does not depend on.
 
+### Changed
+
+- **A GitOps step's template may not read `secrets`.** `strata validate` reports
+  `gitops_template_reads_secrets`: the rendered file is pushed to a repository and would keep the value in its
+  history. Have the workload read the secret from the cluster and put only its name in the file.
+
 ## [2.17.0] - 2026-12-08
 
 ### Added

@@ -118,6 +118,7 @@ from strata.utils.path_conventions import (
 )
 from strata.utils.path_safety import CASE_MISMATCH, case_mismatch
 from strata.utils.report_template import check_report_template
+from strata.utils.templater import template_reads, template_secret_keys
 from strata.utils.value_tokens import deployment_token_values, extract_value_tokens
 from strata.utils.version_constraints import version_satisfies
 
@@ -179,6 +180,7 @@ def run_semantic_checks(
     diagnostics.extend(_check_remote_integrations(index, solution, root))
     diagnostics.extend(_check_remote_requires(solution, root))
     diagnostics.extend(_check_path_remote_pushes(index, solution))
+    diagnostics.extend(_check_gitops_template_secrets(index, root))
     diagnostics.extend(_check_value_references(index))
     diagnostics.extend(_check_paths(index, root, solution))
     diagnostics.extend(check_source_paths(index, solution, root, resolved))
@@ -2276,6 +2278,41 @@ def _check_remote_integrations(index: DocumentIndex, solution: SolutionModel | N
                 source=source,
                 location=location,
                 code=f"remote_integration_{suffix}",
+            )
+    return diagnostics
+
+
+def _check_gitops_template_secrets(index: DocumentIndex, root: Path | None) -> Diagnostics:
+    """A GitOps step's `output.template` may not read `secrets` (`gitops_template_reads_secrets`): the rendered
+    file is committed and pushed to a repository, where every reader of it, and its history, would hold the value
+    (docs/work/argocd-on-aks.md, Phase 3). `outputs` already leaves sensitive step outputs out.
+
+    Skipped without `root`, or when the template file is missing or does not parse: `build run` reports those.
+    """
+    diagnostics = Diagnostics()
+    if root is None:
+        return diagnostics
+    for entry in index.all_of(PlatformKind.WORKSPACE):
+        for position, provisioner in enumerate(cast(WorkspaceModel, entry.model).spec.provisioners):
+            if provisioner.gitops is None or provisioner.output is None or not provisioner.output.template:
+                continue
+            template = root / provisioner.output.template
+            if not template.is_file():
+                continue
+            source = template.read_text(encoding="utf-8")
+            if not template_reads(source, "secrets"):
+                continue
+            keys = template_secret_keys(source)
+            read = f"secrets {sorted(keys)}" if keys else "'secrets'"
+            diagnostics.error(
+                f"GitOps provisioner '{provisioner.name}': output.template '{provisioner.output.template}' reads "
+                f"{read}, but the file it renders is pushed to remote '{provisioner.gitops.remote}', where the "
+                "value would stay in the repository's history.",
+                source=str(entry.source),
+                location=f"spec.provisioners.{position}.output.template",
+                code="gitops_template_reads_secrets",
+                hint="Keep the secret out of the file: let the workload read it from the cluster, for example an "
+                "ExternalSecret or a Secret a Terraform or script step creates, and put only its name in the file.",
             )
     return diagnostics
 

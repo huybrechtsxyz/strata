@@ -300,7 +300,10 @@ reads:
 | `deployment` | the deployment being run: `name`, `tenant`, `kube_context`, `docker_context`, `file` (each `None` when it has none) and `layers` (`{segment: value}`), the same values as the [`${deployment:KEY}` tokens](#terraform-backend) |
 | `outputs` | `{step: {key: value}}`: the outputs of the steps this one depends on, directly or not, as `${output:STEP.KEY}` reads them; sensitive outputs are left out |
 
-`outputs.STEP` naming a step this one does not depend on fails `build run`. For a Helm chart Argo CD deploys
+`outputs.STEP` naming a step this one does not depend on fails `build run`. A GitOps step's template may not
+read `secrets` (`gitops_template_reads_secrets`): the file is pushed to a repository. Let the workload read the
+secret from the cluster instead (an ExternalSecret, or a Secret an earlier step creates) and put only its name
+in the file. For a Helm chart Argo CD deploys
 after Terraform made its database:
 
 ```yaml
