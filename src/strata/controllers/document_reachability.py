@@ -147,7 +147,7 @@ def tenants_reaching(
 ) -> dict[Node, list[str]]:
     """`(kind, name)` -> the tenants of the deployable deployments that reach it, sorted: the walk
     `reached_documents()` makes, from each tenant's deployments in turn. A document no such deployment reaches is
-    left out. For `strata graph nodes` (docs/work/graph-view-grouping.md D7).
+    left out. For `strata graph nodes` (docs/design/graph-command.md, Nodes).
 
     One walk per tenant, not per deployment, over a graph with every document's `${value:}` tokens read once:
     `walk_references()` reads them again on every visit, which one walk can afford and hundreds cannot. `edges`

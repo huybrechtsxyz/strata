@@ -391,7 +391,7 @@ def test_a_template_environment_draws_the_store_name_its_parameter_set_fills_in(
     ]
 
 
-# --- What a view groups a node by (docs/work/graph-view-grouping.md D7) ---------------------------------------------
+# --- What a view groups a node by (docs/design/graph-command.md, Nodes) ---------------------------------------------
 
 WORKSPACE_SPEC = WORKSPACE.format(provider="azure-main", remote="infra").split("spec:\n", 1)[1]
 PROVIDER_DOC = ("provider", "azure-main", "  type: azure\n  region: westeurope\n", "")
