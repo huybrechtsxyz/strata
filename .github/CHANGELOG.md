@@ -8,6 +8,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-08
+
 ### Added
 
 - **`${deployment:file}` and `${deployment:layers.SEGMENT}`.** The name of the deployment's file, and the value
@@ -1205,7 +1207,8 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.17.0...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.18.0...HEAD
+[2.18.0]: https://github.com/huybrechtsxyz/strata/compare/v2.17.0...v2.18.0
 [2.17.0]: https://github.com/huybrechtsxyz/strata/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/huybrechtsxyz/strata/compare/v2.15.1...v2.16.0
 [2.15.1]: https://github.com/huybrechtsxyz/strata/compare/v2.15.0...v2.15.1
