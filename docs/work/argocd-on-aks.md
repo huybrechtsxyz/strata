@@ -134,7 +134,7 @@ module name:
 ```jinja
 {% for name, module in graph.modules.items() %}
 - deployment: {{ deployment.name }}
-  tenant: {{ deployment.tenant or '' }}
+  tenant: {{ deployment.get('tenant', '') }}
   ring: {{ deployment.layers.ring }}
   name: {{ module.spec.release_name or name }}
   namespace: {{ module.spec.kubernetes_namespace or name }}
@@ -231,7 +231,8 @@ everywhere `${deployment:KEY}` already did (a Terraform backend key per ring, fo
 ### D5. The deployment in the template (built, Phase 2)
 
 The `output.template` context gains `deployment`: `name`, `tenant`, `kube_context`, `docker_context`, `file`
-(each `None` when unset) and `layers` (segment to value), read from the same entries as the `${deployment:KEY}`
+(each absent when unset, so reading one fails the render) and `layers` (segment to value), read from the same
+entries as the `${deployment:KEY}`
 tokens (`deployment_template_values()`). It held `graph`, `variables`, `flags`, `secrets`, `properties`, `custom` and `provisioner`
 (`InfraIntegration.render_output_template()`), none of which says which deployment is rendered.
 
@@ -376,6 +377,9 @@ and [wait-for-argo-cd.md](../how-to/wait-for-argo-cd.md). No CLI change.
 - 2026-12-08: Found while checking the design against the code: `graph.modules` in the template held the module
   documents as written, so D8's promotion would not have changed the GitOps file. Fixed: the template reads them
   as the version pins them. D2's example corrected (fields under `spec`).
+- 2026-12-08: Review fixes: the wait check compares the whole compared-to source, values included; an unset
+  `deployment` key is absent from the template, not `None`; `gitops_output_file_shared` for two deployments
+  writing one file; the overlap warning on the resolved path.
 - 2026-12-08: Phase 4 built as a verify check rather than a `synced` step; it compares the Applications with the
   pushed file, since `status.sync.revision` holds the chart version. D3's template gains `strata/deployment`.
 - 2026-12-08: Phase 3 built: `gitops_template_reads_secrets`, an error for any reference to `secrets` in a GitOps

@@ -11,7 +11,8 @@ Application that:
 - carries the entry's chart (`repo`, `name`, `version`) and `values`: the ApplicationSet has regenerated it from the
   new commit. Argo CD's own `status.sync.revision` cannot say this: an Application whose source is a Helm repository
   reports the chart version, not the GitOps commit;
-- is `Synced` against that source (`status.sync.comparedTo`), with no sync operation still running;
+- is `Synced` by a comparison against that source, values included (`status.sync.comparedTo`), with no sync
+  operation still running;
 - is `Healthy`.
 
 An Application labelled with the deployment that no entry names any more must be gone. After a destroy
@@ -102,6 +103,15 @@ def list_applications(
         raise CannotTellError("kubectl did not answer with a list of Applications") from exc
 
 
+#: The fields of an Application's source that say which chart it deploys.
+_SOURCE_FIELDS = ("repoURL", "chart", "targetRevision")
+
+
+def _values(source: Mapping[str, Any]) -> Any:
+    """A source's `helm.valuesObject`; `{}` when it has none, as Argo CD leaves an empty one out."""
+    return (source.get("helm") or {}).get("valuesObject") or {}
+
+
 def _application_problem(entry: Mapping[str, Any], app: Mapping[str, Any]) -> str | None:
     """Why `app` does not yet run `entry`, or `None`."""
     spec = app.get("spec", {})
@@ -112,12 +122,16 @@ def _application_problem(entry: Mapping[str, Any], app: Mapping[str, Any]) -> st
     for field, want in expected.items():
         if want is not None and str(source.get(field)) != str(want):
             return f"{field} is {source.get(field)!r}, not {want!r} yet"
-    if "values" in entry and (source.get("helm") or {}).get("valuesObject") != entry["values"]:
+    if "values" in entry and _values(source) != (entry["values"] or {}):
         return "its values are not the pushed ones yet"
     sync = status.get("sync") or {}
-    compared = (sync.get("comparedTo") or {}).get("source") or {}
-    if compared and str(compared.get("targetRevision")) != str(source.get("targetRevision")):
+    compared = (sync.get("comparedTo") or {}).get("source")
+    # `sync.status` is the verdict of the last comparison: it says nothing about a source changed since, values
+    # included. Only a comparison made against the source the Application holds now counts.
+    if not compared or any(str(compared.get(field)) != str(source.get(field)) for field in _SOURCE_FIELDS):
         return "Argo CD has not compared it with the new source yet"
+    if _values(compared) != _values(source):
+        return "Argo CD has not compared it with the new values yet"
     phase = (status.get("operationState") or {}).get("phase")
     if phase in _RUNNING:
         return f"its sync is {phase.lower()}"
@@ -140,7 +154,8 @@ def check_applied(
     by_name = {app.get("metadata", {}).get("name"): app for app in apps}
     expected: dict[str, Mapping[str, Any]] = {}
     for entry in entries:
-        name = name_template.format(deployment=entry.get("deployment") or deployment, name=entry["name"])
+        # The deployment being checked, not the entry's own `deployment`: the Applications are selected by its label.
+        name = name_template.format(deployment=deployment, name=entry["name"])
         expected[name] = entry
     problems = []
     for name, entry in expected.items():

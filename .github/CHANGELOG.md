@@ -29,6 +29,11 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 - **An `output.template` reads `graph.modules` as the version pins them.** `deploy run` applies the
   deployment's `charts` and `images` pins (or `--pin`'s) before it renders, as the build does for a Helm module;
   a template used to see each module's own `chart_version`, so a promotion did not change a GitOps file.
+- **Two deployments may not write the same GitOps file.** `strata validate` resolves each deployment's
+  `output_file` and reports `gitops_output_file_shared` when two of them (or two steps) write the same file of one
+  remote: each push replaced the other's file. A literal `output_file` in a workspace that several deployments use
+  now fails validate; give it a `${deployment:KEY}` token. `gitops_output_overlaps_source` compares the resolved
+  path too.
 - **A GitOps step's template may not read `secrets`.** `strata validate` reports
   `gitops_template_reads_secrets`: the rendered file is pushed to a repository and would keep the value in its
   history. Have the workload read the secret from the cluster and put only its name in the file.

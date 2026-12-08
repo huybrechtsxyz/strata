@@ -507,6 +507,11 @@ def unresolved_deployment_tokens(
             except ValueError:
                 if key.startswith(DEPLOYMENT_LAYERS_PREFIX):
                     message = deployment_layers_problem(key, values, deployment_name)
+                elif key == "file":
+                    message = (
+                        f"'${{deployment:file}}' needs the name of the deployment's file, but deployment "
+                        f"'{deployment_name}' was not loaded from one."
+                    )
                 else:
                     message = (
                         f"'${{deployment:{key}}}' needs a {key}, but deployment '{deployment_name}' has none. Set "

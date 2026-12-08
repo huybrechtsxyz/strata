@@ -144,6 +144,7 @@ pushes, and `deploy run` reports `gitops_not_pushed` (information). `strata vali
 | `gitops_action_needs_path_remote`  | `commit` or `none` on a `reference` remote, whose clone nothing reads   |
 | `gitops_output_overlaps_source` (warning) | `output_file` inside a `source_path` the build takes from that remote |
 | `gitops_output_file_token_unsupported` | A token other than `${deployment:KEY}` in `output_file` |
+| `gitops_output_file_shared` | Two deployments (or steps) write the same file of one remote, once `output_file`'s tokens are resolved |
 | `gitops_template_reads_secrets` | The step's `output.template` reads `secrets`: the pushed file would keep the value in the repository's history |
 
 A workspace is shared by its deployments, so `output_file` takes

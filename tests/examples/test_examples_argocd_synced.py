@@ -78,6 +78,42 @@ def test_an_application_not_yet_running_the_pushed_entry_fails_and_says_why(app,
     assert message.startswith("0/1 Applications deployed; api-prd-api:")
 
 
+def test_a_values_only_change_waits_for_argo_cd_to_compare_the_new_values():
+    """The ApplicationSet has written the new values, but Synced is still the verdict on the old ones."""
+    app = _app()
+    app["status"]["sync"]["comparedTo"]["source"]["helm"] = {"valuesObject": {"image": {"tag": "1.3.0"}, "replicas": 2}}
+
+    code, message = check.check_applied([ENTRY], [app], "api-prd")
+
+    assert code == check.FAIL
+    assert "not compared it with the new values" in message
+
+
+def test_an_application_argo_cd_has_not_compared_at_all_fails():
+    app = _app()
+    del app["status"]["sync"]["comparedTo"]
+
+    code, message = check.check_applied([ENTRY], [app], "api-prd")
+
+    assert code == check.FAIL
+    assert "not compared it with the new source" in message
+
+
+@pytest.mark.parametrize("values", [{}, None])
+def test_empty_values_match_an_application_without_a_values_object(values):
+    """Argo CD may leave an empty `valuesObject` out."""
+    app = _app()
+    del app["spec"]["source"]["helm"]
+    del app["status"]["sync"]["comparedTo"]["source"]["helm"]
+
+    assert check.check_applied([{**ENTRY, "values": values}], [app], "api-prd")[0] == check.PASS
+
+
+def test_the_application_name_uses_the_checked_deployment_not_the_entrys():
+    """The Applications are selected by `--deployment`'s label; an entry's own `deployment` cannot widen that."""
+    assert check.check_applied([{**ENTRY, "deployment": "shared"}], [_app()], "api-prd")[0] == check.PASS
+
+
 def test_an_application_no_entry_names_any_more_must_be_gone():
     code, message = check.check_applied([ENTRY], [_app(), _app("api-prd-worker")], "api-prd")
     assert code == check.FAIL

@@ -148,12 +148,16 @@ DEPLOYMENT_TEMPLATE_KEYS = (*DEPLOYMENT_TOKEN_KEYS, "layers")
 
 def deployment_template_values(values: Mapping[str, str]) -> dict[str, object]:
     """The `deployment` of an `output.template`'s context, from the deployment's `deployment:<key>` entries
-    (`deployment_token_values()`): each of `DEPLOYMENT_TOKEN_KEYS`, `None` when the deployment does not set it, and
-    `layers` (`{segment: value}`, empty outside every convention). Read from the same entries as the tokens, so
-    `{{ deployment.layers.ring }}` and `${deployment:layers.ring}` cannot disagree."""
+    (`deployment_token_values()`): each of `DEPLOYMENT_TOKEN_KEYS` the deployment sets, and `layers`
+    (`{segment: value}`, empty outside every convention). Read from the same entries as the tokens, so
+    `{{ deployment.layers.ring }}` and `${deployment:layers.ring}` cannot disagree.
+
+    A key the deployment does not set is left out rather than `None`: under `StrictUndefined` the template then
+    fails to render, as the token fails to resolve, instead of pushing the text `None`. A template that allows
+    one tests `'tenant' in deployment` or reads `deployment.get('tenant', '')`."""
     prefix = f"{_DEPLOYMENT_PREFIX}:"
     layers_prefix = prefix + DEPLOYMENT_LAYERS_PREFIX
-    found: dict[str, object] = {key: values.get(prefix + key) for key in DEPLOYMENT_TOKEN_KEYS}
+    found: dict[str, object] = {key: values[prefix + key] for key in DEPLOYMENT_TOKEN_KEYS if prefix + key in values}
     found["layers"] = {
         key.removeprefix(layers_prefix): value for key, value in values.items() if key.startswith(layers_prefix)
     }

@@ -297,7 +297,7 @@ reads:
 | `variables`, `flags`, `secrets` | the resolved values the workspace declares, by key |
 | `properties`, `custom` | the deployment's merged blocks |
 | `graph`, `provisioner` | the resolved workspace and this provisioner; `graph.modules` (by name) as the deployment's version pins them, so `module.spec.source.chart_version` is the pinned chart |
-| `deployment` | the deployment being run: `name`, `tenant`, `kube_context`, `docker_context`, `file` (each `None` when it has none) and `layers` (`{segment: value}`), the same values as the [`${deployment:KEY}` tokens](#terraform-backend) |
+| `deployment` | the deployment being run: `name`, `tenant`, `kube_context`, `docker_context`, `file` and `layers` (`{segment: value}`), the same values as the [`${deployment:KEY}` tokens](#terraform-backend). A key the deployment does not set is absent, so reading it fails the render as the token fails; allow one with `deployment.get('tenant', '')` or `'tenant' in deployment` |
 | `outputs` | `{step: {key: value}}`: the outputs of the steps this one depends on, directly or not, as `${output:STEP.KEY}` reads them; sensitive outputs are left out |
 
 `outputs.STEP` naming a step this one does not depend on fails `build run`. A GitOps step's template may not

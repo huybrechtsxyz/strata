@@ -698,6 +698,13 @@ def test_a_layer_segment_the_path_does_not_give_is_unavailable_and_names_the_one
     assert "zone" in message and "['hub', 'ring']" in message and "prd-contoso" in message
 
 
+def test_a_file_token_on_a_deployment_not_loaded_from_a_file_says_so_and_names_no_spec_field():
+    result = _judge(_dns("${deployment:file}"), "prd-contoso", None)
+    assert [d.code for d in result.errors] == ["unavailable_deployment_token"]
+    assert "was not loaded from one" in result.messages()[0]
+    assert "spec.file" not in result.messages()[0]
+
+
 def test_a_layer_token_on_a_deployment_outside_every_convention_says_so():
     result = _judge(_dns("${deployment:layers.hub}"), "prd-contoso", None)
     assert [d.code for d in result.errors] == ["unavailable_deployment_token"]

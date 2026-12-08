@@ -668,6 +668,36 @@ def test_prepare_rejects_a_deployment_key_that_does_not_exist(tmp_path: Path):
         _prepare_template(tmp_path, "{{ deployment.workspace }}")
 
 
+def test_a_template_reading_a_deployment_key_the_deployment_lacks_fails_to_render(tmp_path: Path):
+    """Never the text `None` in a pushed file; `get()` and `in` are the ways to allow one."""
+    import jinja2
+    import pytest
+
+    template_path = tmp_path / "values.yaml.j2"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    def render(text: str) -> str:
+        template_path.write_text(text)
+        return (
+            _Bare()
+            .render_output_template(
+                out_dir,
+                resolved=ValueResolution(deployment="d"),
+                provisioner=_provisioner_with_template("values.yaml.j2"),
+                graph=_graph_with_refs(),
+                template_path=template_path,
+                deployment={"name": "api-prd", "layers": {}},
+            )
+            .read_text()
+        )
+
+    with pytest.raises(jinja2.UndefinedError):
+        render("tenant: {{ deployment.tenant }}")
+    assert render("tenant: '{{ deployment.get('tenant', '') }}'") == "tenant: ''"
+    assert render("{% if 'tenant' in deployment %}x{% else %}none{% endif %}") == "none"
+
+
 def test_render_output_template_gives_the_deployment_and_the_outputs(tmp_path: Path):
     template_path = tmp_path / "values.yaml.j2"
     template_path.write_text("{{ deployment.name }} {{ deployment.layers.ring }} {{ outputs.infra.host }}")

@@ -4841,6 +4841,74 @@ def test_a_gitops_template_without_secrets_passes(tmp_path):
     assert _template_secret_errors(_resolve(root)) == []
 
 
+def _gitops_for_deployments(tmp_path: Path, output_file: str, *names: str, folder: str = "") -> Path:
+    """The GitOps step `sync` writing `output_file` of `config-repo`, and a deployment of its workspace per name,
+    each in `{folder}{name}/app.yaml`, or `{name}.yaml` without `folder`."""
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8").replace("output_file: apps/values.yaml", f'output_file: "{output_file}"'),
+        encoding="utf-8",
+    )
+    _write(
+        root,
+        "environment.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: environment\nmeta:\n  name: prd\nspec: {}\n",
+    )
+    for name in names:
+        _write(
+            root,
+            f"{folder}{name}/app.yaml" if folder else f"{name}.yaml",
+            "apiVersion: strata.huybrechts.xyz/v2\nkind: deployment\nmeta:\n"
+            f"  name: {name}\nspec:\n  workspace: main\n  environments: [prd]\n",
+        )
+    return root
+
+
+def _shared_errors(context) -> list:
+    return [e for e in context.diagnostics.errors if e.code == "gitops_output_file_shared"]
+
+
+def test_two_deployments_writing_one_literal_gitops_file_is_an_error(tmp_path):
+    """Each push would replace the other's file, and a destroy of one would remove it."""
+    [error] = _shared_errors(_resolve(_gitops_for_deployments(tmp_path, "apps/values.yaml", "dev", "prd")))
+
+    assert "'dev'" in error.message and "'prd'" in error.message and "'apps/values.yaml'" in error.message
+    assert error.location == "spec.provisioners.0.gitops.output_file"
+    assert error.hint is not None
+
+
+def test_two_deployments_whose_files_share_a_name_clash_through_the_file_token(tmp_path):
+    """`${deployment:file}` is the file's name only: `ring0/app.yaml` and `ring1/app.yaml` both give `app.yaml`."""
+    root = _gitops_for_deployments(tmp_path, "apps/${deployment:file}", "ring0", "ring1", folder="deploy/")
+
+    [error] = _shared_errors(_resolve(root))
+
+    assert "'apps/app.yaml'" in error.message
+
+
+def test_a_gitops_file_per_deployment_is_not_shared(tmp_path):
+    root = _gitops_for_deployments(tmp_path, "apps/${deployment:name}.yaml", "dev", "prd")
+
+    assert _shared_errors(_resolve(root)) == []
+
+
+def test_a_resolved_gitops_path_inside_a_source_path_warns_for_that_deployment(tmp_path):
+    """The literal `${deployment:name}/values.yaml` overlaps no `source_path`; `dev/values.yaml` does."""
+    root = _gitops_for_deployments(tmp_path, "${deployment:name}/values.yaml", "dev", "prd")
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8")
+        + "    - name: tf\n      tool: terraform\n      source:\n        remote: config-repo\n        source_path: dev\n",
+        encoding="utf-8",
+    )
+
+    [warning] = _gitops_overlaps(_resolve(root))
+
+    assert "'dev/values.yaml' for deployment 'dev'" in warning.message
+    assert warning.location == "spec.provisioners.0.gitops.output_file"
+
+
 def _gitops_and_source(tmp_path: Path, source_path: str) -> Path:
     """A GitOps step writing `apps/values.yaml` of path remote `config-repo`, and Terraform taking `source_path`."""
     root = _solution_pushing_to(tmp_path, locator="path: repos/config", pusher="gitops")

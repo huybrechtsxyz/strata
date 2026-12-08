@@ -1739,11 +1739,9 @@ def deploy_run(
     # `${artifact:NAME.FIELD}` (docs/archive/artifact-gap-analysis.md, design 1): once per run, so each pin that wins
     # is logged once, not once per step.
     artifact_tokens = artifact_token_values(index, deployment, log=True)
-    check_tokens = {
-        **resolved.values,
-        **deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution),
-        **artifact_tokens,
-    }
+    # The deployment's own entries depend on the deployment alone: built once, for the checks and every step.
+    own_tokens = deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution)
+    check_tokens = {**resolved.values, **own_tokens, **artifact_tokens}
     check_environment = verify_environment(deployment.spec)
 
     # A destroy's checks (docs/design/post-deploy-verification.md, D6) run when what they address is gone, so the
@@ -1871,7 +1869,6 @@ def deploy_run(
             return diagnostics
         # The deployment's and the artifacts' entries go last and cannot collide: their keys hold a colon
         # (value_tokens.py).
-        own_tokens = deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution)
         tokens = {**resolved.values, **visible_outputs, **own_tokens, **artifact_tokens}
 
         # Helm/Compose dispatch (docs/work/gap_fit_v1.md gap #13): a

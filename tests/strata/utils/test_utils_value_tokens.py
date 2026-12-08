@@ -502,19 +502,18 @@ def test_is_deployment_token_key(key, expected):
     assert is_deployment_token_key(key) is expected
 
 
-def test_deployment_template_values_gather_the_layers_and_give_none_for_an_unset_key():
-    """docs/work/argocd-on-aks.md, D5: the template's `deployment`, read from the same entries as the tokens."""
+def test_deployment_template_values_gather_the_layers_and_leave_an_unset_key_out():
+    """docs/work/argocd-on-aks.md, D5: the template's `deployment`, read from the same entries as the tokens. An
+    unset key is absent, not `None`, so a template reading it fails as the token does."""
     values = deployment_token_values("prd", None, file="api.yaml", layers={"region": "eu", "ring": "prd"})
 
     assert deployment_template_values(values) == {
         "name": "prd",
-        "tenant": None,
-        "kube_context": None,
-        "docker_context": None,
         "file": "api.yaml",
         "layers": {"region": "eu", "ring": "prd"},
     }
-    assert set(deployment_template_values(values)) == set(DEPLOYMENT_TEMPLATE_KEYS)
+    full = deployment_token_values("prd", "acme", kube_context="aks", docker_context="swarm", file="api.yaml")
+    assert set(deployment_template_values(full)) == set(DEPLOYMENT_TEMPLATE_KEYS)
 
 
 def test_a_missing_layer_segment_names_the_ones_the_deployment_gives():

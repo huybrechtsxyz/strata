@@ -18,7 +18,8 @@ old chart: the ApplicationSet has not regenerated it yet.
 So the check reads the file the step pushed, at the commit it pushed, and for each entry requires an Application that:
 
 1. carries the entry's chart (`repo`, `name`, `version`) and `values`, so the ApplicationSet has applied the commit;
-2. is `Synced` against that source, with no sync operation still running;
+2. is `Synced` by a comparison made against that source, values included (`status.sync.comparedTo`): a `Synced`
+   left from before the push says nothing about the new values. No sync operation may still be running;
 3. is `Healthy`.
 
 An Application labelled with the deployment that no entry names any more must be gone. After a `deploy destroy` it

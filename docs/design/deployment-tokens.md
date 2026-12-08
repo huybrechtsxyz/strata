@@ -58,10 +58,14 @@ which feeds `TF_VAR_*`, secret redaction and the GitOps path.
 One field resolves them at build time: a GitOps step's `gitops.output_file`. `build run` resolves it when it
 prepares the step (`_with_resolved_output_file()` in `build_controller.py`) and checks the result again as a
 path, so the sidecar carries the deployment's own file. `output_file` takes no other kind
-(`gitops_output_file_token_unsupported`): nothing else is known when the build prepares the step.
+(`gitops_output_file_token_unsupported`): nothing else is known when the build prepares the step. `strata
+validate` resolves it for every deployment of the workspace and reports two that write the same file of one
+remote (`gitops_output_file_shared`): `${deployment:file}` is the file's name only, so `ring0/app.yaml` and
+`ring1/app.yaml` clash.
 
 An `output.template` reads the same entries as `deployment` (`deployment_template_values()`): the fixed keys,
-`None` when unset, and the `layers.SEGMENT` entries gathered into `layers`.
+absent when unset (so `{{ deployment.tenant }}` fails to render rather than writing `None`), and the
+`layers.SEGMENT` entries gathered into `layers`.
 
 An environment store's own `value` cannot use them (`store_value_token_unsupported`): a store value is resolved
 before a deployment is chosen.
