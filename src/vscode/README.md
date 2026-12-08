@@ -39,9 +39,10 @@ documents that don't exist, variables nothing provides and dangling version pins
 
 ### See how your documents connect
 
-The **Graph** view lists your deployments grouped by tenant, each expanding to the references it
-makes: its workspace, environments, tenant and versions. **Group by** switches to the layers of
-your path conventions (`hub` › `spoke` › `ring`, with strata 2.17), folders, kinds or a flat list, and **Show** switches between deployments (the default), deployments without
+The **Graph** view lists your deployments grouped by the layers of your path conventions
+(`hub` › `spoke` › `ring`, with strata 2.17; by tenant without them), each expanding to the references it
+makes: its workspace, environments, tenant and versions. **Group by** switches to tenants, folders,
+kinds or a flat list, and **Show** switches between deployments (the default), deployments without
 templates, and every document. The templates the deployments extend sit in their own group, each
 listing the deployments that use it. References that don't resolve are flagged, and a click takes
 you straight to the field. A reference found in a `store: artifact` variable, a token or a

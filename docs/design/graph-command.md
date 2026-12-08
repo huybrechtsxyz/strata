@@ -1,7 +1,7 @@
 # `strata graph` — Design
 
 - Status: current
-- Last updated: 2026-12-06
+- Last updated: 2026-12-08
 
 ## Overview
 
@@ -112,7 +112,7 @@ Each JSON row also carries what a view groups a document by, every key always pr
 | `tenant` | A deployment's resolved `spec.tenant`; a tenant document's own name (a partial tenant base has none); else `null`. A value still holding `${` (a template's `${param:tenant}`) is `null`. |
 | `tenants` | The tenants of the deployable deployments (not partial, with a workspace) that reach the document, sorted: the walk `graph reach` makes, from each tenant's deployments (one walk per tenant, over a graph with every document's tokens read once). `[]` when none. A document two tenants reach is shared. |
 | `partial` | `partial: true` as written: a base others `extends`. |
-| `layers` | `{"follows": NAME, "segments": {SEGMENT: VALUE}}`: the `spec.paths` convention the path checks hold the document to, by their own rule (`semantic_checks.document_layers()`): the one a deployment names in `layers.follows` when its file matches it, else the first declared in-scope convention whose `pattern` and `filename_pattern` match. `segments` are its directory captures in pattern order. `null` outside every convention, when none matches, or without a single configuration. Read from the path for every document, environments included; never checked. |
+| `layers` | `{"follows": NAME, "segments": {SEGMENT: VALUE}}`: the `spec.paths` convention the path checks hold the document to, by their own rule (`semantic_checks.document_layers()`): the one a deployment's resolved `layers.follows` names (inherited through `extends` too) when its directory matches that convention's `pattern`, as the `layers` check reads it, else the first declared in-scope convention whose `pattern` and `filename_pattern` match. `segments` are its directory captures in pattern order. `null` outside every convention, when none matches, or without a single configuration. Read from the path for every document, environments included; never checked. |
 | `labels`, `tags` | `meta.labels` and `meta.tags` as written, or `null`. |
 | `unreferenced` | The reason `graph unreferenced` lists the document for, or `null`. |
 
@@ -145,12 +145,108 @@ exits 2, listing the deployments, and points at `strata validate` when documents
 `graph unreferenced` lists the documents nothing uses, with a `reason` per row. It is designed in
 [unreferenced-documents.md](unreferenced-documents.md), with the `strata validate` findings it mirrors.
 
+## The VS Code Graph view
+
+The extension's **Graph** view is a tree of the solution's documents, read from the commands above. It computes
+nothing about the graph itself: every value it groups or searches by comes from `graph nodes`, and every reference
+under a document from `graph edges`.
+
+```text
+GRAPH  Deployments · Layers
+  ▸ Unreferenced
+  ▸ Templates
+  ▾ hub: zone-eu
+    ▾ spoke: contoso-001
+      ▾ project: contosop01
+        ▸ ring: dev
+        ▾ ring: prd
+            deployment/api-contoso-001-contosop01-prd
+            deployment/web-contoso-001-contosop01-prd
+  ▸ Not in a layer
+```
+
+The view's description says what is shown, how it is grouped, and the filter (`Deployments · Layers · filter:
+contoso`). Show and Group by are kept per workspace; the filter is not kept across a reload.
+
+### Show
+
+| Show | Documents in the tree |
+| --- | --- |
+| **Deployments** (default) | Every deployment: templates in the Templates group, the others grouped. |
+| **Deployments without templates** | The same, without the Templates group. |
+| **All documents** | Every document, grouped the same way. |
+
+With Deployments everything else is one click away: a deployment expands to its references (workspace,
+environments, tenant, versions, the template it `extends`), each opening its file. **Unreferenced**
+(`graph unreferenced`'s list) stays at the top whatever Show says: it is its own list, not part of the grouping.
+
+### Group by
+
+| Grouping | Levels | A document it cannot place |
+| --- | --- | --- |
+| **Layers** (default) | one level per segment of the path convention the document follows, `hub: zone-eu` › … › `ring: prd`, with the segment's description from `spec.paths` as its tooltip | "Not in a layer" |
+| **Tenant** | tenant › documents; a document several tenants use under **Shared** | "No tenant" |
+| **Folder** | one level per folder; a chain of single-child folders as one (`deploy/hubs/zone-eu`), as the Explorer shows it | none |
+| **Kind** | kind › documents | none |
+| **Flat** | none | none |
+
+Layers is the default when the solution declares path conventions, Tenant otherwise. Groups sort by name, documents
+by `kind/name`, the trailing group last; empty groups are not shown.
+
+- **Layers** reads a node's `layers` and the convention levels in `data.conventions`. One convention's levels sit
+  beside another's (`code: contoso` beside `hub: zone-eu`), and a level's tooltip comes from the conventions its
+  documents follow, since two conventions may name the same segment.
+- **Tenant** places a deployment under its resolved tenant and a tenant under itself. With All documents, any other
+  document goes under the one tenant in its `tenants`, under **Shared** when there are several, and under "No
+  tenant" when there are none; a document's own tenant wins over the tenants that reach it.
+
+### Templates
+
+A template (a partial deployment) is shown once, in a **Templates** group above the grouping, not inside every
+layer or tenant that uses it. It has no tenant or layer values of its own (they are `${param:...}`), so it belongs to
+no single group, and a copy under each would read as "contoso's prd template" while an edit to it changes every
+customer's deployments. A template expands to its references and to **Used by**: the deployments that `extends` it,
+grouped as the view is, read from the edges already loaded. Only a partial deployment is a template; a partial
+environment or tenant base is shown as the document it is.
+
+### Find and Filter
+
+Every document has one search text: `kind/name`, its path, its tenant and the tenants that use it, its layer
+segments (`ring:prd`), its tags and its label values (a list or mapping as its JSON), and `template` for a template.
+Teams set nothing new: these are values strata already reads.
+
+- **Find** (`Strata: Find Document`) lists every document, whatever Show says, and reveals the one chosen in the
+  tree; its detail line shows the tenant and layer segments, so Find matches what the filter does. A document Show
+  or the filter hides switches Show to All documents or clears the filter, and the status bar says so.
+- **Filter** (`Strata: Filter Graph`) keeps the documents whose search text holds every word typed, case ignored,
+  with the groups above them, expanded. A template stays when a deployment that extends it matches, with only those
+  under Used by; otherwise a filter on a tenant would drop every template. Unreferenced is filtered too.
+- VS Code's own tree find searches only the items already loaded, so it misses a match in a collapsed group.
+
+### Calls and refresh
+
+The view calls the CLI on refresh only; Show, Group by, Find and Filter rebuild the tree from what is loaded.
+
+- **strata 2.17 or later:** one call, `graph nodes --edges`. Its answer may be up to 256 MB; a larger one falls back
+  to the calls below for that refresh.
+- **Older CLIs:** `graph edges`, `graph unreferenced` and `deploy list` at the same time, plus `graph nodes` while
+  Show is All documents or once Find has needed it. Layers is listed as needing strata 2.17, and a stored Layers
+  choice shows as Tenant.
+
+The client tells the two apart by the answer, not by a version number: an older CLI rejects `--edges` as a usage
+error. It then keeps to the older calls, so an old CLI pays the failed call once, and asks the one call again when a
+refresh reports another CLI version, so an upgrade shows Layers without a reload.
+
+The tree is built in `graphTree.ts`, which imports nothing from VS Code and is unit tested with `node:test`
+(`npm run test:unit`); `graphViewProvider.ts` loads the data and maps the tree to `TreeItem`s. Ids are stable across
+refreshes, so expansion survives one and `reveal` works.
+
 ## Consumers
 
 - **The VS Code Graph view** (`graphViewProvider.ts`) draws `graph edges` grouped by source document, tags and
   colours an edge by `via` (`reference` looks plain), and shows an **Unreferenced** group from `graph unreferenced`.
-  Its grouping (by tenant, layers, folder or kind) and search read the `graph nodes` fields, and from 2.17 it asks
-  `graph nodes --edges` once.
+  Its grouping and search read the `graph nodes` fields, and from 2.17 it asks `graph nodes --edges` once (see
+  [The VS Code Graph view](#the-vs-code-graph-view)).
   It computes nothing about the graph itself. The extension is versioned apart from the CLI and runs whatever
   `strata` it finds: when the envelope's `command` is `graph` (a CLI from before the group, which read `edges` or
   `unreferenced` as its `PATH`), it asks the old form instead. When the unreferenced list cannot be had, the group
@@ -243,6 +339,13 @@ file.
   never stored edges: `resolve_deployment_chains()` already folds them.
 - **What points at a document, in the Graph view.** The tree shows each document's outgoing edges and the
   unreferenced list; `graph edges --to` answers the other direction on the command line.
+- **Folders of a remote checkout, in the Graph view.** Group by Folder reads a node's `path`, which is absolute
+  for a document from a `spec.discovery.remotes` checkout outside the solution root, so such documents group by
+  their absolute folders (on Windows, not at all). The CLI could give the path relative to the folder the
+  document was discovered in, as the path checks take it; left until a team uses such a checkout.
+- **More of the Graph view:** a view starting from one deployment (`graph reach`; Find and a deployment's
+  references cover most of it), grouping by two properties at once (Layers already nests), refreshing on its
+  own, and a shorter CLI start-up, which is its own work.
 
 ## Related Decisions
 
@@ -253,6 +356,7 @@ file.
 - [ADR-0019](../decisions/0019-version-pinning.md) — version pins.
 - [ADR-0026](../decisions/0026-pinnable-artifact-references.md) — `store: artifact`.
 - [unreferenced-documents.md](unreferenced-documents.md) — `graph unreferenced` and the reachability walk.
+- [path-conventions.md](path-conventions.md) — `spec.paths`, the segments the `layers` field hands out.
 
 ## History
 
@@ -279,3 +383,25 @@ file.
   to `graph nodes` rather than to `deploy list` because the view groups every document, not deployments only.
 - `path` relative to the solution root was added to every row in the same release as the break, since the output
   changed anyway; `source_path` stays absolute.
+- The Graph view was one flat list of every document that names another. On a team's solution (deployments per
+  customer, project and ring) that list was unusable, and they asked for a tree. Their solution settled the
+  groupings: customers are tenants, and the folders are the layering, already declared as `spec.paths`
+  conventions with segment descriptions, so neither needed a new label. Deployments are shown by default
+  because the rest is one click away through a deployment's references.
+- Layers became the default grouping once the team had used it on their solution; Tenant stays the default
+  where no conventions are declared, since Layers would then put everything under "Not in a layer".
+- Templates are kept apart, with Used by, rather than copied under every group that uses them: a copy reads as
+  one customer's template while an edit to it changes them all. The team kept this after using it.
+- The view's layers must name the convention `validate` holds a document to. A first build picked the
+  convention with the most captures, and a second missed an inherited `layers.follows` and a followed
+  convention whose filename did not match; `document_layers()` now sits beside the path checks and reuses their
+  matching, reading the resolved deployment as the `layers` check does.
+- `tenants` first walked once per deployment and re-read every `${value:}` token on each visit, growing with
+  deployments × documents; it now walks once per tenant over one graph shared with the unreferenced walk.
+  Measured on the team's solution (219 documents), the walks were never the cost: `graph nodes --edges` takes
+  about 8 seconds, as long as the three parallel calls it replaced, of which importing strata is about 4,
+  finding unused artifacts 1.5 and loading the solution 1.2. The one call saves processes, not time; caching
+  the unused artifacts is the lever if a refresh must get faster.
+- The extension tells a 2.17 CLI from an older one by the answer (a usage error on `--edges`), not by a version
+  number, as it already did for the `graph` group; it re-asks when the CLI's version changes, so an upgrade
+  needs no reload.

@@ -153,7 +153,7 @@ def build_nodes(
     unreferenced: Mapping[tuple[str, str], str] | None = None,
 ) -> list[GraphNode]:
     """Every indexed document, sorted by kind and name, with its in/out counts over `edges` and what a view groups
-    it by (docs/work/graph-view-grouping.md D7).
+    it by (docs/design/graph-command.md, Nodes).
 
     An edge counts once per occurrence: a document naming the same target from two fields counts twice, as
     `graph edges` lists it twice. `resolved` (the deployments' resolved chains) gives a deployment's tenant;

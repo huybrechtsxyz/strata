@@ -1,7 +1,8 @@
 /**
  * graphViewProvider.ts — "Graph" tree view: the solution's documents, grouped as the view's Group by says and
- * limited to what Show and the filter say (docs/work/graph-view-grouping.md), each expanding to the references it
- * makes; the documents nothing uses; and Find, a pick list of every document that reveals the one chosen.
+ * limited to what Show and the filter say (docs/design/graph-command.md, The VS Code Graph view), each expanding
+ * to the references it makes; the documents nothing uses; and Find, a pick list of every document that reveals the
+ * one chosen.
  *
  * From one `strata graph nodes --edges` (CLI 2.17); from an older CLI, `strata graph edges`, `strata graph
  * unreferenced`, `strata deploy list` and, while Show is All documents, `strata graph nodes`, run at the same time;
@@ -285,10 +286,14 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         return value !== undefined && value in SHOW_LABELS ? (value as Show) : 'deployments';
     }
 
-    /** The grouping in use: the one chosen, except Layers while the CLI gives no layers (then Tenant). */
+    /**
+     * The grouping in use: the one chosen, except Layers while the CLI gives no layers (then Tenant). None chosen:
+     * Layers when the solution declares path conventions, else Tenant (no layers to group by).
+     */
     get grouping(): Grouping {
         const value = this._state.get<string>(GROUPING_KEY);
-        const chosen = value !== undefined && value in GROUPING_LABELS ? (value as Grouping) : 'tenant';
+        if (value === undefined || !(value in GROUPING_LABELS)) return this._hasConventions ? 'layers' : 'tenant';
+        const chosen = value as Grouping;
         return chosen === 'layers' && !this._hasLayers ? 'tenant' : chosen;
     }
 
@@ -297,9 +302,14 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         return this._loaded.conventions !== undefined;
     }
 
+    /** Whether the loaded data gives layers and the solution declares at least one path convention. */
+    private get _hasConventions(): boolean {
+        return (this._loaded.conventions?.length ?? 0) > 0;
+    }
+
     /**
      * Re-run the CLI and redraw. The calls run at the same time: each one pays strata's start-up, which is most of
-     * its cost on a large solution (docs/work/graph-view-grouping.md, D6).
+     * its cost on a large solution (docs/design/graph-command.md, The VS Code Graph view).
      */
     async refresh(): Promise<void> {
         if (!this._client) return;

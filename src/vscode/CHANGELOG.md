@@ -8,14 +8,6 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
-### Fixed
-
-- **A large solution's Graph view no longer comes up empty.** The one `graph nodes --edges` call may read up to
-  256 MB; an answer larger still falls back to the separate calls for that refresh instead of failing.
-- **Find and Filter match a label or tag that is a list or mapping on its content**, not on `[object Object]`.
-- **Group by Layers follows the CLI's fixed layers** (the strata release with this one): an inherited `layers.follows` and a followed
-  convention with a `filename_pattern` now group a deployment as `validate` checks it.
-
 ## [2.17.0] - 2026-12-08
 
 Group by Layers, the Shared group, the wider search and the one call need strata 2.17; against an older CLI the
@@ -35,8 +27,9 @@ view works as before, with Layers listed as needing 2.17.
 
 ### Changed
 
-- **The Graph view is a tree.** It lists the deployments grouped by tenant, each expanding to its references as
-  before, instead of one flat list of every document. **Group by** in the view's title bar groups by tenant, folder
+- **The Graph view is a tree.** It lists the deployments grouped by layers (with strata 2.17, when the solution
+  declares path conventions; by tenant otherwise), each expanding to its references as before, instead of one flat
+  list of every document. **Group by** in the view's title bar groups by layers, tenant, folder
   (a chain of single-child folders as one, as the Explorer shows them) or kind, or lists them flat; **Show** switches
   between deployments (the default), deployments without templates, and every document. The choices are kept per
   workspace, and the view's title says which are set. A grouping that cannot place a document puts it in a trailing

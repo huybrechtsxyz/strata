@@ -8,15 +8,6 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
-### Fixed
-
-- **`strata graph nodes` gives a deployment the layers `validate` checks it against.** A `layers.follows` the
-  deployment inherits through `extends` now counts, and a followed convention whose `filename_pattern` the file
-  does not match is still used when its directory pattern matches, as the `layers` check takes it. Both used to
-  fall back to the first matching convention.
-- **`strata graph nodes` no longer says "Artifacts are not listed"** on a solution that does not load cleanly: it
-  lists them, and says instead that unused artifacts are not marked.
-
 ## [2.17.0] - 2026-12-08
 
 ### Added
@@ -33,11 +24,12 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ### Changed
 
-- **The VS Code Graph view is a tree of deployments.** It groups the deployments by tenant (or by folder or kind, or
-  flat), with the templates they extend in a group of their own, each listing the deployments that use it; **Show**
-  switches to every document. **Find** reveals any document by name, path or tenant, and **Filter** keeps the ones
-  matching the words typed. With this CLI it also groups by the layers of the path conventions, puts what several
-  tenants use under Shared, and refreshes with one `graph nodes --edges` call. See the extension's changelog.
+- **The VS Code Graph view is a tree of deployments.** With this CLI it groups the deployments by the layers of the
+  path conventions by default (by tenant when the solution declares none; or by folder or kind, or flat), with the
+  templates they extend in a group of their own, each listing the deployments that use it; **Show** switches to
+  every document. **Find** reveals any document by name, path or tenant, and **Filter** keeps the ones matching the
+  words typed. It puts what several tenants use under Shared, and refreshes with one `graph nodes --edges` call.
+  See the extension's changelog.
 
 ## [2.16.0] - 2026-12-07
 

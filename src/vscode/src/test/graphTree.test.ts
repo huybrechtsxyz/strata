@@ -1,5 +1,5 @@
 /**
- * graphTree.test.ts — the Graph view's tree (docs/work/graph-view-grouping.md, D2-D5, Phase 4), without VS Code:
+ * graphTree.test.ts — the Graph view's tree (docs/design/graph-command.md, The VS Code Graph view), without VS Code:
  * `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
  */
 

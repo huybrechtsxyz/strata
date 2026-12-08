@@ -2576,7 +2576,7 @@ def document_layers(
     through `extends` counts) as `_check_deployment_layers()` reads it; else the first declared in-scope
     convention whose directory and filename patterns match (`_matching_convention()`).
     A document outside every convention, or matching none, is left out; so is every document without a single
-    configuration. Derived for display (`strata graph nodes`, docs/work/graph-view-grouping.md D7); no check reads
+    configuration. Derived for display (`strata graph nodes`, docs/design/graph-command.md, Nodes); no check reads
     it.
     """
     configuration = _single_configuration(index)

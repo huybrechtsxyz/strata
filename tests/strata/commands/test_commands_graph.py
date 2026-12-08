@@ -327,7 +327,7 @@ def test_bare_graph_lists_reach(runner):
     assert "reach" in runner.invoke(cli, ["graph"]).output
 
 
-# --- graph nodes: what a view groups a document by (docs/work/graph-view-grouping.md D7) ---------------------------
+# --- graph nodes: what a view groups a document by (docs/design/graph-command.md, Nodes) ---------------------------
 
 _DOC = "apiVersion: strata.huybrechts.xyz/v2\nkind: {kind}\nmeta:\n  name: {name}\n{meta}spec:\n{spec}"
 

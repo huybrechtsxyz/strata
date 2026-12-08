@@ -1,6 +1,6 @@
 /**
  * graphTree.ts — the Graph view's tree, built from what the CLI returned, the view's Show and Group by choices and
- * its filter (docs/work/graph-view-grouping.md, D2-D5).
+ * its filter (docs/design/graph-command.md, The VS Code Graph view).
  *
  * No `vscode` import, so it runs under `node --test` (src/test/graphTree.test.ts). The provider turns these nodes
  * into tree items; the edges under a document are drawn by the provider, not built here.
