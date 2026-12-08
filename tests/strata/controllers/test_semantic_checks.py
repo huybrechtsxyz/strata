@@ -4523,7 +4523,7 @@ def test_script_values_need_no_resolvable_environment_to_be_checked_without_cras
     assert _script_value_errors(context) == []  # nothing to check against, as for `${var:}` tokens
 
 
-# `${deployment:file}` and `${deployment:layers.SEGMENT}` (docs/work/argocd-on-aks.md, D4)
+# `${deployment:file}` and `${deployment:layers.SEGMENT}` (docs/design/argocd-on-aks.md, D4)
 
 _REGION_PATH_CONVENTION = """  paths:
     - name: region-path
@@ -4815,7 +4815,7 @@ def _template_secret_errors(context) -> list:
 
 
 def test_a_gitops_template_reading_a_secret_is_an_error(tmp_path):
-    """docs/work/argocd-on-aks.md, Phase 3: the rendered file is pushed, and stays in the repository's history."""
+    """docs/design/argocd-on-aks.md, Phase 3: the rendered file is pushed, and stays in the repository's history."""
     root = _gitops_rendering(tmp_path, "password: {{ secrets.DB_PASSWORD }}\n")
 
     [error] = _template_secret_errors(_resolve(root))

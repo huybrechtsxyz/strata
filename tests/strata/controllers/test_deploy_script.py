@@ -746,7 +746,7 @@ def test_a_real_script_output_reaches_the_step_that_depends_on_it(tmp_path: Path
 
 @pytest.mark.slow
 def test_an_output_template_reads_the_deployment_and_the_outputs_of_the_step_it_depends_on(tmp_path: Path, real_python):
-    """docs/work/argocd-on-aks.md, D5 and D6: rendered at deploy time, after the step it depends on ran. The
+    """docs/design/argocd-on-aks.md, D5 and D6: rendered at deploy time, after the step it depends on ran. The
     sensitive output is left out: a rendered file may end up in a repository."""
     root = _chained_solution(
         tmp_path,

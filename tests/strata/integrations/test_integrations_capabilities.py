@@ -641,7 +641,7 @@ def _prepare_template(tmp_path: Path, text: str, *, output_steps=()) -> None:
 
 
 def test_prepare_accepts_the_deployment_and_the_outputs_of_the_steps_it_depends_on(tmp_path: Path):
-    """docs/work/argocd-on-aks.md, D5 and D6."""
+    """docs/design/argocd-on-aks.md, D5 and D6."""
     _prepare_template(
         tmp_path,
         "name: {{ deployment.name }}\nring: {{ deployment.layers.ring }}\nfile: {{ deployment.file }}\n"

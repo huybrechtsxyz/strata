@@ -20,6 +20,9 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 - **Wait for Argo CD after a GitOps push**: a verify check (`examples/argocd/checks/argocd_synced.py`) and the
   how-to `docs/how-to/wait-for-argo-cd.md`. The GitOps step's stage waits until every Application carries the
   pushed chart and values and is synced and healthy, so the steps after it start on a deployed release.
+- **How to deploy to AKS with Argo CD** (`docs/how-to/deploy-to-aks-with-argo-cd.md`): a platform workspace that
+  installs Argo CD and an ApplicationSet with `helm` steps, app workspaces whose GitOps step writes one file per
+  deployment, promotion and destroy. The design is `docs/design/argocd-on-aks.md`.
 - **An `output.template` reads `deployment` and `outputs`.** `deployment` is the deployment being run (`name`,
   `tenant`, `kube_context`, `docker_context`, `file`, `layers`); `outputs` the outputs of the steps it depends on,
   `{{ outputs.STEP.KEY }}`, without the sensitive ones. `build run` rejects a step it does not depend on.

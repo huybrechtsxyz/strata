@@ -488,7 +488,7 @@ def test_deployment_token_keys_are_exactly_the_keys_the_values_carry():
 
 
 def test_deployment_token_values_carry_one_entry_per_layer_segment():
-    """docs/work/argocd-on-aks.md, D4: `${deployment:layers.SEGMENT}` from the path convention the deployment follows."""
+    """docs/design/argocd-on-aks.md, D4: `${deployment:layers.SEGMENT}` from the path convention the deployment follows."""
     values = deployment_token_values("prd", None, layers={"region": "eu", "ring": "prd", "zone": ""})
     assert values == {"deployment:name": "prd", "deployment:layers.region": "eu", "deployment:layers.ring": "prd"}
     assert resolve_value_tokens("apps/${deployment:layers.region}/${deployment:name}", values) == "apps/eu/prd"
@@ -503,7 +503,7 @@ def test_is_deployment_token_key(key, expected):
 
 
 def test_deployment_template_values_gather_the_layers_and_leave_an_unset_key_out():
-    """docs/work/argocd-on-aks.md, D5: the template's `deployment`, read from the same entries as the tokens. An
+    """docs/design/argocd-on-aks.md, D5: the template's `deployment`, read from the same entries as the tokens. An
     unset key is absent, not `None`, so a template reading it fails as the token does."""
     values = deployment_token_values("prd", None, file="api.yaml", layers={"region": "eu", "ring": "prd"})
 

@@ -288,7 +288,7 @@ class InfraIntegration(Integration):
         whenever `provisioner.output.template` is set.
 
         `output_steps` are the steps this one depends on, directly or not: the only names `outputs.STEP` may
-        take in the template, as for `${output:STEP.KEY}` (docs/work/argocd-on-aks.md, D6).
+        take in the template, as for `${output:STEP.KEY}` (docs/design/argocd-on-aks.md, D6).
 
         Raises:
             IntegrationError: `provisioner.output.template` is set but its
@@ -356,7 +356,7 @@ class InfraIntegration(Integration):
         (`variables.json.j2` -> `variables.json`) — unchanged otherwise.
 
         `deployment` is the deployment being run (`deployment_template_values()`) and `outputs` the non-sensitive
-        outputs of the steps this one depends on, `{step: {key: value}}` (docs/work/argocd-on-aks.md, D5 and
+        outputs of the steps this one depends on, `{step: {key: value}}` (docs/design/argocd-on-aks.md, D5 and
         D6); both empty when not given.
 
         Returns:

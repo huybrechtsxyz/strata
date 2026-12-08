@@ -2283,7 +2283,7 @@ def _check_remote_integrations(index: DocumentIndex, solution: SolutionModel | N
 def _check_gitops_template_secrets(index: DocumentIndex, root: Path | None) -> Diagnostics:
     """A GitOps step's `output.template` may not read `secrets` (`gitops_template_reads_secrets`): the rendered
     file is committed and pushed to a repository, where every reader of it, and its history, would hold the value
-    (docs/work/argocd-on-aks.md, Phase 3). `outputs` already leaves sensitive step outputs out.
+    (docs/design/argocd-on-aks.md, Phase 3). `outputs` already leaves sensitive step outputs out.
 
     Skipped without `root`, or when the template file is missing or does not parse: `build run` reports those.
     """
@@ -2480,7 +2480,7 @@ def _check_gitops_output_files(
     solution: SolutionModel | None,
 ) -> Diagnostics:
     """Each deployment's GitOps file, with `output_file`'s `${deployment:KEY}` tokens resolved as `build run`
-    resolves them (docs/work/argocd-on-aks.md, D4):
+    resolves them (docs/design/argocd-on-aks.md, D4):
 
     - two deployments, or two steps, that write the same file of the same remote are an error
       (`gitops_output_file_shared`): each push replaces the other's file, and a destroy of one removes it. A

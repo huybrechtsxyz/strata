@@ -141,7 +141,7 @@ def referenced_artifact_keys(node: object) -> set[str]:
     return _referenced_keys(node, _ARTIFACT_PREFIX)
 
 
-#: The keys of the `deployment` an `output.template` reads (docs/work/argocd-on-aks.md, D5): the token keys, with
+#: The keys of the `deployment` an `output.template` reads (docs/design/argocd-on-aks.md, D5): the token keys, with
 #: the `layers.SEGMENT` entries gathered into one `layers` mapping.
 DEPLOYMENT_TEMPLATE_KEYS = (*DEPLOYMENT_TOKEN_KEYS, "layers")
 

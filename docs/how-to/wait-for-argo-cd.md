@@ -7,7 +7,9 @@ there yet.
 
 This guide adds a verify check to the GitOps step's stage that waits until Argo CD has deployed what the step pushed,
 and fails the run when it does not. It builds on [How To: Check That a Deployed App Actually Works](verify-a-deploy.md)
-and the GitOps step in [gitops-integration.md](../design/gitops-integration.md).
+and the GitOps step in [gitops-integration.md](../design/gitops-integration.md). For the whole setup, Argo CD and
+its ApplicationSet included, see [How To: Deploy to AKS with Argo CD](deploy-to-aks-with-argo-cd.md) and the design
+[argocd-on-aks.md](../design/argocd-on-aks.md).
 
 ## What the check looks at
 

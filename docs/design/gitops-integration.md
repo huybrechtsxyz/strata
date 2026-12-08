@@ -431,6 +431,9 @@ deploy-time-only" (ADR-0022 D4).
   template`/`default_output()`, reused here unchanged.
 - [remotes.md](remotes.md) — `resolve_remote()`, which reads remotes;
   this design's `push_file()` was the first primitive that writes to one.
+- [argocd-on-aks.md](argocd-on-aks.md) — a GitOps step feeding an Argo CD
+  ApplicationSet on AKS: per-deployment `output_file`, the `deployment` and
+  `outputs` template context, and the wait-for-Argo-CD verify check.
 - [docs/design/deploy-command.md](deploy-command.md) — cross-step
   outputs, whose `collect_step_outputs()` this design's `output()` method
   stays compatible with.

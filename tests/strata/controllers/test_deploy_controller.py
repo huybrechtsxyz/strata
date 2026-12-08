@@ -4304,7 +4304,7 @@ def _pinned_chart_template_solution(tmp_path: Path, *, pin: bool = True) -> Path
 
 @pytest.mark.parametrize(("pin", "expected"), [(True, "api-release api 2.0.0"), (False, "api-release api 1.0.0")])
 def test_an_output_template_reads_the_modules_as_the_version_pins_them(tmp_path: Path, _capture, pin, expected):
-    """docs/work/argocd-on-aks.md, D2 and D8: a GitOps file names the chart Argo CD installs, so a promotion (a new
+    """docs/design/argocd-on-aks.md, D2 and D8: a GitOps file names the chart Argo CD installs, so a promotion (a new
     pin) must change it."""
     root = _pinned_chart_template_solution(tmp_path, pin=pin)
     build_path = tmp_path / "build"

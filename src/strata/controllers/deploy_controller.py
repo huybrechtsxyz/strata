@@ -464,7 +464,7 @@ def _upstream_step_names(step_name: str, steps: list[ProvisioningStepModel]) -> 
 def _template_graph(graph: ResolvedWorkspaceGraph, version: VersionModel | None) -> ResolvedWorkspaceGraph:
     """`graph` as an output.template reads it: `modules` with `version`'s `charts` and `images` pins applied, and
     `version` set. A GitOps file names the chart version Argo CD installs, so it must be the pinned one, or a
-    promotion would change the version document and not the file (docs/work/argocd-on-aks.md, D2 and D8).
+    promotion would change the version document and not the file (docs/design/argocd-on-aks.md, D2 and D8).
 
     The same overlay the build gives a Helm module (`apply_version_pins()`), with `version` the deploy's own
     (`--pin` included); not logged, since the build logs the pins it applies.
@@ -477,7 +477,7 @@ def _template_graph(graph: ResolvedWorkspaceGraph, version: VersionModel | None)
 
 def _template_outputs(visible_outputs: Mapping[str, str], sensitive: Collection[str]) -> dict[str, dict[str, str]]:
     """An output.template's `outputs`: `visible_outputs` (`{"step.key": value}`) as `{step: {key: value}}`, without
-    the sensitive ones, which a rendered file would carry into a repository (docs/work/argocd-on-aks.md, D6)."""
+    the sensitive ones, which a rendered file would carry into a repository (docs/design/argocd-on-aks.md, D6)."""
     found: dict[str, dict[str, str]] = {}
     for name, value in visible_outputs.items():
         if name in sensitive:

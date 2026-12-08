@@ -802,7 +802,7 @@ def build_run(
         diagnostics.extend(pin_dropped_findings(own, version, pin_targets))
     scope_record = None if context.scope_outcome is None else context.scope_outcome.record(context.root)
     # `${deployment:KEY}` in a GitOps step's `output_file`, so each deployment of a shared workspace writes its own
-    # file (docs/work/argocd-on-aks.md, D4).
+    # file (docs/design/argocd-on-aks.md, D4).
     gitops_tokens = deployment_tokens(index, deployment, context.root, context.controller.solution)
     if dry_run:
         _step(f"would write {build_path / 'resolved.yaml'}")
@@ -910,7 +910,7 @@ def build_run(
     # Helm and Compose steps: estimated after the workload pipeline below has rendered their modules.
     container_steps: list[tuple[ProvisioningStepModel, Any]] = []
     materialised: dict[str, Path | None] = {}
-    # `outputs.STEP` in an output.template names a step this one depends on (docs/work/argocd-on-aks.md, D6).
+    # `outputs.STEP` in an output.template names a step this one depends on (docs/design/argocd-on-aks.md, D6).
     step_depends_on = {s.name: s.depends_on or [] for s in workspace.spec.execution or []}
     for step in ordered_by_depends_on(workspace.spec.execution or []):
         provisioner = find_provisioner(workspace, step.provisioner)

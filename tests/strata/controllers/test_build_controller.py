@@ -505,7 +505,7 @@ def _sidecar_output_file(build_path: Path) -> str:
 
 
 def test_build_run_resolves_deployment_tokens_in_the_gitops_output_file(tmp_path: Path):
-    """docs/work/argocd-on-aks.md, D4: each deployment of a shared workspace writes its own file."""
+    """docs/design/argocd-on-aks.md, D4: each deployment of a shared workspace writes its own file."""
     root = _gitops_solution(tmp_path, "apps/${deployment:name}/${deployment:file}")
     _write(
         root,
@@ -565,7 +565,7 @@ def test_build_run_accepts_a_template_reading_the_outputs_of_a_step_it_depends_o
 
 
 def test_build_run_rejects_a_template_reading_the_outputs_of_a_step_it_does_not_depend_on(tmp_path: Path):
-    """docs/work/argocd-on-aks.md, D6: the same scope as `${output:STEP.KEY}`."""
+    """docs/design/argocd-on-aks.md, D6: the same scope as `${output:STEP.KEY}`."""
     root = _gitops_after_infra(tmp_path, "host: {{ outputs.sync.host }}\n")
 
     with pytest.raises(UsageError, match="outputs.sync"):
