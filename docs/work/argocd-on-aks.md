@@ -18,6 +18,58 @@ What does not fit yet is scale: the GitOps step was built for one file per works
 every deployment of every customer and ring. It is a work doc because four changes to strata are still to build, and
 the Argo CD side has not been tried on a cluster.
 
+## Argo CD in short
+
+Argo CD is a Kubernetes controller that keeps a cluster in the state a git repository describes. Nobody runs
+`helm upgrade` or `kubectl apply` against the cluster: a change is a commit, and Argo CD applies it. It runs inside
+the cluster it deploys to (here, one per cluster: AK2).
+
+```mermaid
+flowchart LR
+    subgraph outside["Outside the cluster"]
+        strata["strata deploy run<br/>(pipeline)"]
+        gitops[("GitOps repo<br/>apps/…/api.yaml")]
+        acr[("ACR<br/>Helm charts")]
+    end
+    subgraph aks["AKS cluster, namespace argocd"]
+        appset["ApplicationSet controller"]
+        repo["Repo server"]
+        ctrl["Application controller"]
+        api["API server + UI"]
+        apps(["Applications"])
+    end
+    workload["Workloads<br/>(Deployments, Services, …)"]
+
+    strata -- "commits and pushes the file" --> gitops
+    appset -- "reads the files (git file generator)" --> gitops
+    appset -- "creates, updates, deletes" --> apps
+    ctrl -- "watches" --> apps
+    ctrl -- "asks for the desired manifests" --> repo
+    repo -- "clones" --> gitops
+    repo -- "pulls the chart, runs helm template" --> acr
+    ctrl -- "compares with the live state, syncs" --> workload
+    api -- "shows status, lets people sync" --> apps
+```
+
+| Part | What it does |
+| --- | --- |
+| **Application** | A Kubernetes resource saying "this chart, at this version, with these values, goes to this namespace". One per deployed thing; its status says whether the cluster matches (Synced or OutOfSync) and whether the workload works (Healthy, Progressing, Degraded). |
+| **ApplicationSet** | A template that makes Applications. A *generator* supplies the parameters: here the git file generator, one set per entry in each file matching a path pattern. A new file gives new Applications; a removed file deletes them. |
+| **AppProject** | A boundary around Applications: which repositories, clusters and namespaces they may use. Here one per tenant. |
+| **ApplicationSet controller** | Runs the ApplicationSets: reads the generators and keeps the Applications in line with them. |
+| **Repo server** | Clones the git repositories and pulls the Helm charts, and renders the manifests (`helm template`). It holds no cluster access. |
+| **Application controller** | Compares each Application's rendered manifests with what runs in the cluster, applies the difference (a *sync*), and reports sync and health. With *self-heal* it undoes hand changes in the cluster; with *prune* it deletes what is no longer in git. |
+| **API server and UI** | The web UI, CLI and API: status, history, diffs, and a manual sync for an Application that does not sync by itself. Access through SSO and Argo CD's own RBAC. |
+
+What changes for a team used to strata's `helm` steps:
+
+- **When things happen.** Argo CD notices a commit on its next poll (every three minutes by default) or at once when
+  the git server sends a webhook. A push is not a deploy: the deploy happens after it, which is why D1 waits.
+- **No Helm releases.** Argo CD renders the chart and applies the manifests itself, so `helm list` shows nothing and
+  `helm rollback` does not apply; history and rollback are Argo CD's (and, here, strata's pins: D8).
+- **Drift is corrected.** A `kubectl edit` in the cluster is reverted by self-heal. A fix goes through the solution
+  repository, like any other change.
+
 ## Decided
 
 - **AK1. Strata leads every deploy.** One `strata deploy run` per deployment applies Terraform for Azure, pushes the
