@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Workspace (kind: workspace) &mdash; strata 2.17.0 documentation</title>
+  <title>Workspace (kind: workspace) &mdash; strata 2.18.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9c9fbf8"></script>
+      <script src="../_static/documentation_options.js?v=5fda547c"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -61,6 +61,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/composite-variable-fragments.html">How To: Compose One Variable’s Value From Several Files (Per-Customer/Per-Ring Fragments)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/declare-subnets.html">How To: Declare subnets by size and create them where they belong</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-to-aks-with-argo-cd.html">How To: Deploy to AKS with Argo CD</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
@@ -73,6 +74,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/share-version-pins-across-workspaces.html">How To: Share version pins between products in one ring</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/structured-properties-with-attributeconfig.html">How To: Model your own structured data in <code class="docutils literal notranslate"><span class="pre">properties</span></code> and enforce its shape</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/verify-a-deploy.html">How To: Check That a Deployed App Actually Works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/wait-for-argo-cd.html">How To: Wait for Argo CD After a GitOps Push</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Configuration Files:</span></p>
 <ul class="current">
@@ -95,6 +97,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#moving-a-deployment-from-terraform-to-opentofu">Moving a deployment from Terraform to OpenTofu</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="#output-template">Output template</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#script-provisioner">Script provisioner</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#output-store">Output store</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#image-tag-policy">Image tag policy</a></li>
@@ -340,9 +343,16 @@ deployment’s environment:</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">${deployment:docker_context}</span></code></p></td>
 <td><p>the deployment’s <code class="docutils literal notranslate"><span class="pre">spec.docker_context</span></code></p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">${deployment:file}</span></code></p></td>
+<td><p>the name of the deployment’s file, such as <code class="docutils literal notranslate"><span class="pre">api.yaml</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">${deployment:layers.SEGMENT}</span></code></p></td>
+<td><p>what the deployment’s folder gives segment <code class="docutils literal notranslate"><span class="pre">SEGMENT</span></code> of its <code class="docutils literal notranslate"><span class="pre">spec.paths</span></code> convention</p></td>
+</tr>
 </tbody>
 </table>
-<p><code class="docutils literal notranslate"><span class="pre">${deployment:tenant}</span></code> on a deployment that has no tenant is an error (likewise a context it does not set) (<code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> reports it, and so does
+<p><code class="docutils literal notranslate"><span class="pre">${deployment:tenant}</span></code> on a deployment that has no tenant is an error (likewise a context it does not set, or a
+segment its folder does not give) (<code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> reports it, and so does
 <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code>), not an empty string. Any other key, such as <code class="docutils literal notranslate"><span class="pre">${deployment:workspace}</span></code>, is rejected too. A
 <code class="docutils literal notranslate"><span class="pre">partial:</span> <span class="pre">true</span></code> base is not judged: only the deployment that extends it is.</p>
 <p>One rule for every deployment (Azure blob), with deployments <code class="docutils literal notranslate"><span class="pre">prd-contoso</span></code> and <code class="docutils literal notranslate"><span class="pre">prd-acme</span></code>:</p>
@@ -444,6 +454,47 @@ Terraform version; state written by a Terraform newer than the one OpenTofu fork
 again after changing the tool.</p></li>
 </ol>
 </section>
+</section>
+<section id="output-template">
+<h2>Output template<a class="headerlink" href="#output-template" title="Link to this heading"></a></h2>
+<p>A provisioner’s <code class="docutils literal notranslate"><span class="pre">output.template</span></code> is a Jinja2 file <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> renders into the step’s directory instead of the
+tool’s own projection; a GitOps step (<code class="docutils literal notranslate"><span class="pre">argocd</span></code>, <code class="docutils literal notranslate"><span class="pre">flux</span></code>) pushes it. <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> checks every name it reads. It
+reads:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Name</p></th>
+<th class="head"><p>Holds</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">variables</span></code>, <code class="docutils literal notranslate"><span class="pre">flags</span></code>, <code class="docutils literal notranslate"><span class="pre">secrets</span></code></p></td>
+<td><p>the resolved values the workspace declares, by key</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">properties</span></code>, <code class="docutils literal notranslate"><span class="pre">custom</span></code></p></td>
+<td><p>the deployment’s merged blocks</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">graph</span></code>, <code class="docutils literal notranslate"><span class="pre">provisioner</span></code></p></td>
+<td><p>the resolved workspace and this provisioner; <code class="docutils literal notranslate"><span class="pre">graph.modules</span></code> (by name) as the deployment’s version pins them, so <code class="docutils literal notranslate"><span class="pre">module.spec.source.chart_version</span></code> is the pinned chart</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">deployment</span></code></p></td>
+<td><p>the deployment being run: <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">kube_context</span></code>, <code class="docutils literal notranslate"><span class="pre">docker_context</span></code>, <code class="docutils literal notranslate"><span class="pre">file</span></code> and <code class="docutils literal notranslate"><span class="pre">layers</span></code> (<code class="docutils literal notranslate"><span class="pre">{segment:</span> <span class="pre">value}</span></code>), the same values as the <a class="reference internal" href="#terraform-backend"><code class="docutils literal notranslate"><span class="pre">${deployment:KEY}</span></code> tokens</a>. A key the deployment does not set is absent, so reading it fails the render as the token fails; allow one with <code class="docutils literal notranslate"><span class="pre">deployment.get('tenant',</span> <span class="pre">'')</span></code> or <code class="docutils literal notranslate"><span class="pre">'tenant'</span> <span class="pre">in</span> <span class="pre">deployment</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outputs</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{step:</span> <span class="pre">{key:</span> <span class="pre">value}}</span></code>: the outputs of the steps this one depends on, directly or not, as <code class="docutils literal notranslate"><span class="pre">${output:STEP.KEY}</span></code> reads them; sensitive outputs are left out</p></td>
+</tr>
+</tbody>
+</table>
+<p><code class="docutils literal notranslate"><span class="pre">outputs.STEP</span></code> naming a step this one does not depend on fails <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code>. A GitOps step’s template may not
+read <code class="docutils literal notranslate"><span class="pre">secrets</span></code> (<code class="docutils literal notranslate"><span class="pre">gitops_template_reads_secrets</span></code>): the file is pushed to a repository. Let the workload read the
+secret from the cluster instead (an ExternalSecret, or a Secret an earlier step creates) and put only its name
+in the file. For a Helm chart Argo CD deploys
+after Terraform made its database:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># templates/api-values.yaml.j2, for a step with depends_on: [infra]</span>
+<span class="nt">ring</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{{</span><span class="w"> </span><span class="nv">deployment.layers.ring</span><span class="w"> </span><span class="p p-Indicator">}}</span>
+<span class="nt">database</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{{</span><span class="w"> </span><span class="nv">outputs.infra.db_host</span><span class="w"> </span><span class="p p-Indicator">}}</span>
+</pre></div>
+</div>
 </section>
 <section id="script-provisioner">
 <h2>Script provisioner<a class="headerlink" href="#script-provisioner" title="Link to this heading"></a></h2>

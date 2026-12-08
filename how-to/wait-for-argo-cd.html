@@ -1,0 +1,321 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="../">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How To: Wait for Argo CD After a GitOps Push &mdash; strata 2.18.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
+      <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+
+  
+      <script src="../_static/jquery.js?v=5d32c60e"></script>
+      <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="../_static/documentation_options.js?v=5fda547c"></script>
+      <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
+      <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../_static/copybutton.js?v=f281be69"></script>
+    <script src="../_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="Configuration Files" href="../config/readme.html" />
+    <link rel="prev" title="How To: Check That a Deployed App Actually Works" href="verify-a-deploy.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="../index.html" class="icon icon-home">
+            strata
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Getting Started:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../README.html">strata</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../GLOSSARY.html">Strata Glossary</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How-To Guides:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="aikido-safe-chain.html">How To: Install strata in a pipeline that uses Aikido Safe Chain</a></li>
+<li class="toctree-l1"><a class="reference internal" href="azure-certificates.html">How To: Get a TLS Certificate onto an Azure Application Gateway / WAF</a></li>
+<li class="toctree-l1"><a class="reference internal" href="azure-private-dns-zones.html">How To: Model Azure Private DNS Zones (VNet Links + Externally-Owned Zones)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="catch-secrets-declared-as-variables.html">How To: Catch secrets declared as variables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ci-deploy-pipeline.html">How To: Run strata in a CI pipeline</a></li>
+<li class="toctree-l1"><a class="reference internal" href="composite-variable-fragments.html">How To: Compose One Variable’s Value From Several Files (Per-Customer/Per-Ring Fragments)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="declare-subnets.html">How To: Declare subnets by size and create them where they belong</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-to-aks-with-argo-cd.html">How To: Deploy to AKS with Argo CD</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
+<li class="toctree-l1"><a class="reference internal" href="generate-per-instance-terraform-blocks.html">How To: Generate Repeated Per-Instance Terraform Blocks (Providers/Modules) From One Composite Value</a></li>
+<li class="toctree-l1"><a class="reference internal" href="migrate-v1-workspace-topology-provisioning.html">How To: Migrate a v1 <code class="docutils literal notranslate"><span class="pre">workspace.yaml</span></code> (Topology/Provisioning Decoupling)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="parameterised-deployment-bases.html">How To: Write one deployment base for many spokes with parameter sets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sbom-generation.html">How To: Use the SBOM (CycloneDX)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="script-provisioner.html">How To: Run a Script as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">script</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security-gates.html">How To: Gate deploys on security findings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="share-version-pins-across-workspaces.html">How To: Share version pins between products in one ring</a></li>
+<li class="toctree-l1"><a class="reference internal" href="structured-properties-with-attributeconfig.html">How To: Model your own structured data in <code class="docutils literal notranslate"><span class="pre">properties</span></code> and enforce its shape</a></li>
+<li class="toctree-l1"><a class="reference internal" href="verify-a-deploy.html">How To: Check That a Deployed App Actually Works</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">How To: Wait for Argo CD After a GitOps Push</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#what-the-check-looks-at">What the check looks at</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#label-the-applications-with-their-deployment">1. Label the Applications with their deployment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#copy-the-check-into-the-solution">2. Copy the check into the solution</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#add-the-check-to-the-gitops-step-s-stage">3. Add the check to the GitOps step’s stage</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#deploy">4. Deploy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#production-with-manual-sync">5. Production with manual sync</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#after-a-destroy">6. After a destroy</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Configuration Files:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../config/readme.html">Configuration Files</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/solution.html">Solution (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">solution</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/configuration.html">Configuration (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">configuration</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/provider.html">Provider (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">provider</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/providerconfig.html">ProviderConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">providerconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/resource.html">Resource (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">resource</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/network.html">Network (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">network</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/firewall.html">Firewall (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">firewall</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/dns.html">DNS (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/topologyconfig.html">TopologyConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">topologyconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/attributeconfig.html">AttributeConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">attributeconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/workspace.html">Workspace (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">workspace</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/module.html">Module (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">module</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/namespace.html">Namespace (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">namespace</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/tenant.html">Tenant (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">tenant</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/environment.html">Environment (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">environment</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/deployment.html">Deployment (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">deployment</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/version.html">Version (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">version</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/artifact.html">Artifact (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">artifact</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/asset.html">Asset (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">asset</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/parameterset.html">Parameter set (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">parameterset</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/integration.html">Integration (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">integration</span></code>)</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Integrations:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/README.html">Integrations — How to Configure Each One</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/infisical.html">Infisical (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">infisical</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/azure-keyvault.html">Azure Key Vault (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">azure-keyvault</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/azure-appconfig.html">Azure App Configuration (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">azure-appconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/git.html">Git (<code class="docutils literal notranslate"><span class="pre">capabilities:</span> <span class="pre">[sources]</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/chart-registries.html">Chart registries (<code class="docutils literal notranslate"><span class="pre">capabilities:</span> <span class="pre">[sources]</span></code>)</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../index.html">strata</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="../index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">How To: Wait for Argo CD After a GitOps Push</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="../_sources/how-to/wait-for-argo-cd.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="how-to-wait-for-argo-cd-after-a-gitops-push">
+<h1>How To: Wait for Argo CD After a GitOps Push<a class="headerlink" href="#how-to-wait-for-argo-cd-after-a-gitops-push" title="Link to this heading"></a></h1>
+<p>A GitOps step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">argocd</span></code>) succeeds once its file is pushed. Argo CD deploys it later: the ApplicationSet reads the
+new commit, regenerates the Applications, and each one syncs its chart. A <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> that stops at the push reports
+success for a release that may never come up, and the next step (Ansible, say) runs against a cluster that is not
+there yet.</p>
+<p>This guide adds a verify check to the GitOps step’s stage that waits until Argo CD has deployed what the step pushed,
+and fails the run when it does not. It builds on <a class="reference internal" href="verify-a-deploy.html"><span class="std std-doc">How To: Check That a Deployed App Actually Works</span></a>
+and the GitOps step in <span class="xref myst">gitops-integration.md</span>. For the whole setup, Argo CD and
+its ApplicationSet included, see <a class="reference internal" href="deploy-to-aks-with-argo-cd.html"><span class="std std-doc">How To: Deploy to AKS with Argo CD</span></a> and the design
+<span class="xref myst">argocd-on-aks.md</span>.</p>
+<section id="what-the-check-looks-at">
+<h2>What the check looks at<a class="headerlink" href="#what-the-check-looks-at" title="Link to this heading"></a></h2>
+<p>Argo CD’s <code class="docutils literal notranslate"><span class="pre">status.sync.revision</span></code> cannot answer this. An Application whose chart comes from a Helm repository reports
+the chart’s version there, not the GitOps commit, and right after the push it is still <code class="docutils literal notranslate"><span class="pre">Synced</span></code> and <code class="docutils literal notranslate"><span class="pre">Healthy</span></code> at the
+old chart: the ApplicationSet has not regenerated it yet.</p>
+<p>So the check reads the file the step pushed, at the commit it pushed, and for each entry requires an Application that:</p>
+<ol class="arabic simple">
+<li><p>carries the entry’s chart (<code class="docutils literal notranslate"><span class="pre">repo</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">version</span></code>) and <code class="docutils literal notranslate"><span class="pre">values</span></code>, so the ApplicationSet has applied the commit;</p></li>
+<li><p>is <code class="docutils literal notranslate"><span class="pre">Synced</span></code> by a comparison made against that source, values included (<code class="docutils literal notranslate"><span class="pre">status.sync.comparedTo</span></code>): a <code class="docutils literal notranslate"><span class="pre">Synced</span></code>
+left from before the push says nothing about the new values. No sync operation may still be running;</p></li>
+<li><p>is <code class="docutils literal notranslate"><span class="pre">Healthy</span></code>.</p></li>
+</ol>
+<p>An Application labelled with the deployment that no entry names any more must be gone. After a <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">destroy</span></code> it
+passes once no Application of the deployment is left.</p>
+</section>
+<section id="label-the-applications-with-their-deployment">
+<span id="1-label-the-applications-with-their-deployment"></span><h2>1. Label the Applications with their deployment<a class="headerlink" href="#label-the-applications-with-their-deployment" title="Link to this heading"></a></h2>
+<p>The check finds a deployment’s Applications by the label <code class="docutils literal notranslate"><span class="pre">strata/deployment</span></code>. Add it to the ApplicationSet’s
+template; the GitOps file’s entries carry <code class="docutils literal notranslate"><span class="pre">deployment</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="w">  </span><span class="nt">template</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">metadata</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s">'{{</span><span class="nv"> </span><span class="s">.deployment</span><span class="nv"> </span><span class="s">}}-{{</span><span class="nv"> </span><span class="s">.name</span><span class="nv"> </span><span class="s">}}'</span>
+<span class="w">      </span><span class="nt">labels</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">strata/deployment</span><span class="p">:</span><span class="w"> </span><span class="s">'{{</span><span class="nv"> </span><span class="s">.deployment</span><span class="nv"> </span><span class="s">}}'</span>
+<span class="w">        </span><span class="nt">strata/tenant</span><span class="p">:</span><span class="w"> </span><span class="s">'{{</span><span class="nv"> </span><span class="s">.tenant</span><span class="nv"> </span><span class="s">}}'</span>
+<span class="w">        </span><span class="nt">strata/ring</span><span class="p">:</span><span class="w"> </span><span class="s">'{{</span><span class="nv"> </span><span class="s">.ring</span><span class="nv"> </span><span class="s">}}'</span>
+</pre></div>
+</div>
+</section>
+<section id="copy-the-check-into-the-solution">
+<span id="2-copy-the-check-into-the-solution"></span><h2>2. Copy the check into the solution<a class="headerlink" href="#copy-the-check-into-the-solution" title="Link to this heading"></a></h2>
+<p>Copy <a class="reference download internal" download="" href="../_downloads/07ff04a987f84d36a5c6dffecc677ec6/argocd_synced.py"><span class="xref download myst"><code class="docutils literal notranslate"><span class="pre">examples/argocd/checks/argocd_synced.py</span></code></span></a> to
+<code class="docutils literal notranslate"><span class="pre">checks/argocd_synced.py</span></code> in the solution. It needs Python 3.10 or later, <code class="docutils literal notranslate"><span class="pre">git</span></code>, <code class="docutils literal notranslate"><span class="pre">kubectl</span></code>, and PyYAML to read a YAML
+file; the Python that runs strata has PyYAML.</p>
+<p>The pipeline’s identity needs read access to Applications in the cluster’s Argo CD namespace, for example:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rbac.authorization.k8s.io/v1</span>
+<span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Role</span>
+<span class="nt">metadata</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">strata-read-applications</span>
+<span class="w">  </span><span class="nt">namespace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">argocd</span>
+<span class="nt">rules</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">apiGroups</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">argoproj.io</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">resources</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">applications</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">verbs</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">get</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">list</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>Strata itself gets no cluster access: the check runs with the pipeline’s <code class="docutils literal notranslate"><span class="pre">kubectl</span></code> credentials, as any verify check
+does.</p>
+</section>
+<section id="add-the-check-to-the-gitops-step-s-stage">
+<span id="3-add-the-check-to-the-gitops-steps-stage"></span><h2>3. Add the check to the GitOps step’s stage<a class="headerlink" href="#add-the-check-to-the-gitops-step-s-stage" title="Link to this heading"></a></h2>
+<p>With the GitOps step named <code class="docutils literal notranslate"><span class="pre">apps</span></code> and the pipeline’s checkout of the GitOps repository at <code class="docutils literal notranslate"><span class="pre">repos/gitops-config</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">stages</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">apps</span>
+<span class="w">      </span><span class="nt">verify</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">initial_delay</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">30</span><span class="w">        </span><span class="c1"># Argo CD polls git every 3 minutes unless a webhook tells it sooner</span>
+<span class="w">        </span><span class="nt">period</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">15</span>
+<span class="w">        </span><span class="nt">failure_threshold</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40</span><span class="w">    </span><span class="c1"># about 10 minutes</span>
+<span class="w">        </span><span class="nt">checks</span><span class="p">:</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">argo-cd-deployed</span>
+<span class="w">            </span><span class="nt">exit_codes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">monitoring</span>
+<span class="w">            </span><span class="nt">run</span><span class="p">:</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">python</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">checks/argocd_synced.py</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--deployment</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${deployment:name}</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--context</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${deployment:kube_context}</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--commit</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${output:apps.commit_sha}</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--file</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${output:apps.remote_path}</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">--repo</span>
+<span class="w">              </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">repos/gitops-config</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">argo-cd-removed</span>
+<span class="w">            </span><span class="nt">when</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">destroy</span><span class="p p-Indicator">]</span>
+<span class="w">            </span><span class="nt">exit_codes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">monitoring</span>
+<span class="w">            </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">python</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">checks/argocd_synced.py</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">--deployment</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"${deployment:name}"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">--context</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"${deployment:kube_context}"</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">${output:apps.commit_sha}</span></code> and <code class="docutils literal notranslate"><span class="pre">${output:apps.remote_path}</span></code> are the GitOps step’s outputs: the commit it pushed
+and the file, as <code class="docutils literal notranslate"><span class="pre">output_file</span></code> resolved for this deployment.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--repo</span></code> is any checkout of the GitOps repository; the check fetches when the commit is not in it yet. On a <code class="docutils literal notranslate"><span class="pre">path</span></code>
+remote it is the remote’s <code class="docutils literal notranslate"><span class="pre">path</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--context</span></code> needs <code class="docutils literal notranslate"><span class="pre">spec.kube_context</span></code> on the deployment; leave the two arguments out to use <code class="docutils literal notranslate"><span class="pre">kubectl</span></code>’s current
+context.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--namespace</span></code> (default <code class="docutils literal notranslate"><span class="pre">argocd</span></code>) and <code class="docutils literal notranslate"><span class="pre">--name-template</span></code> (default <code class="docutils literal notranslate"><span class="pre">{deployment}-{name}</span></code>, as the ApplicationSet names
+them) follow your Argo CD install.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">exit_codes:</span> <span class="pre">monitoring</span></code>: 0 passes, 2 means not there yet and is retried, 3 means the check cannot tell (<code class="docutils literal notranslate"><span class="pre">kubectl</span></code>
+or <code class="docutils literal notranslate"><span class="pre">git</span></code> failed) and follows <code class="docutils literal notranslate"><span class="pre">on_unknown</span></code>.</p></li>
+</ul>
+<p>Run <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code>: it reports the script missing (<code class="docutils literal notranslate"><span class="pre">verify_script_missing</span></code>) and a token the deployment cannot
+give.</p>
+</section>
+<section id="deploy">
+<span id="4-deploy"></span><h2>4. Deploy<a class="headerlink" href="#deploy" title="Link to this heading"></a></h2>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>strata<span class="w"> </span>deploy<span class="w"> </span>run<span class="w"> </span>api-prd<span class="w"> </span>--force
+<span class="go">  deployed step 'apps' via ArgoCDIntegration</span>
+<span class="go">  verify step 'apps': waiting 30s before the first check</span>
+<span class="go">  verify step 'apps': check 'argo-cd-deployed' attempt 1 fail: 0/2 Applications deployed; api-prd-api: targetRevision is '1.9.0', not '2.0.0' yet; ...</span>
+<span class="go">  verify step 'apps': check 'argo-cd-deployed' attempt 9 fail: 1/2 Applications deployed; api-prd-worker: it is Progressing</span>
+<span class="go">  verify step 'apps': check 'argo-cd-deployed' pass after 11 attempt(s): 2 Application(s) synced and healthy for deployment 'api-prd'</span>
+<span class="go">  deployed step 'config' via AnsibleIntegration</span>
+</pre></div>
+</div>
+<p>The steps after <code class="docutils literal notranslate"><span class="pre">apps</span></code> run only once Argo CD has deployed it. When the attempts run out the run stops with
+<code class="docutils literal notranslate"><span class="pre">verify_check_failed</span></code>, exits 3, and its audit record is <code class="docutils literal notranslate"><span class="pre">partial</span></code>: the file was pushed, and the record says Argo CD
+did not deploy it. Nothing is rolled back; Argo CD keeps trying.</p>
+</section>
+<section id="production-with-manual-sync">
+<span id="5-production-with-manual-sync"></span><h2>5. Production with manual sync<a class="headerlink" href="#production-with-manual-sync" title="Link to this heading"></a></h2>
+<p>When Argo CD does not sync production by itself, nobody syncs during the run and the check would time out. Either
+let it report without failing:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="w">      </span><span class="nt">verify</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">enforcement</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">warn</span>
+</pre></div>
+</div>
+<p>or deploy production with <code class="docutils literal notranslate"><span class="pre">--no-verify</span></code> and run <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">verify</span> <span class="pre">api-prd</span></code> after the sync. <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">verify</span></code> reads
+the step’s outputs from the workspace’s <code class="docutils literal notranslate"><span class="pre">output_store</span></code>, so the workspace needs one.</p>
+</section>
+<section id="after-a-destroy">
+<span id="6-after-a-destroy"></span><h2>6. After a destroy<a class="headerlink" href="#after-a-destroy" title="Link to this heading"></a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">destroy</span></code> removes the deployment’s file; the ApplicationSet then deletes its Applications. The
+<code class="docutils literal notranslate"><span class="pre">argo-cd-removed</span></code> check (<code class="docutils literal notranslate"><span class="pre">when:</span> <span class="pre">[destroy]</span></code>) waits until none is left. It reads no <code class="docutils literal notranslate"><span class="pre">${output:}</span></code>, so it needs no
+<code class="docutils literal notranslate"><span class="pre">output_store</span></code>: a destroy check’s outputs come from the store, read before the first step is destroyed. Whether the workload goes with them depends on the
+ApplicationSet (<code class="docutils literal notranslate"><span class="pre">preserveResourcesOnDeletion</span></code>) and the Applications’ finalizers, not on strata.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="verify-a-deploy.html" class="btn btn-neutral float-left" title="How To: Check That a Deployed App Actually Works" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="../config/readme.html" class="btn btn-neutral float-right" title="Configuration Files" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2026, Huybrechts XYZ.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

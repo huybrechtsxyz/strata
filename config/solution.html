@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Solution (kind: solution) &mdash; strata 2.17.0 documentation</title>
+  <title>Solution (kind: solution) &mdash; strata 2.18.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9c9fbf8"></script>
+      <script src="../_static/documentation_options.js?v=5fda547c"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -61,6 +61,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/composite-variable-fragments.html">How To: Compose One Variable’s Value From Several Files (Per-Customer/Per-Ring Fragments)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/declare-subnets.html">How To: Declare subnets by size and create them where they belong</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-to-aks-with-argo-cd.html">How To: Deploy to AKS with Argo CD</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
@@ -73,6 +74,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/share-version-pins-across-workspaces.html">How To: Share version pins between products in one ring</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/structured-properties-with-attributeconfig.html">How To: Model your own structured data in <code class="docutils literal notranslate"><span class="pre">properties</span></code> and enforce its shape</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/verify-a-deploy.html">How To: Check That a Deployed App Actually Works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/wait-for-argo-cd.html">How To: Wait for Argo CD After a GitOps Push</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Configuration Files:</span></p>
 <ul class="current">
@@ -295,8 +297,26 @@ pushes, and <code class="docutils literal notranslate"><span class="pre">deploy<
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">gitops_output_overlaps_source</span></code> (warning)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">output_file</span></code> inside a <code class="docutils literal notranslate"><span class="pre">source_path</span></code> the build takes from that remote</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gitops_output_file_token_unsupported</span></code></p></td>
+<td><p>A token other than <code class="docutils literal notranslate"><span class="pre">${deployment:KEY}</span></code> in <code class="docutils literal notranslate"><span class="pre">output_file</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">gitops_output_file_shared</span></code></p></td>
+<td><p>Two deployments (or steps) write the same file of one remote, once <code class="docutils literal notranslate"><span class="pre">output_file</span></code>’s tokens are resolved</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gitops_template_reads_secrets</span></code></p></td>
+<td><p>The step’s <code class="docutils literal notranslate"><span class="pre">output.template</span></code> reads <code class="docutils literal notranslate"><span class="pre">secrets</span></code>: the pushed file would keep the value in the repository’s history</p></td>
+</tr>
 </tbody>
 </table>
+<p>A workspace is shared by its deployments, so <code class="docutils literal notranslate"><span class="pre">output_file</span></code> takes
+<a class="reference internal" href="workspace.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">${deployment:KEY}</span></code> tokens</span></a> to give each one its own file. <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> resolves them when it
+prepares the step. With deployments under <code class="docutils literal notranslate"><span class="pre">deploy/{region}/{ring}/</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">gitops</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">remote</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gitops-config</span>
+<span class="w">  </span><span class="nt">output_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">apps/${deployment:layers.region}/${deployment:layers.ring}/${deployment:file}</span>
+<span class="w">  </span><span class="c1"># deploy/eu/prd/api.yaml writes apps/eu/prd/api.yaml</span>
+</pre></div>
+</div>
 </section>
 <section id="documents-in-other-repositories">
 <h2>Documents in other repositories<a class="headerlink" href="#documents-in-other-repositories" title="Link to this heading"></a></h2>

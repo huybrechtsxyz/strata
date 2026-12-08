@@ -173,8 +173,11 @@ deployment's environment:
 | `${deployment:tenant}` | the deployment's `spec.tenant`, from the deployment or a base |
 | `${deployment:kube_context}` | the deployment's `spec.kube_context` |
 | `${deployment:docker_context}` | the deployment's `spec.docker_context` |
+| `${deployment:file}` | the name of the deployment's file, such as `api.yaml` |
+| `${deployment:layers.SEGMENT}` | what the deployment's folder gives segment `SEGMENT` of its `spec.paths` convention |
 
-`${deployment:tenant}` on a deployment that has no tenant is an error (likewise a context it does not set) (`strata validate` reports it, and so does
+`${deployment:tenant}` on a deployment that has no tenant is an error (likewise a context it does not set, or a
+segment its folder does not give) (`strata validate` reports it, and so does
 `deploy run`), not an empty string. Any other key, such as `${deployment:workspace}`, is rejected too. A
 `partial: true` base is not judged: only the deployment that extends it is.
 
@@ -282,6 +285,33 @@ State backends and the state format are shared, so `backend` does not change.
    Terraform version; state written by a Terraform newer than the one OpenTofu forked from is worth checking there.
 4. Do not apply a saved plan across the switch: a `.tfplan` written by `terraform` cannot be applied by `tofu`. Plan
    again after changing the tool.
+
+## Output template
+
+A provisioner's `output.template` is a Jinja2 file `deploy run` renders into the step's directory instead of the
+tool's own projection; a GitOps step (`argocd`, `flux`) pushes it. `build run` checks every name it reads. It
+reads:
+
+| Name | Holds |
+| --- | --- |
+| `variables`, `flags`, `secrets` | the resolved values the workspace declares, by key |
+| `properties`, `custom` | the deployment's merged blocks |
+| `graph`, `provisioner` | the resolved workspace and this provisioner; `graph.modules` (by name) as the deployment's version pins them, so `module.spec.source.chart_version` is the pinned chart |
+| `deployment` | the deployment being run: `name`, `tenant`, `kube_context`, `docker_context`, `file` and `layers` (`{segment: value}`), the same values as the [`${deployment:KEY}` tokens](#terraform-backend). A key the deployment does not set is absent, so reading it fails the render as the token fails; allow one with `deployment.get('tenant', '')` or `'tenant' in deployment` |
+| `outputs` | `{step: {key: value}}`: the outputs of the steps this one depends on, directly or not, as `${output:STEP.KEY}` reads them; sensitive outputs are left out |
+
+`outputs.STEP` naming a step this one does not depend on fails `build run`. A GitOps step's template may not
+read `secrets` (`gitops_template_reads_secrets`): the file is pushed to a repository. Let the workload read the
+secret from the cluster instead (an ExternalSecret, or a Secret an earlier step creates) and put only its name
+in the file. For a Helm chart Argo CD deploys
+after Terraform made its database:
+
+```yaml
+# templates/api-values.yaml.j2, for a step with depends_on: [infra]
+ring: {{ deployment.layers.ring }}
+database:
+  host: {{ outputs.infra.db_host }}
+```
 
 ## Script provisioner
 

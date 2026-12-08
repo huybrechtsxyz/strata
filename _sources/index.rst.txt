@@ -22,6 +22,7 @@ strata-v2
    how-to/composite-variable-fragments
    how-to/declare-subnets
    how-to/deploy-run-streaming
+   how-to/deploy-to-aks-with-argo-cd
    how-to/deployment-handover
    how-to/environment-and-tenant-bases
    how-to/find-what-uses-a-document
@@ -34,6 +35,7 @@ strata-v2
    how-to/share-version-pins-across-workspaces
    how-to/structured-properties-with-attributeconfig
    how-to/verify-a-deploy
+   how-to/wait-for-argo-cd
 
 .. toctree::
    :maxdepth: 1
