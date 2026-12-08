@@ -4567,6 +4567,42 @@ def test_the_token_map_carries_the_file_and_the_layers_of_the_convention(tmp_pat
     assert tokens["deployment:name"] == "prd-deployment"
 
 
+_ZONE_PATH_CONVENTION = """    - name: zone-path
+      scope: "deploy/**"
+      pattern: "deploy/{zone}/{stage}"
+"""
+
+
+def test_the_layers_follow_the_convention_a_base_names_through_extends(tmp_path):
+    """Two conventions match `deploy/eu/prd/`; without `follows` the first (`region-path`) wins. The base's
+    `layers.follows: zone-path` reaches the deployment through `extends`, so `zone` and `stage` are its layers, in
+    `validate` and in the token map alike."""
+    from strata.controllers.semantic_checks import deployment_tokens
+    from strata.controllers.value_controller import resolve_deployment
+    from strata.models.common_models import PlatformKind
+
+    root = _layered_backend_solution(tmp_path, "${deployment:layers.zone}/${deployment:layers.stage}.tfstate")
+    _append_paths_config(root, _ZONE_PATH_CONVENTION)  # a second entry under the same `paths:`
+    _partial_base(root, "zone-base", "  layers:\n    follows: zone-path\n")
+    child = root / "deploy/eu/prd/api.yaml"
+    text = child.read_text(encoding="utf-8")
+    child.write_text(text.replace("spec:\n", "spec:\n  extends: zone-base\n", 1), encoding="utf-8")
+
+    context = _resolve(root)
+    assert context.ok, context.diagnostics.messages()
+
+    index = context.controller.index
+    entry = index.get(PlatformKind.DEPLOYMENT, "prd-deployment")
+    assert entry is not None
+    as_written = deployment_tokens(index, entry.model, context.root, context.controller.solution)
+    assert "deployment:layers.zone" not in as_written  # it follows nothing itself: the first match, region-path
+
+    resolved = resolve_deployment(context, "prd-deployment")  # what build run and deploy run use
+    tokens = deployment_tokens(index, resolved, context.root, context.controller.solution)
+    assert tokens["deployment:layers.zone"] == "eu"
+    assert tokens["deployment:layers.stage"] == "prd"
+
+
 def test_a_segment_the_convention_does_not_give_is_caught(tmp_path):
     context = _resolve(_layered_backend_solution(tmp_path, "${deployment:layers.zone}.tfstate"))
     assert not context.ok
