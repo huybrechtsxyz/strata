@@ -17,6 +17,9 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   of a shared workspace writes its own file: `apps/${deployment:layers.ring}/${deployment:file}` mirrors
   `deploy/` in the GitOps repository. Another kind of token there is an error
   (`gitops_output_file_token_unsupported`).
+- **Wait for Argo CD after a GitOps push**: a verify check (`examples/argocd/checks/argocd_synced.py`) and the
+  how-to `docs/how-to/wait-for-argo-cd.md`. The GitOps step's stage waits until every Application carries the
+  pushed chart and values and is synced and healthy, so the steps after it start on a deployed release.
 - **An `output.template` reads `deployment` and `outputs`.** `deployment` is the deployment being run (`name`,
   `tenant`, `kube_context`, `docker_context`, `file`, `layers`); `outputs` the outputs of the steps it depends on,
   `{{ outputs.STEP.KEY }}`, without the sensitive ones. `build run` rejects a step it does not depend on.

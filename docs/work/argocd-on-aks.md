@@ -87,13 +87,12 @@ What changes for a team used to strata's `helm` steps:
 
 ### D1. One deploy run
 
-A deployment's workspace orders four steps with `depends_on`:
+A deployment's workspace orders three steps with `depends_on`, and the `apps` stage waits for Argo CD:
 
 | Step | Tool | Does | Hands on |
 | --- | --- | --- | --- |
 | `infra` | `terraform` | AKS, ACR, Key Vault, managed identities, DNS | its outputs: Key Vault name, identity client IDs, ingress IP |
-| `apps` | `argocd` | renders the deployment's file and pushes it | the commit SHA (the step's existing output) |
-| `synced` | `script` | waits until the Applications are synced at that commit and healthy | nothing |
+| `apps` | `argocd` | renders the deployment's file and pushes it; its verify check waits until Argo CD deployed it | the commit SHA and file path (the step's existing outputs) |
 | `config` | `ansible` | everything outside Azure and Kubernetes | nothing |
 
 ```yaml
@@ -109,21 +108,21 @@ spec:
         output_file: apps/hubs/${deployment:layers.hub}/${deployment:layers.spoke}/${deployment:layers.project}/${deployment:layers.ring}/${deployment:file}
       output:
         template: templates/argo-apps.yaml.j2
-    - name: synced
-      tool: script
     - name: config
       tool: ansible
   execution:
     - {name: infra, provisioner: infra, scope: infra}
     - {name: apps, provisioner: apps, depends_on: [infra]}
-    - {name: synced, provisioner: synced, depends_on: [apps]}
-    - {name: config, provisioner: config, depends_on: [synced]}
+    - {name: config, provisioner: config, depends_on: [apps]}
 ```
 
-**Why the wait is a step.** A push returns as soon as git has the commit; Argo CD syncs on its next poll or webhook.
-Ansible often needs the application running (a migration, a registration), so `config` must not start before the
-sync. Post-deploy verification ([post-deploy-verification.md](../design/post-deploy-verification.md)) runs after
-every step, too late for that.
+**Why the wait is a verify check.** A push returns as soon as git has the commit; Argo CD syncs on its next poll or
+webhook. Ansible often needs the application running (a migration, a registration), so `config` must not start
+before the sync. A stage's verify block ([post-deploy-verification.md](../design/post-deploy-verification.md))
+runs right after its own step and stops the later ones when it fails, which is what the wait needs, with the
+retries, timeout, `enforcement`, `--no-verify`, `deploy verify` and destroy checks already built. The first
+draft made the wait a `script` step, on the mistaken reading that verification runs only after every step
+(Phase 4).
 
 ### D2. The GitOps file
 
@@ -184,6 +183,7 @@ spec:
     metadata:
       name: '{{ .deployment }}-{{ .name }}'
       labels:
+        strata/deployment: '{{ .deployment }}'
         strata/tenant: '{{ .tenant }}'
         strata/ring: '{{ .ring }}'
     spec:
@@ -261,7 +261,7 @@ Rings are version documents (`spec.promotion`), as today ([promotion.md](../desi
    customer or only what changed) and names the deployments to redeploy.
 3. The change is a pull request in the solution repository; its review is the approval.
 4. After the merge the pipeline runs `deploy run` for each named deployment. Each rewrites its file under
-   `apps/…/qas/`, the qas cluster's Argo CD syncs it, and the `synced` step waits for it.
+   `apps/…/qas/`, the qas cluster's Argo CD syncs it, and the `apps` stage's verify check waits for it.
 
 Rules that follow:
 
@@ -306,12 +306,22 @@ Rules that follow:
 - A `validate` error when an `argocd` or `flux` step's template reads `secrets`: the file lands in git.
 - **Tests and docs:** the finding, CHANGELOG.
 
-### Phase 4. Wait for Argo CD
+### Phase 4. Wait for Argo CD — done
 
-- A script for the `synced` step, in a how-to: poll the Applications labelled with the deployment until
-  `status.sync.revision` is the pushed commit and health is `Healthy`, with a timeout. It needs read access to the
-  cluster's Argo CD, which the pipeline holds and strata does not.
-- A built-in step stays an open question (below).
+Built as a verify check on the `apps` stage, not a `script` step (D1): `examples/argocd/checks/argocd_synced.py`
+and [wait-for-argo-cd.md](../how-to/wait-for-argo-cd.md). No CLI change.
+
+- **Not `status.sync.revision`.** The plan compared it with the pushed commit, but an Application whose chart
+  comes from a Helm repository reports the chart version there, and right after the push it is still Synced and
+  Healthy at the old chart. The check reads the pushed file at `${output:apps.commit_sha}` (`git show` in a
+  checkout of the GitOps repository) and requires each entry's Application to carry its chart and values, to be
+  `Synced` against that source with no operation running, and `Healthy`; an Application no entry names must be
+  gone. A destroy check waits until none of the deployment's Applications is left.
+- Finds Applications by the label `strata/deployment`, which D3's template now sets. Read access to
+  Applications is the pipeline's; strata gets none.
+- Production with manual sync: `enforcement: warn`, or `--no-verify` and `deploy verify` after the sync.
+- To check on a cluster (Phase 5): that `valuesObject` reads back as the ApplicationSet wrote it, and
+  `comparedTo` in the Argo CD version chosen.
 
 ### Phase 5. Try it on a test cluster, then a how-to
 
@@ -325,7 +335,8 @@ Rules that follow:
   `apps/hubs/zone-eu/*/*/prd/*.yaml`), a hub with rings as namespaces, or a cluster per spoke. It sets each
   ApplicationSet's pattern and how many Argo CDs there are.
 - **Does Argo CD sync production by itself?** Automatic everywhere with the pipeline's approval as the gate (as
-  sketched), or manual sync in prd, which the `synced` step would then have to wait out or skip.
+  sketched), or manual sync in prd, where the wait check reports (`enforcement: warn`) or runs later
+  (`deploy verify`).
 - **What `deploy destroy` removes:** cascade the Application's deletion to the workload, or keep it
   (`preserveResourcesOnDeletion`) and clean up by hand.
 - **The Argo CD version** the platform workspace installs (D3).
@@ -365,5 +376,7 @@ Rules that follow:
 - 2026-12-08: Found while checking the design against the code: `graph.modules` in the template held the module
   documents as written, so D8's promotion would not have changed the GitOps file. Fixed: the template reads them
   as the version pins them. D2's example corrected (fields under `spec`).
+- 2026-12-08: Phase 4 built as a verify check rather than a `synced` step; it compares the Applications with the
+  pushed file, since `status.sync.revision` holds the chart version. D3's template gains `strata/deployment`.
 - 2026-12-08: Phase 3 built: `gitops_template_reads_secrets`, an error for any reference to `secrets` in a GitOps
   step's template.

@@ -156,6 +156,10 @@ a chart without a hand copy ([Output template](../config/workspace.md#output-tem
 carry the deploy's version pins (`charts`, `images`), the overlay the build gives a Helm module: the file names
 the chart Argo CD installs, so a promotion has to change it.
 
+Strata still does not wait for the GitOps controller itself. A stage's verify check can, with the pipeline's
+cluster access: [wait-for-argo-cd.md](../how-to/wait-for-argo-cd.md) compares the Applications with the pushed
+file.
+
 **No secrets in the file.** The rendered file is committed and pushed, so its values outlive any rotation in
 the repository's history. `strata validate` rejects a GitOps step whose template references `secrets` at all
 (`gitops_template_reads_secrets`; `templater.template_reads()`), and `outputs` leaves sensitive step outputs
