@@ -304,14 +304,21 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     async refresh(): Promise<void> {
         if (!this._client) return;
         const client = this._client;
+        // Whether this refresh falls back only because the one call's answer was too large for one read: the CLI
+        // supports it, so the fallback below does not count as a refusal.
+        let tooLarge = false;
         if (this._oneCall !== false) {
             try {
                 const view = await client.graphView();
-                this._oneCall = view !== 'unsupported';
-                if (view !== 'unsupported') {
-                    this._loadView(view);
-                    this._rebuild();
-                    return;
+                if (view === 'tooLarge') {
+                    tooLarge = true;
+                } else {
+                    this._oneCall = view !== 'unsupported';
+                    if (view !== 'unsupported') {
+                        this._loadView(view);
+                        this._rebuild();
+                        return;
+                    }
                 }
             } catch (err) {
                 this._failed(err);
@@ -328,7 +335,9 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         if (edges.status === 'fulfilled') {
             // An upgraded CLI answers with another version than the one that refused the one call: ask it again.
             const version = edges.value.version;
-            if (this._oneCallRefusedBy === undefined) {
+            if (tooLarge) {
+                // Not refused: the next refresh asks the one call again.
+            } else if (this._oneCallRefusedBy === undefined) {
                 this._oneCallRefusedBy = version;
             } else if (version !== this._oneCallRefusedBy) {
                 this._oneCall = undefined;

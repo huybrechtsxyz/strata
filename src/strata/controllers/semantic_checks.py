@@ -2561,15 +2561,20 @@ def _check_paths(index: DocumentIndex, root: Path | None, solution: SolutionMode
 
 
 def document_layers(
-    index: DocumentIndex, root: Path, solution: SolutionModel | None
+    index: DocumentIndex,
+    root: Path,
+    solution: SolutionModel | None,
+    resolved: Mapping[str, DeploymentModel] | None = None,
 ) -> dict[tuple[str, str], tuple[str, dict[str, str]]]:
     """`(kind, name)` -> `(convention, {segment: value})`: the convention under the one `Configuration`'s
     `spec.paths` each document follows, and the values its directory gives that convention's segments, in pattern
     order.
 
     The convention is the one the path checks hold the document to, by their rules: its path taken as
-    `_check_paths()` takes it, the convention a deployment names in `layers.follows` when its file matches it, else
-    the first declared in-scope convention whose directory and filename patterns match (`_matching_convention()`).
+    `_check_paths()` takes it; for a deployment, the convention its `layers.follows` names when its directory
+    matches that convention's pattern, read from the resolved deployment (`resolved`, so a `follows` inherited
+    through `extends` counts) as `_check_deployment_layers()` reads it; else the first declared in-scope
+    convention whose directory and filename patterns match (`_matching_convention()`).
     A document outside every convention, or matching none, is left out; so is every document without a single
     configuration. Derived for display (`strata graph nodes`, docs/work/graph-view-grouping.md D7); no check reads
     it.
@@ -2584,13 +2589,34 @@ def document_layers(
         if relative is None:
             continue
         candidates = [c for c in configuration.spec.paths if in_scope(relative, c.scope)]
-        follows = getattr(getattr(getattr(entry.model, "spec", None), "layers", None), "follows", None)
-        declared = [c for c in candidates if c.name == follows]
-        convention = _matching_convention(relative, declared) or _matching_convention(relative, candidates)
+        convention = _followed_convention(entry, relative, candidates, resolved or {})
+        if convention is None:
+            convention = _matching_convention(relative, candidates)
         match = match_directory(relative, convention.pattern) if convention is not None else None
         if convention is not None and match is not None:
             found[(entry.ref.kind.value, entry.ref.name)] = (convention.name, match.groupdict())
     return found
+
+
+def _followed_convention(
+    entry: IndexEntry,
+    relative: str,
+    candidates: list[PathConventionModel],
+    resolved: Mapping[str, DeploymentModel],
+) -> PathConventionModel | None:
+    """The in-scope convention a deployment's `layers.follows` names, when its directory matches that convention's
+    pattern: what `_check_deployment_layers()` checks its segments against (the filename is not part of it).
+    `None` for any other document, a deployment that follows none, or one whose file the convention does not
+    match (that check reports it)."""
+    if entry.ref.kind is not PlatformKind.DEPLOYMENT:
+        return None
+    deployment = deployment_of(entry, resolved)
+    model = deployment if deployment is not None else entry.model
+    follows = getattr(getattr(getattr(model, "spec", None), "layers", None), "follows", None)
+    for candidate in candidates:
+        if candidate.name == follows and match_directory(relative, candidate.pattern) is not None:
+            return candidate
+    return None
 
 
 def path_convention_levels(index: DocumentIndex) -> list[dict[str, Any]]:

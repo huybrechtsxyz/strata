@@ -250,6 +250,24 @@ def test_graph_unreferenced_says_when_it_could_not_judge_artifacts(tmp_path: Pat
     envelope = json.loads(result.output)
     assert "graph_artifacts_skipped" in [d["code"] for d in envelope["diagnostics"]]
     assert all(row["kind"] != "artifact" for row in envelope["data"]["unreferenced"])
+    [skipped] = [d for d in envelope["diagnostics"] if d["code"] == "graph_artifacts_skipped"]
+    assert skipped["message"].startswith("Artifacts are not listed")
+
+
+def test_graph_nodes_says_unused_artifacts_are_not_marked_when_it_could_not_judge_them(tmp_path: Path):
+    """`graph nodes` still lists every artifact; only whether one is unused is missing."""
+    root = _solution(tmp_path)
+    _write(root, "artifact.yaml", "artifact", "leftover", "  image_name: acme/leftover\n")
+    _write(root, "broken.yaml", "module", "broken", "  type: not-a-type\n")
+
+    result = CliRunner().invoke(cli, ["graph", "nodes", "--path", str(root), "-o", "json"])
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    envelope = json.loads(result.output)
+    [skipped] = [d for d in envelope["diagnostics"] if d["code"] == "graph_artifacts_skipped"]
+    assert skipped["message"].startswith("Unused artifacts are not marked")
+    [artifact] = [row for row in envelope["data"]["nodes"] if row["kind"] == "artifact"]
+    assert artifact["unreferenced"] is None
 
 
 def test_graph_unreferenced_with_nothing_to_clean_up(tmp_path: Path):
