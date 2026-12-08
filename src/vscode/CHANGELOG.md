@@ -8,6 +8,8 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-08
+
 Group by Layers, the Shared group, the wider search and the one call need strata 2.17; against an older CLI the
 view works as before, with Layers listed as needing 2.17.
 
