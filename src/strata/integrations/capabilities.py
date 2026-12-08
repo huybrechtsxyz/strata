@@ -13,7 +13,7 @@ there is nothing to dispatch it to.
 """
 
 from abc import abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -34,6 +34,7 @@ from strata.models.provisioning_model import ProvisionerModel
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.templater import render_template, validate_template_references
 from strata.utils.transport import CommandResult
+from strata.utils.value_tokens import DEPLOYMENT_TEMPLATE_KEYS
 
 
 class StoreIntegration(Integration):
@@ -253,6 +254,7 @@ class InfraIntegration(Integration):
         provisioner: ProvisionerModel,
         graph: ResolvedWorkspaceGraph,
         template_path: Path | None = None,
+        output_steps: Collection[str] = (),
         **kwargs: Any,
     ) -> Path:
         """Render whatever this tool needs into `path` from already-resolved
@@ -285,6 +287,9 @@ class InfraIntegration(Integration):
         consumes already-resolved ones" split, ADR-0021 D2) — required
         whenever `provisioner.output.template` is set.
 
+        `output_steps` are the steps this one depends on, directly or not: the only names `outputs.STEP` may
+        take in the template, as for `${output:STEP.KEY}` (docs/design/argocd-on-aks.md, D6).
+
         Raises:
             IntegrationError: `provisioner.output.template` is set but its
                 template references a name that doesn't exist anywhere in
@@ -300,6 +305,8 @@ class InfraIntegration(Integration):
                 "properties": None,
                 "custom": None,
                 "provisioner": None,
+                "deployment": set(DEPLOYMENT_TEMPLATE_KEYS),
+                "outputs": set(output_steps),
             }
             errors = validate_template_references(template_path.read_text(), known_names)
             if errors:
@@ -318,6 +325,8 @@ class InfraIntegration(Integration):
         provisioner: ProvisionerModel,
         graph: ResolvedWorkspaceGraph,
         template_path: Path,
+        deployment: Mapping[str, Any] | None = None,
+        outputs: Mapping[str, Mapping[str, str]] | None = None,
     ) -> Path:
         """Actually render `provisioner.output.template` (D3) — `prepare()`'s
         deploy-time counterpart, called separately by `deploy_controller.py`
@@ -346,6 +355,10 @@ class InfraIntegration(Integration):
         trailing `.j2`/`.jinja2`/`.jinja` extension stripped
         (`variables.json.j2` -> `variables.json`) — unchanged otherwise.
 
+        `deployment` is the deployment being run (`deployment_template_values()`) and `outputs` the non-sensitive
+        outputs of the steps this one depends on, `{step: {key: value}}` (docs/design/argocd-on-aks.md, D5 and
+        D6); both empty when not given.
+
         Returns:
             The path the rendered file was written to.
 
@@ -360,6 +373,8 @@ class InfraIntegration(Integration):
             "properties": graph.properties,
             "custom": graph.custom,
             "provisioner": provisioner,
+            "deployment": dict(deployment or {}),
+            "outputs": {step: dict(values) for step, values in (outputs or {}).items()},
         }
         rendered = render_template(template_path.read_text(), context)
         name = template_path.name

@@ -112,7 +112,7 @@ so. Write `$${...}` for a literal.
 | `${feature:KEY}` | A feature flag declared in an environment. |
 | `${output:STEP.KEY}` | An output of an earlier `deploy run` step. The producing step must be reachable through `depends_on`. |
 | `${value:kind.name.path}` | A literal field of another document, for example `${value:tenant.contoso.meta.name}`. The target must be a plain literal. |
-| `${deployment:KEY}` | The deployment being run: `name` is its `meta.name`, `tenant` its `spec.tenant` (an error when it has none). For example `key: ${deployment:name}.tfstate` in a Terraform backend. |
+| `${deployment:KEY}` | The deployment being run: `name` is its `meta.name`, `tenant` its `spec.tenant` (an error when it has none), `kube_context`/`docker_context` its contexts, `file` its file name, `layers.SEGMENT` the value its folder gives a `spec.paths` segment. For example `key: ${deployment:name}.tfstate` in a Terraform backend, or a GitOps `output_file: apps/${deployment:layers.ring}/${deployment:file}`. An `output.template` reads the same values as `deployment.name`, `deployment.layers.ring`, and the outputs of the steps it depends on as `outputs.STEP.KEY`. |
 | `${artifact:NAME.FIELD}` | An artifact's image as the deployment's version pins it: `image_name`, `image_tag` (an error when the artifact has no tag and no pin), `image_ref` (`name:tag`, `name@sha256:...` or `name:tag@sha256:...`), or one part of a `tag@sha256:...` value: `image_tag_name` or `image_digest`. For example `tag: "${artifact:immich.image_tag}"` in a Helm module's `configuration`. Resolved at deploy; a `store: artifact` variable gives the same values to Terraform as a variable. |
 
 One more token is filled in earlier, when the solution loads, not at build or deploy time:

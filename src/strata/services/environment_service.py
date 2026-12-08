@@ -2,7 +2,7 @@
 """Service for loading and validating environment configuration."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from strata.models.common_models import PlatformBaseModel
@@ -22,13 +22,15 @@ from strata.utils.diagnostics import Diagnostics
 from strata.utils.dict_merge import deep_merge
 from strata.utils.value_tokens import (
     ARTIFACT_TOKEN_FIELDS,
+    DEPLOYMENT_LAYERS_PREFIX,
     DEPLOYMENT_TOKEN_KEYS,
     VALUE_TOKEN_KINDS,
     artifact_key,
     artifact_token_problem,
-    deployment_token_values,
+    deployment_layers_problem,
     extract_value_tokens,
     find_malformed_value_tokens,
+    is_deployment_token_key,
     resolve_value_tokens,
     split_artifact_token_key,
 )
@@ -463,45 +465,39 @@ def unresolved_value_tokens(
 
 
 def unresolved_deployment_tokens(
-    model: PlatformBaseModel,
-    deployment_name: str,
-    tenant: str | None,
-    *,
-    kube_context: str | None = None,
-    docker_context: str | None = None,
+    model: PlatformBaseModel, deployment_name: str, values: Mapping[str, str]
 ) -> Diagnostics:
     """Check every ``${deployment:KEY}`` token in `model` against the deployment being validated.
 
     The counterpart of `unresolved_value_tokens()`, which skips this kind: a
     deployment token is not declared in an environment, so it needs no
-    environment to be judged. It is judged against the deployment (`name`, and
-    `tenant` when it has one) that reaches `model`, the same entries
-    `deploy run` puts in its token map (`deployment_token_values()`).
+    environment to be judged. It is judged against the entries of the deployment
+    that reaches `model`, the same `deploy run` puts in its token map
+    (`semantic_checks.deployment_tokens()`, through `deployment_token_values()`).
 
     Args:
         model: Any already-validated strata document reachable from the deployment.
-        deployment_name: The deployment's `meta.name`.
-        tenant: The deployment's resolved `spec.tenant`, or `None`.
-        kube_context: The deployment's resolved `spec.kube_context`, or `None`.
-        docker_context: The deployment's resolved `spec.docker_context`, or `None`.
+        deployment_name: The deployment's `meta.name`, for the messages.
+        values: The deployment's `deployment:<key>` entries (`deployment_token_values()`).
 
     Returns:
         One error per unknown key (`unknown_deployment_token`) and one per
-        `${deployment:tenant}` (or `kube_context`, `docker_context`) on a deployment
-        without one (`unavailable_deployment_token`), each located at the field path
-        where the token was written.
+        `${deployment:tenant}` (or `kube_context`, `docker_context`, or a layer segment)
+        on a deployment without one (`unavailable_deployment_token`), each located at
+        the field path where the token was written.
     """
     diagnostics = Diagnostics()
-    values = deployment_token_values(deployment_name, tenant, kube_context=kube_context, docker_context=docker_context)
+    values = dict(values)
     dumped = model.model_dump(by_alias=True, mode="json")
     dumped.pop("meta", None)
     for path, text in _iter_strings(dumped):
         for kind, key in extract_value_tokens(text):
             if kind != "deployment":
                 continue
-            if key not in DEPLOYMENT_TOKEN_KEYS:
+            if not is_deployment_token_key(key):
                 diagnostics.error(
-                    f"'${{deployment:{key}}}' is not a deployment token. Available: {sorted(DEPLOYMENT_TOKEN_KEYS)}",
+                    f"'${{deployment:{key}}}' is not a deployment token. Available: "
+                    f"{sorted(DEPLOYMENT_TOKEN_KEYS)} and layers.SEGMENT",
                     location=path,
                     code="unknown_deployment_token",
                 )
@@ -509,12 +505,19 @@ def unresolved_deployment_tokens(
             try:
                 resolve_value_tokens(f"${{deployment:{key}}}", values)
             except ValueError:
-                diagnostics.error(
-                    f"'${{deployment:{key}}}' needs a {key}, but deployment '{deployment_name}' has none. Set "
-                    f"`spec.{key}` on it (or on a base it extends), or do not use this token in the workspace.",
-                    location=path,
-                    code="unavailable_deployment_token",
-                )
+                if key.startswith(DEPLOYMENT_LAYERS_PREFIX):
+                    message = deployment_layers_problem(key, values, deployment_name)
+                elif key == "file":
+                    message = (
+                        f"'${{deployment:file}}' needs the name of the deployment's file, but deployment "
+                        f"'{deployment_name}' was not loaded from one."
+                    )
+                else:
+                    message = (
+                        f"'${{deployment:{key}}}' needs a {key}, but deployment '{deployment_name}' has none. Set "
+                        f"`spec.{key}` on it (or on a base it extends), or do not use this token in the workspace."
+                    )
+                diagnostics.error(message, location=path, code="unavailable_deployment_token")
     return diagnostics
 
 

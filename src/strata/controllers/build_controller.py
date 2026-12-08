@@ -61,6 +61,7 @@ from strata.controllers.remote_credentials import RemoteCredentialResolver
 from strata.controllers.remote_resolution import resolve_remote  # noqa: F401  (re-exported for callers)
 from strata.controllers.sbom_controller import evaluate_cve_policy, write_sbom
 from strata.controllers.security_gate_controller import built_commit_sha
+from strata.controllers.semantic_checks import deployment_tokens
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.solution_controller import DocumentIndex
 from strata.controllers.source_record import SourceRecord
@@ -105,7 +106,7 @@ from strata.models.module_model import ModuleModel
 from strata.models.namespace_model import NamespaceModel
 from strata.models.network_model import NetworkModel
 from strata.models.provider_model import ProviderModel
-from strata.models.provisioning_model import ProvisionerModel, ProvisioningStepModel
+from strata.models.provisioning_model import ProvisionerGitOpsModel, ProvisionerModel, ProvisioningStepModel
 from strata.models.resource_model import ResourceModel
 from strata.models.solution_model import SolutionRemoteModel
 from strata.models.store_model import FeatureStoreType, VariableStoreType
@@ -118,7 +119,7 @@ from strata.services.environment_service import (
 )
 from strata.services.version_service import VersionService
 from strata.services.workspace_service import effective_assets, effective_providers
-from strata.utils.dependency_order import topological_order
+from strata.utils.dependency_order import topological_order, upstream_of
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.env_file import load_env_file
 from strata.utils.errors import StrataError, SystemError, UsageError
@@ -126,6 +127,7 @@ from strata.utils.file_release import when_released
 from strata.utils.layout import helm_cache_dir
 from strata.utils.sbom_file import SBOM_FILENAME
 from strata.utils.terraform_outputs import read_declared_outputs
+from strata.utils.value_tokens import resolve_value_tokens
 
 
 class BuildCleanError(SystemError):
@@ -451,6 +453,24 @@ def write_effective_version(
     path = build_path / EFFECTIVE_VERSION_FILE
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     return path
+
+
+def _with_resolved_output_file(provisioner: ProvisionerModel, tokens: dict[str, str]) -> ProvisionerModel:
+    """`provisioner` with its `gitops.output_file` resolved against the deployment's `${deployment:KEY}` entries,
+    and checked again as a path, since a token's value is not.
+
+    Raises:
+        UsageError: a token that does not resolve (another kind, or a key the deployment has none of), or a
+            resolved path that is not relative or climbs out of the repository.
+    """
+    assert provisioner.gitops is not None
+    written = provisioner.gitops.output_file
+    try:
+        output_file = resolve_value_tokens(written, tokens)
+        gitops = ProvisionerGitOpsModel.model_validate({**provisioner.gitops.model_dump(), "output_file": output_file})
+    except ValueError as exc:  # pydantic's ValidationError is a ValueError
+        raise UsageError(f"Provisioner '{provisioner.name}': gitops.output_file '{written}': {exc}") from exc
+    return provisioner.model_copy(update={"gitops": gitops})
 
 
 def ordered_by_depends_on(steps: list[ProvisioningStepModel]) -> list[ProvisioningStepModel]:
@@ -781,6 +801,9 @@ def build_run(
         own = resolve_version(context, resolve_deployment(context, deployment_name))
         diagnostics.extend(pin_dropped_findings(own, version, pin_targets))
     scope_record = None if context.scope_outcome is None else context.scope_outcome.record(context.root)
+    # `${deployment:KEY}` in a GitOps step's `output_file`, so each deployment of a shared workspace writes its own
+    # file (docs/design/argocd-on-aks.md, D4).
+    gitops_tokens = deployment_tokens(index, deployment, context.root, context.controller.solution)
     if dry_run:
         _step(f"would write {build_path / 'resolved.yaml'}")
     else:
@@ -887,6 +910,8 @@ def build_run(
     # Helm and Compose steps: estimated after the workload pipeline below has rendered their modules.
     container_steps: list[tuple[ProvisioningStepModel, Any]] = []
     materialised: dict[str, Path | None] = {}
+    # `outputs.STEP` in an output.template names a step this one depends on (docs/design/argocd-on-aks.md, D6).
+    step_depends_on = {s.name: s.depends_on or [] for s in workspace.spec.execution or []}
     for step in ordered_by_depends_on(workspace.spec.execution or []):
         provisioner = find_provisioner(workspace, step.provisioner)
         for dep_name in provisioner.depends_on or []:
@@ -902,6 +927,8 @@ def build_run(
                 credentials=credentials,
                 record=record,
             )
+        if provisioner.gitops is not None:
+            provisioner = _with_resolved_output_file(provisioner, gitops_tokens)
         integration = resolve_integration(index, provisioner)
         if Capability.CONTAINER in integration.CAPABILITIES:
             container_steps.append((step, integration))
@@ -931,6 +958,7 @@ def build_run(
                         provisioner=provisioner,
                         graph=replace(graph, step_root=step.name),
                         template_path=template_path,
+                        output_steps=upstream_of(step.name, step_depends_on),
                     )
                 except IntegrationError as exc:
                     raise UsageError(f"Provisioner '{provisioner.name}': {exc}") from exc
@@ -982,6 +1010,7 @@ def build_run(
                 provisioner=provisioner,
                 graph=replace(graph, step_root=source_path.relative_to(build_path).as_posix()),
                 template_path=template_path,
+                output_steps=upstream_of(step.name, step_depends_on),
                 remotes=remotes,
                 root=context.root,
             )

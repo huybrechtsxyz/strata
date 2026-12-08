@@ -8,6 +8,39 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`${deployment:file}` and `${deployment:layers.SEGMENT}`.** The name of the deployment's file, and the value
+  its folder gives a segment of the `spec.paths` convention it follows. They work wherever `${deployment:KEY}`
+  does.
+- **A GitOps step's `output_file` takes `${deployment:KEY}` tokens**, resolved by `build run`, so each deployment
+  of a shared workspace writes its own file: `apps/${deployment:layers.ring}/${deployment:file}` mirrors
+  `deploy/` in the GitOps repository. Another kind of token there is an error
+  (`gitops_output_file_token_unsupported`).
+- **Wait for Argo CD after a GitOps push**: a verify check (`examples/argocd/checks/argocd_synced.py`) and the
+  how-to `docs/how-to/wait-for-argo-cd.md`. The GitOps step's stage waits until every Application carries the
+  pushed chart and values and is synced and healthy, so the steps after it start on a deployed release.
+- **How to deploy to AKS with Argo CD** (`docs/how-to/deploy-to-aks-with-argo-cd.md`): a platform workspace that
+  installs Argo CD and an ApplicationSet with `helm` steps, app workspaces whose GitOps step writes one file per
+  deployment, promotion and destroy. The design is `docs/design/argocd-on-aks.md`.
+- **An `output.template` reads `deployment` and `outputs`.** `deployment` is the deployment being run (`name`,
+  `tenant`, `kube_context`, `docker_context`, `file`, `layers`); `outputs` the outputs of the steps it depends on,
+  `{{ outputs.STEP.KEY }}`, without the sensitive ones. `build run` rejects a step it does not depend on.
+
+### Changed
+
+- **An `output.template` reads `graph.modules` as the version pins them.** `deploy run` applies the
+  deployment's `charts` and `images` pins (or `--pin`'s) before it renders, as the build does for a Helm module;
+  a template used to see each module's own `chart_version`, so a promotion did not change a GitOps file.
+- **Two deployments may not write the same GitOps file.** `strata validate` resolves each deployment's
+  `output_file` and reports `gitops_output_file_shared` when two of them (or two steps) write the same file of one
+  remote: each push replaced the other's file. A literal `output_file` in a workspace that several deployments use
+  now fails validate; give it a `${deployment:KEY}` token. `gitops_output_overlaps_source` compares the resolved
+  path too.
+- **A GitOps step's template may not read `secrets`.** `strata validate` reports
+  `gitops_template_reads_secrets`: the rendered file is pushed to a repository and would keep the value in its
+  history. Have the workload read the secret from the cluster and put only its name in the file.
+
 ## [2.17.0] - 2026-12-08
 
 ### Added

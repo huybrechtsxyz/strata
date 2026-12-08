@@ -149,6 +149,23 @@ logic belongs in strata at all. `default_output()` raises `IntegrationError`
 when `output.template` is unset (no sensible default projection exists for
 a GitOps push) — the honest-default rule the rest of this layer follows.
 
+The template's context also holds `deployment` (the deployment being run, from the same entries as the
+`${deployment:KEY}` tokens) and `outputs` (`{step: {key: value}}`, the non-sensitive outputs of the steps this
+one depends on), so one template serves every deployment of a shared workspace and a Terraform value reaches
+a chart without a hand copy ([Output template](../config/workspace.md#output-template)). Its `graph.modules`
+carry the deploy's version pins (`charts`, `images`), the overlay the build gives a Helm module: the file names
+the chart Argo CD installs, so a promotion has to change it.
+
+Strata still does not wait for the GitOps controller itself. A stage's verify check can, with the pipeline's
+cluster access: [wait-for-argo-cd.md](../how-to/wait-for-argo-cd.md) compares the Applications with the pushed
+file.
+
+**No secrets in the file.** The rendered file is committed and pushed, so its values outlive any rotation in
+the repository's history. `strata validate` rejects a GitOps step whose template references `secrets` at all
+(`gitops_template_reads_secrets`; `templater.template_reads()`), and `outputs` leaves sensitive step outputs
+out. v1's `SyncBuilder` excluded secrets from its context for the same reason; v2 kept the name in the
+context for every tool, so the rule is a check on GitOps steps rather than a smaller context.
+
 ### Authentication — fetch (read) and push (write), one capability, two directions
 
 Both `strata.yaml spec.remotes` (fetch — used by every provisioner/module
@@ -382,7 +399,8 @@ resolves `auth`. The recorded root is only a fallback for a direct caller that s
 
 **Authentication is resolved fresh at `deploy run` time, never persisted.**
 Unlike `remote`/`output_file` (routing, resolved at build time and carried
-via the sidecar), `authentication` (secrets) is resolved directly inside
+via the sidecar; `output_file`'s `${deployment:KEY}` tokens resolve there too,
+see [deployment-tokens.md](deployment-tokens.md)), `authentication` (secrets) is resolved directly inside
 `deploy_controller.py`'s existing per-step loop — which already has
 `remotes`/`index` in scope at exactly the point `plan`/`deploy` are
 called — **only when `provisioner.gitops is not None`**: `remotes.get(
@@ -413,6 +431,9 @@ deploy-time-only" (ADR-0022 D4).
   template`/`default_output()`, reused here unchanged.
 - [remotes.md](remotes.md) — `resolve_remote()`, which reads remotes;
   this design's `push_file()` was the first primitive that writes to one.
+- [argocd-on-aks.md](argocd-on-aks.md) — a GitOps step feeding an Argo CD
+  ApplicationSet on AKS: per-deployment `output_file`, the `deployment` and
+  `outputs` template context, and the wait-for-Argo-CD verify check.
 - [docs/design/deploy-command.md](deploy-command.md) — cross-step
   outputs, whose `collect_step_outputs()` this design's `output()` method
   stays compatible with.

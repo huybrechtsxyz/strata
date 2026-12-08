@@ -4523,6 +4523,105 @@ def test_script_values_need_no_resolvable_environment_to_be_checked_without_cras
     assert _script_value_errors(context) == []  # nothing to check against, as for `${var:}` tokens
 
 
+# `${deployment:file}` and `${deployment:layers.SEGMENT}` (docs/design/argocd-on-aks.md, D4)
+
+_REGION_PATH_CONVENTION = """  paths:
+    - name: region-path
+      scope: "deploy/**"
+      pattern: "deploy/{region}/{ring}"
+"""
+
+
+def _layered_backend_solution(tmp_path: Path, key: str, *, convention: bool = True) -> Path:
+    """`_backend_key_solution()` with its deployment moved to `deploy/eu/prd/api.yaml`, under a path convention."""
+    root = _backend_key_solution(tmp_path, key)
+    deployment = root / "deployment.yaml"
+    _write(root, "deploy/eu/prd/api.yaml", deployment.read_text(encoding="utf-8"))
+    deployment.unlink()
+    if convention:
+        _append_paths_config(root, _REGION_PATH_CONVENTION)
+    return root
+
+
+def test_the_layer_and_file_tokens_pass_validate_for_a_deployment_under_a_convention(tmp_path):
+    root = _layered_backend_solution(
+        tmp_path, "${deployment:layers.region}/${deployment:layers.ring}/${deployment:file}"
+    )
+    context = _resolve(root)
+    assert context.ok, context.diagnostics.messages()
+
+
+def test_the_token_map_carries_the_file_and_the_layers_of_the_convention(tmp_path):
+    from strata.controllers.semantic_checks import deployment_tokens
+    from strata.models.common_models import PlatformKind
+
+    context = _resolve(_layered_backend_solution(tmp_path, "${deployment:name}.tfstate"))
+    index = context.controller.index
+    [entry] = index.all_of(PlatformKind.DEPLOYMENT)
+
+    tokens = deployment_tokens(index, entry.model, context.root, context.controller.solution)
+
+    assert tokens["deployment:file"] == "api.yaml"
+    assert tokens["deployment:layers.region"] == "eu"
+    assert tokens["deployment:layers.ring"] == "prd"
+    assert tokens["deployment:name"] == "prd-deployment"
+
+
+_ZONE_PATH_CONVENTION = """    - name: zone-path
+      scope: "deploy/**"
+      pattern: "deploy/{zone}/{stage}"
+"""
+
+
+def test_the_layers_follow_the_convention_a_base_names_through_extends(tmp_path):
+    """Two conventions match `deploy/eu/prd/`; without `follows` the first (`region-path`) wins. The base's
+    `layers.follows: zone-path` reaches the deployment through `extends`, so `zone` and `stage` are its layers, in
+    `validate` and in the token map alike."""
+    from strata.controllers.semantic_checks import deployment_tokens
+    from strata.controllers.value_controller import resolve_deployment
+    from strata.models.common_models import PlatformKind
+
+    root = _layered_backend_solution(tmp_path, "${deployment:layers.zone}/${deployment:layers.stage}.tfstate")
+    _append_paths_config(root, _ZONE_PATH_CONVENTION)  # a second entry under the same `paths:`
+    _partial_base(root, "zone-base", "  layers:\n    follows: zone-path\n")
+    child = root / "deploy/eu/prd/api.yaml"
+    text = child.read_text(encoding="utf-8")
+    child.write_text(text.replace("spec:\n", "spec:\n  extends: zone-base\n", 1), encoding="utf-8")
+
+    context = _resolve(root)
+    assert context.ok, context.diagnostics.messages()
+
+    index = context.controller.index
+    entry = index.get(PlatformKind.DEPLOYMENT, "prd-deployment")
+    assert entry is not None
+    as_written = deployment_tokens(index, entry.model, context.root, context.controller.solution)
+    assert "deployment:layers.zone" not in as_written  # it follows nothing itself: the first match, region-path
+
+    resolved = resolve_deployment(context, "prd-deployment")  # what build run and deploy run use
+    tokens = deployment_tokens(index, resolved, context.root, context.controller.solution)
+    assert tokens["deployment:layers.zone"] == "eu"
+    assert tokens["deployment:layers.stage"] == "prd"
+
+
+def test_a_segment_the_convention_does_not_give_is_caught(tmp_path):
+    context = _resolve(_layered_backend_solution(tmp_path, "${deployment:layers.zone}.tfstate"))
+    assert not context.ok
+    assert _deployment_token_codes(context) == ["unavailable_deployment_token"]
+    assert any("zone" in m and "prd-deployment" in m for m in context.diagnostics.messages())
+
+
+def test_a_layer_token_on_a_deployment_outside_every_convention_is_caught(tmp_path):
+    root = _layered_backend_solution(tmp_path, "${deployment:layers.region}.tfstate", convention=False)
+    context = _resolve(root)
+    assert not context.ok
+    assert _deployment_token_codes(context) == ["unavailable_deployment_token"]
+
+
+def test_the_file_token_passes_without_a_convention(tmp_path):
+    context = _resolve(_layered_backend_solution(tmp_path, "${deployment:file}", convention=False))
+    assert context.ok, context.diagnostics.messages()
+
+
 # ---------------------------------------------------------------------------
 # Pushing to a path remote: GitOps steps and audit sinks write in the pipeline's checkout
 # (docs/design/remote-commit-provenance.md, "Writing to a path remote")
@@ -4666,6 +4765,148 @@ def test_a_gitops_step_that_stops_before_the_push_needs_a_path_remote(tmp_path, 
     assert f"'{action}'" in error.message
     assert error.location == "spec.provisioners.0.gitops.action"
     assert error.hint is not None
+
+
+def _gitops_output_file(root: Path, output_file: str) -> None:
+    workspace = root / "workspace.yaml"
+    text = workspace.read_text(encoding="utf-8")
+    workspace.write_text(
+        text.replace("output_file: apps/values.yaml", f'output_file: "{output_file}"', 1), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(
+    "output_file", ["apps/${deployment:name}.yaml", "apps/${deployment:tenant}/${deployment:file}"]
+)
+def test_deployment_tokens_in_a_gitops_output_file_pass(tmp_path, output_file):
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    _gitops_output_file(root, output_file)
+
+    assert _gitops_errors(_resolve(root)) == []
+
+
+@pytest.mark.parametrize("token", ["${var:REGION}", "${output:tf.name}", "${artifact:api.version}"])
+def test_another_token_kind_in_a_gitops_output_file_is_an_error(tmp_path, token):
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    _gitops_output_file(root, f"apps/{token}.yaml")
+
+    errors = [e for e in _resolve(root).diagnostics.errors if e.code == "gitops_output_file_token_unsupported"]
+
+    assert len(errors) == 1
+    assert token in errors[0].message
+    assert errors[0].location == "spec.provisioners.0.gitops.output_file"
+    assert errors[0].hint is not None
+
+
+def _gitops_rendering(tmp_path: Path, template: str) -> Path:
+    """The GitOps step `sync` rendering `templates/values.yaml.j2`, which holds `template`."""
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    _write(root, "templates/values.yaml.j2", template)
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8") + "      output:\n        template: templates/values.yaml.j2\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def _template_secret_errors(context) -> list:
+    return [e for e in context.diagnostics.errors if e.code == "gitops_template_reads_secrets"]
+
+
+def test_a_gitops_template_reading_a_secret_is_an_error(tmp_path):
+    """docs/design/argocd-on-aks.md, Phase 3: the rendered file is pushed, and stays in the repository's history."""
+    root = _gitops_rendering(tmp_path, "password: {{ secrets.DB_PASSWORD }}\n")
+
+    [error] = _template_secret_errors(_resolve(root))
+
+    assert "'sync'" in error.message and "['DB_PASSWORD']" in error.message and "'config-repo'" in error.message
+    assert error.location == "spec.provisioners.0.output.template"
+    assert error.hint is not None
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["{% for key, value in secrets.items() %}{{ key }}: {{ value }}\n{% endfor %}", "{{ secrets | tojson }}"],
+)
+def test_a_gitops_template_reading_secrets_whole_is_an_error(tmp_path, template):
+    [error] = _template_secret_errors(_resolve(_gitops_rendering(tmp_path, template)))
+
+    assert "'secrets'" in error.message
+
+
+def test_a_gitops_template_without_secrets_passes(tmp_path):
+    root = _gitops_rendering(tmp_path, "name: {{ deployment.name }}\nregion: {{ variables.REGION }}\n")
+
+    assert _template_secret_errors(_resolve(root)) == []
+
+
+def _gitops_for_deployments(tmp_path: Path, output_file: str, *names: str, folder: str = "") -> Path:
+    """The GitOps step `sync` writing `output_file` of `config-repo`, and a deployment of its workspace per name,
+    each in `{folder}{name}/app.yaml`, or `{name}.yaml` without `folder`."""
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8").replace("output_file: apps/values.yaml", f'output_file: "{output_file}"'),
+        encoding="utf-8",
+    )
+    _write(
+        root,
+        "environment.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: environment\nmeta:\n  name: prd\nspec: {}\n",
+    )
+    for name in names:
+        _write(
+            root,
+            f"{folder}{name}/app.yaml" if folder else f"{name}.yaml",
+            "apiVersion: strata.huybrechts.xyz/v2\nkind: deployment\nmeta:\n"
+            f"  name: {name}\nspec:\n  workspace: main\n  environments: [prd]\n",
+        )
+    return root
+
+
+def _shared_errors(context) -> list:
+    return [e for e in context.diagnostics.errors if e.code == "gitops_output_file_shared"]
+
+
+def test_two_deployments_writing_one_literal_gitops_file_is_an_error(tmp_path):
+    """Each push would replace the other's file, and a destroy of one would remove it."""
+    [error] = _shared_errors(_resolve(_gitops_for_deployments(tmp_path, "apps/values.yaml", "dev", "prd")))
+
+    assert "'dev'" in error.message and "'prd'" in error.message and "'apps/values.yaml'" in error.message
+    assert error.location == "spec.provisioners.0.gitops.output_file"
+    assert error.hint is not None
+
+
+def test_two_deployments_whose_files_share_a_name_clash_through_the_file_token(tmp_path):
+    """`${deployment:file}` is the file's name only: `ring0/app.yaml` and `ring1/app.yaml` both give `app.yaml`."""
+    root = _gitops_for_deployments(tmp_path, "apps/${deployment:file}", "ring0", "ring1", folder="deploy/")
+
+    [error] = _shared_errors(_resolve(root))
+
+    assert "'apps/app.yaml'" in error.message
+
+
+def test_a_gitops_file_per_deployment_is_not_shared(tmp_path):
+    root = _gitops_for_deployments(tmp_path, "apps/${deployment:name}.yaml", "dev", "prd")
+
+    assert _shared_errors(_resolve(root)) == []
+
+
+def test_a_resolved_gitops_path_inside_a_source_path_warns_for_that_deployment(tmp_path):
+    """The literal `${deployment:name}/values.yaml` overlaps no `source_path`; `dev/values.yaml` does."""
+    root = _gitops_for_deployments(tmp_path, "${deployment:name}/values.yaml", "dev", "prd")
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8")
+        + "    - name: tf\n      tool: terraform\n      source:\n        remote: config-repo\n        source_path: dev\n",
+        encoding="utf-8",
+    )
+
+    [warning] = _gitops_overlaps(_resolve(root))
+
+    assert "'dev/values.yaml' for deployment 'dev'" in warning.message
+    assert warning.location == "spec.provisioners.0.gitops.output_file"
 
 
 def _gitops_and_source(tmp_path: Path, source_path: str) -> Path:

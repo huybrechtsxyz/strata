@@ -23,7 +23,7 @@ import contextlib
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -56,6 +56,7 @@ from strata.controllers.pinnable_targets import pinnable_targets
 from strata.controllers.plan_review import PlannedStep, discard_review, file_sha256
 from strata.controllers.policy_results import append_policy_result, image_tag_policy_result
 from strata.controllers.security_gate_controller import evaluate_security_gates
+from strata.controllers.semantic_checks import deployment_tokens
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.solution_controller import DocumentIndex
 from strata.controllers.source_record import check_build_record
@@ -81,7 +82,7 @@ from strata.controllers.verification import (
     would_verify,
 )
 from strata.controllers.version_composition import deployment_version
-from strata.controllers.workload_controller import resolve_namespace_modules
+from strata.controllers.workload_controller import apply_version_pins, resolve_namespace_modules
 from strata.integrations.capabilities import InfraIntegration
 from strata.integrations.compose import ComposeIntegration
 from strata.integrations.errors import CheckPhaseUnsupportedError, IntegrationError, RegistryAuthError
@@ -136,7 +137,7 @@ from strata.utils.secret_values import MIN_SECRET_LENGTH, SecretValues
 from strata.utils.terraform_outputs import read_declared_outputs
 from strata.utils.transport import CommandResult
 from strata.utils.value_tokens import (
-    deployment_token_values,
+    deployment_template_values,
     extract_value_tokens,
     referenced_output_keys,
     resolve_value_tokens_in_mapping,
@@ -458,6 +459,32 @@ def _upstream_step_names(step_name: str, steps: list[ProvisioningStepModel]) -> 
     `upstream_of()`.
     """
     return upstream_of(step_name, {s.name: s.depends_on or [] for s in steps})
+
+
+def _template_graph(graph: ResolvedWorkspaceGraph, version: VersionModel | None) -> ResolvedWorkspaceGraph:
+    """`graph` as an output.template reads it: `modules` with `version`'s `charts` and `images` pins applied, and
+    `version` set. A GitOps file names the chart version Argo CD installs, so it must be the pinned one, or a
+    promotion would change the version document and not the file (docs/design/argocd-on-aks.md, D2 and D8).
+
+    The same overlay the build gives a Helm module (`apply_version_pins()`), with `version` the deploy's own
+    (`--pin` included); not logged, since the build logs the pins it applies.
+    """
+    if version is None:
+        return graph
+    modules = {name: apply_version_pins(module, version, log=False) for name, module in graph.modules.items()}
+    return replace(graph, modules=modules, version=version)
+
+
+def _template_outputs(visible_outputs: Mapping[str, str], sensitive: Collection[str]) -> dict[str, dict[str, str]]:
+    """An output.template's `outputs`: `visible_outputs` (`{"step.key": value}`) as `{step: {key: value}}`, without
+    the sensitive ones, which a rendered file would carry into a repository (docs/design/argocd-on-aks.md, D6)."""
+    found: dict[str, dict[str, str]] = {}
+    for name, value in visible_outputs.items():
+        if name in sensitive:
+            continue
+        step, _, key = name.partition(".")
+        found.setdefault(step, {})[key] = value
+    return found
 
 
 def _merge_durable_outputs(
@@ -1479,6 +1506,8 @@ def deploy_run(
         tenant=tenant,
         deployment=deployment,
     )
+    # What an output.template reads: the modules as this deploy's version pins them.
+    template_graph = _template_graph(graph, deployment_version(index, deployment))
 
     # Raw (unresolved) snapshot, built once per run — workspace-wide, not
     # per-step data (ADR-0035, docs/design/unified-terraform-projection.md
@@ -1710,16 +1739,9 @@ def deploy_run(
     # `${artifact:NAME.FIELD}` (docs/archive/artifact-gap-analysis.md, design 1): once per run, so each pin that wins
     # is logged once, not once per step.
     artifact_tokens = artifact_token_values(index, deployment, log=True)
-    check_tokens = {
-        **resolved.values,
-        **deployment_token_values(
-            deployment.meta.name,
-            deployment.spec.tenant,
-            kube_context=deployment.spec.kube_context,
-            docker_context=deployment.spec.docker_context,
-        ),
-        **artifact_tokens,
-    }
+    # The deployment's own entries depend on the deployment alone: built once, for the checks and every step.
+    own_tokens = deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution)
+    check_tokens = {**resolved.values, **own_tokens, **artifact_tokens}
     check_environment = verify_environment(deployment.spec)
 
     # A destroy's checks (docs/design/post-deploy-verification.md, D6) run when what they address is gone, so the
@@ -1847,17 +1869,7 @@ def deploy_run(
             return diagnostics
         # The deployment's and the artifacts' entries go last and cannot collide: their keys hold a colon
         # (value_tokens.py).
-        tokens = {
-            **resolved.values,
-            **visible_outputs,
-            **deployment_token_values(
-                deployment.meta.name,
-                deployment.spec.tenant,
-                kube_context=deployment.spec.kube_context,
-                docker_context=deployment.spec.docker_context,
-            ),
-            **artifact_tokens,
-        }
+        tokens = {**resolved.values, **visible_outputs, **own_tokens, **artifact_tokens}
 
         # Helm/Compose dispatch (docs/work/gap_fit_v1.md gap #13): a
         # container-capable step never goes through Terraform's
@@ -2111,7 +2123,13 @@ def deploy_run(
             template_path = context.root / provisioner.output.template
             try:
                 rendered_output_path = integration.render_output_template(
-                    path, resolved=resolved, provisioner=provisioner, graph=graph, template_path=template_path
+                    path,
+                    resolved=resolved,
+                    provisioner=provisioner,
+                    graph=template_graph,
+                    template_path=template_path,
+                    deployment=deployment_template_values(own_tokens),
+                    outputs=_template_outputs(visible_outputs, visible_sensitive_outputs),
                 )
             except jinja2.TemplateError as exc:
                 diagnostics.error(
@@ -2556,12 +2574,7 @@ def deploy_verify(
     tokens = _verify_tokens(
         {
             **resolved.values,
-            **deployment_token_values(
-                deployment.meta.name,
-                deployment.spec.tenant,
-                kube_context=deployment.spec.kube_context,
-                docker_context=deployment.spec.docker_context,
-            ),
+            **deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution),
             **artifact_token_values(context.controller.index, deployment),
         },
         outputs,

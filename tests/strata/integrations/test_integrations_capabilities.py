@@ -627,6 +627,96 @@ def test_prepare_output_template_skips_default_output_entirely(tmp_path: Path):
     )
 
 
+def _prepare_template(tmp_path: Path, text: str, *, output_steps=()) -> None:
+    template_path = tmp_path / "values.yaml.j2"
+    template_path.write_text(text)
+    _Bare().prepare(
+        tmp_path / "out",
+        resolved=ValueResolution(deployment="d"),
+        provisioner=_provisioner_with_template("values.yaml.j2"),
+        graph=_graph_with_refs(),
+        template_path=template_path,
+        output_steps=output_steps,
+    )
+
+
+def test_prepare_accepts_the_deployment_and_the_outputs_of_the_steps_it_depends_on(tmp_path: Path):
+    """docs/design/argocd-on-aks.md, D5 and D6."""
+    _prepare_template(
+        tmp_path,
+        "name: {{ deployment.name }}\nring: {{ deployment.layers.ring }}\nfile: {{ deployment.file }}\n"
+        "host: {{ outputs.infra.host }}\n",
+        output_steps={"infra"},
+    )
+
+
+def test_prepare_rejects_the_outputs_of_a_step_it_does_not_depend_on(tmp_path: Path):
+    import pytest
+
+    from strata.integrations.errors import IntegrationError
+
+    with pytest.raises(IntegrationError, match="outputs.dns"):
+        _prepare_template(tmp_path, "{{ outputs.dns.zone }}", output_steps={"infra"})
+
+
+def test_prepare_rejects_a_deployment_key_that_does_not_exist(tmp_path: Path):
+    import pytest
+
+    from strata.integrations.errors import IntegrationError
+
+    with pytest.raises(IntegrationError, match="deployment.workspace"):
+        _prepare_template(tmp_path, "{{ deployment.workspace }}")
+
+
+def test_a_template_reading_a_deployment_key_the_deployment_lacks_fails_to_render(tmp_path: Path):
+    """Never the text `None` in a pushed file; `get()` and `in` are the ways to allow one."""
+    import jinja2
+    import pytest
+
+    template_path = tmp_path / "values.yaml.j2"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    def render(text: str) -> str:
+        template_path.write_text(text)
+        return (
+            _Bare()
+            .render_output_template(
+                out_dir,
+                resolved=ValueResolution(deployment="d"),
+                provisioner=_provisioner_with_template("values.yaml.j2"),
+                graph=_graph_with_refs(),
+                template_path=template_path,
+                deployment={"name": "api-prd", "layers": {}},
+            )
+            .read_text()
+        )
+
+    with pytest.raises(jinja2.UndefinedError):
+        render("tenant: {{ deployment.tenant }}")
+    assert render("tenant: '{{ deployment.get('tenant', '') }}'") == "tenant: ''"
+    assert render("{% if 'tenant' in deployment %}x{% else %}none{% endif %}") == "none"
+
+
+def test_render_output_template_gives_the_deployment_and_the_outputs(tmp_path: Path):
+    template_path = tmp_path / "values.yaml.j2"
+    template_path.write_text("{{ deployment.name }} {{ deployment.layers.ring }} {{ outputs.infra.host }}")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    output_path = _Bare().render_output_template(
+        out_dir,
+        resolved=ValueResolution(deployment="d"),
+        provisioner=_provisioner_with_template("values.yaml.j2"),
+        graph=_graph_with_refs(),
+        template_path=template_path,
+        deployment={"name": "api-prd", "layers": {"ring": "prd"}},
+        outputs={"infra": {"host": "10.0.0.5"}},
+    )
+
+    assert output_path.read_text() == "api-prd prd 10.0.0.5"
+
+
 # ---------------------------------------------------------------------------
 # InfraIntegration.render_output_template() (docs/design/deploy-command.md
 # Implementation Plan phase 8) — the deploy-time actual-render counterpart

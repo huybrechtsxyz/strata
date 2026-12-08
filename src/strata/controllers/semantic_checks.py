@@ -118,7 +118,8 @@ from strata.utils.path_conventions import (
 )
 from strata.utils.path_safety import CASE_MISMATCH, case_mismatch
 from strata.utils.report_template import check_report_template
-from strata.utils.value_tokens import extract_value_tokens
+from strata.utils.templater import template_reads, template_secret_keys
+from strata.utils.value_tokens import deployment_token_values, extract_value_tokens, resolve_value_tokens
 from strata.utils.version_constraints import version_satisfies
 
 log = get_logger(__name__)
@@ -172,13 +173,15 @@ def run_semantic_checks(
     diagnostics.extend(_check_workspaces(index, root))
     diagnostics.extend(_check_environments(index))
     diagnostics.extend(_check_artifacts(index))
-    diagnostics.extend(_check_deployment_value_tokens(index, resolved))
+    diagnostics.extend(_check_deployment_value_tokens(index, resolved, root, solution))
     diagnostics.extend(_check_script_values(index, resolved))
     diagnostics.extend(_check_remotes(index, solution))
     diagnostics.extend(_check_asset_locations(index))
     diagnostics.extend(_check_remote_integrations(index, solution, root))
     diagnostics.extend(_check_remote_requires(solution, root))
     diagnostics.extend(_check_path_remote_pushes(index, solution))
+    diagnostics.extend(_check_gitops_template_secrets(index, root))
+    diagnostics.extend(_check_gitops_output_files(index, resolved, root, solution))
     diagnostics.extend(_check_value_references(index))
     diagnostics.extend(_check_paths(index, root, solution))
     diagnostics.extend(check_source_paths(index, solution, root, resolved))
@@ -1885,7 +1888,12 @@ def _check_environments(index: DocumentIndex) -> Diagnostics:
 # ---------------------------------------------------------------------------
 
 
-def _check_deployment_value_tokens(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> Diagnostics:
+def _check_deployment_value_tokens(
+    index: DocumentIndex,
+    resolved: dict[str, DeploymentModel],
+    root: Path | None = None,
+    solution: SolutionModel | None = None,
+) -> Diagnostics:
     """Every token in a document reachable from a deployment resolves.
 
     Scoped per deployment because that is the only place declared keys and
@@ -1938,6 +1946,7 @@ def _check_deployment_value_tokens(index: DocumentIndex, resolved: dict[str, Dep
 
         owner = "+".join(deployment.spec.environments or []) or "(none)"
         artifact_values = artifact_token_values(index, deployment) if check_deployment_tokens else {}
+        own_tokens = deployment_tokens(index, deployment, root, solution) if check_deployment_tokens else {}
         for reached in documents_reached_by_deployment(index, deployment, entry.source):
             found = Diagnostics()
             if declared is not None:
@@ -1951,15 +1960,7 @@ def _check_deployment_value_tokens(index: DocumentIndex, resolved: dict[str, Dep
                     )
                 )
             if check_deployment_tokens:
-                found.extend(
-                    unresolved_deployment_tokens(
-                        reached.model,
-                        deployment.meta.name,
-                        deployment.spec.tenant,
-                        kube_context=deployment.spec.kube_context,
-                        docker_context=deployment.spec.docker_context,
-                    )
-                )
+                found.extend(unresolved_deployment_tokens(reached.model, deployment.meta.name, own_tokens))
                 found.extend(unresolved_artifact_tokens(reached.model, artifact_values, deployment.meta.name))
             if reached.model is deployment:
                 found = _without_disabled_verify_checks(found, deployment)
@@ -2279,6 +2280,41 @@ def _check_remote_integrations(index: DocumentIndex, solution: SolutionModel | N
     return diagnostics
 
 
+def _check_gitops_template_secrets(index: DocumentIndex, root: Path | None) -> Diagnostics:
+    """A GitOps step's `output.template` may not read `secrets` (`gitops_template_reads_secrets`): the rendered
+    file is committed and pushed to a repository, where every reader of it, and its history, would hold the value
+    (docs/design/argocd-on-aks.md, Phase 3). `outputs` already leaves sensitive step outputs out.
+
+    Skipped without `root`, or when the template file is missing or does not parse: `build run` reports those.
+    """
+    diagnostics = Diagnostics()
+    if root is None:
+        return diagnostics
+    for entry in index.all_of(PlatformKind.WORKSPACE):
+        for position, provisioner in enumerate(cast(WorkspaceModel, entry.model).spec.provisioners):
+            if provisioner.gitops is None or provisioner.output is None or not provisioner.output.template:
+                continue
+            template = root / provisioner.output.template
+            if not template.is_file():
+                continue
+            source = template.read_text(encoding="utf-8")
+            if not template_reads(source, "secrets"):
+                continue
+            keys = template_secret_keys(source)
+            read = f"secrets {sorted(keys)}" if keys else "'secrets'"
+            diagnostics.error(
+                f"GitOps provisioner '{provisioner.name}': output.template '{provisioner.output.template}' reads "
+                f"{read}, but the file it renders is pushed to remote '{provisioner.gitops.remote}', where the "
+                "value would stay in the repository's history.",
+                source=str(entry.source),
+                location=f"spec.provisioners.{position}.output.template",
+                code="gitops_template_reads_secrets",
+                hint="Keep the secret out of the file: let the workload read it from the cluster, for example an "
+                "ExternalSecret or a Secret a Terraform or script step creates, and put only its name in the file.",
+            )
+    return diagnostics
+
+
 def _check_path_remote_pushes(index: DocumentIndex, solution: SolutionModel | None) -> Diagnostics:
     """Pushes and path remotes.
 
@@ -2389,16 +2425,123 @@ def _check_gitops_push(
                 hint="Use 'action: push', or give the remote a 'path' to the checkout your pipeline makes and "
                 "commits from.",
             )
+    other = sorted(
+        {f"${{{kind}:{key}}}" for kind, key in extract_value_tokens(gitops.output_file) if kind != "deployment"}
+    )
+    if other:
+        diagnostics.error(
+            f"GitOps provisioner '{name}' writes to '{gitops.output_file}', but 'output_file' takes only "
+            f"${{deployment:KEY}} tokens, resolved when 'build run' prepares the step: {other} would be written as "
+            "they are.",
+            source=source,
+            location=f"{location}.output_file",
+            code="gitops_output_file_token_unsupported",
+            hint="Use ${deployment:name}, ${deployment:tenant}, ${deployment:file} or "
+            "${deployment:layers.SEGMENT} to give each deployment its own file.",
+        )
+    if not extract_value_tokens(gitops.output_file):
+        # With tokens the path is only known per deployment: `_check_gitops_output_files()` compares it there.
+        diagnostics.extend(
+            _gitops_overlaps(name, gitops.output_file, remote.name, sources, source=source, location=location)
+        )
+    return diagnostics
+
+
+def _gitops_overlaps(
+    name: str,
+    output_file: str,
+    remote: str,
+    sources: list[tuple[str, str]],
+    *,
+    source: str,
+    location: str,
+    deployment: str | None = None,
+) -> Diagnostics:
+    """`gitops_output_overlaps_source`: GitOps provisioner `name` writes `output_file` where a build reads."""
+    diagnostics = Diagnostics()
+    resolved_for = f" for deployment '{deployment}'" if deployment else ""
     for user, source_path in sources:
-        if _paths_overlap(gitops.output_file, source_path):
+        if _paths_overlap(output_file, source_path):
             diagnostics.warning(
-                f"GitOps provisioner '{name}' writes '{gitops.output_file}' of remote '{remote.name}', where {user} "
-                f"takes '{source_path}' from: the file would become part of the next build.",
+                f"GitOps provisioner '{name}' writes '{output_file}'{resolved_for} of remote '{remote}', where "
+                f"{user} takes '{source_path}' from: the file would become part of the next build.",
                 source=source,
                 location=f"{location}.output_file",
                 code="gitops_output_overlaps_source",
                 hint="Write 'output_file' outside every 'source_path' taken from that remote.",
             )
+    return diagnostics
+
+
+def _check_gitops_output_files(
+    index: DocumentIndex,
+    resolved: Mapping[str, DeploymentModel],
+    root: Path | None,
+    solution: SolutionModel | None,
+) -> Diagnostics:
+    """Each deployment's GitOps file, with `output_file`'s `${deployment:KEY}` tokens resolved as `build run`
+    resolves them (docs/design/argocd-on-aks.md, D4):
+
+    - two deployments, or two steps, that write the same file of the same remote are an error
+      (`gitops_output_file_shared`): each push replaces the other's file, and a destroy of one removes it. A
+      literal `output_file` in a workspace two deployments use, or `${deployment:file}` for two deployments
+      whose files share a name, does that;
+    - a resolved path inside a `source_path` the build reads from that remote warns
+      (`gitops_output_overlaps_source`; a literal path is compared once, in `_check_gitops_push()`).
+
+    A token that does not resolve is reported by the token check, and a resolved path that is not relative by
+    `build run`; both are skipped here. A `partial: true` base writes nothing.
+    """
+    diagnostics = Diagnostics()
+    remotes = {remote.name for remote in (solution.spec.remotes or [])} if solution else set()
+    sources = _remote_source_paths(index)
+    workspaces = {entry.ref.name: entry for entry in index.all_of(PlatformKind.WORKSPACE)}
+    writers: dict[tuple[str, str], list[tuple[str, str, str, str]]] = {}
+    for name, deployment in sorted(resolved.items()):
+        if deployment.spec.partial or deployment.spec.workspace not in workspaces:
+            continue
+        workspace_entry = workspaces[deployment.spec.workspace]
+        provisioners = cast(WorkspaceModel, workspace_entry.model).spec.provisioners
+        tokens: dict[str, str] | None = None
+        for position, provisioner in enumerate(provisioners):
+            gitops = provisioner.gitops
+            if gitops is None or gitops.remote not in remotes:
+                continue
+            if tokens is None:
+                tokens = deployment_tokens(index, deployment, root, solution)
+            try:
+                path = resolve_value_tokens(gitops.output_file, tokens)
+            except ValueError:
+                continue
+            location = f"spec.provisioners.{position}.gitops"
+            source = str(workspace_entry.source)
+            writers.setdefault((gitops.remote, path), []).append((name, provisioner.name, source, location))
+            if extract_value_tokens(gitops.output_file):
+                diagnostics.extend(
+                    _gitops_overlaps(
+                        provisioner.name,
+                        path,
+                        gitops.remote,
+                        sources.get(gitops.remote, []),
+                        source=source,
+                        location=location,
+                        deployment=name,
+                    )
+                )
+    for (remote, path), found in sorted(writers.items()):
+        if len(found) < 2:
+            continue
+        who = ", ".join(f"'{deployment}' (step '{step}')" for deployment, step, _, _ in found)
+        _, _, source, location = found[0]
+        diagnostics.error(
+            f"{who} all write '{path}' of remote '{remote}': each push replaces the others' file, and a destroy "
+            "of one removes it.",
+            source=source,
+            location=f"{location}.output_file",
+            code="gitops_output_file_shared",
+            hint="Give each deployment its own file with ${deployment:name}, ${deployment:layers.SEGMENT} or "
+            "${deployment:file} (the file's name only: two deployments' files may share it).",
+        )
     return diagnostics
 
 
@@ -2585,17 +2728,59 @@ def document_layers(
     roots = _discovery_roots(root, solution)
     found: dict[tuple[str, str], tuple[str, dict[str, str]]] = {}
     for entry in index.all():
-        relative = _discovered_relative_path(entry.source, roots)
-        if relative is None:
-            continue
-        candidates = [c for c in configuration.spec.paths if in_scope(relative, c.scope)]
-        convention = _followed_convention(entry, relative, candidates, resolved or {})
-        if convention is None:
-            convention = _matching_convention(relative, candidates)
-        match = match_directory(relative, convention.pattern) if convention is not None else None
-        if convention is not None and match is not None:
-            found[(entry.ref.kind.value, entry.ref.name)] = (convention.name, match.groupdict())
+        layers = _entry_layers(entry, configuration.spec.paths, roots, resolved or {})
+        if layers is not None:
+            found[(entry.ref.kind.value, entry.ref.name)] = layers
     return found
+
+
+def _entry_layers(
+    entry: IndexEntry,
+    conventions: list[PathConventionModel],
+    roots: list[Path],
+    resolved: Mapping[str, DeploymentModel],
+) -> tuple[str, dict[str, str]] | None:
+    """One document's `(convention, {segment: value})` by `document_layers()`'s rule, or `None`."""
+    relative = _discovered_relative_path(entry.source, roots)
+    if relative is None:
+        return None
+    candidates = [c for c in conventions if in_scope(relative, c.scope)]
+    convention = _followed_convention(entry, relative, candidates, resolved)
+    if convention is None:
+        convention = _matching_convention(relative, candidates)
+    match = match_directory(relative, convention.pattern) if convention is not None else None
+    if convention is None or match is None:
+        return None
+    return convention.name, {segment: value for segment, value in match.groupdict().items() if value}
+
+
+def deployment_tokens(
+    index: DocumentIndex, deployment: DeploymentModel, root: Path | None, solution: SolutionModel | None
+) -> dict[str, str]:
+    """The `${deployment:KEY}` entries of the flat token map for `deployment` (resolved): its name, tenant and
+    contexts, the name of its file (`file`), and the segments of the path convention it follows
+    (`layers.SEGMENT`, by `document_layers()`'s rule). `strata validate`, `build run` and `deploy run` all build
+    their entries here (docs/design/deployment-tokens.md), so a token one accepts the others resolve.
+
+    `file` and `layers` need the deployment's own file: none without an index entry for it, and no layers
+    without `root` or a single `Configuration` with `spec.paths`.
+    """
+    name = deployment.meta.name
+    entry = next((e for e in index.all_of(PlatformKind.DEPLOYMENT) if e.ref.name == name), None)
+    file = entry.source.name if entry is not None else None
+    layers: dict[str, str] | None = None
+    configuration = _single_configuration(index)
+    if entry is not None and root is not None and configuration is not None and configuration.spec.paths:
+        found = _entry_layers(entry, configuration.spec.paths, _discovery_roots(root, solution), {name: deployment})
+        layers = found[1] if found is not None else None
+    return deployment_token_values(
+        name,
+        deployment.spec.tenant,
+        kube_context=deployment.spec.kube_context,
+        docker_context=deployment.spec.docker_context,
+        file=file,
+        layers=layers,
+    )
 
 
 def _followed_convention(

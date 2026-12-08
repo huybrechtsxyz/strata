@@ -552,7 +552,11 @@ def test_the_script_receives_only_the_values_it_lists(tmp_path: Path, run):
 
     assert diagnostics.ok, diagnostics.messages()
     [env] = run.script_envs()
-    assert _delivered_values(env) == {"REGION": "westeurope", "deployment:name": "app"}
+    assert _delivered_values(env) == {
+        "REGION": "westeurope",
+        "deployment:name": "app",
+        "deployment:file": "deployment.yaml",
+    }
     assert UNRELATED not in env["STRATA_VALUES"]
     assert SECRET not in env["STRATA_VALUES"]
 
@@ -567,7 +571,7 @@ def test_listing_values_does_not_stop_args_resolving_them(tmp_path: Path, run):
     [call] = run.of_script()
     assert call[-2:] == ["--token", SECRET]
     [env] = run.script_envs()
-    assert _delivered_values(env) == {"deployment:name": "app"}
+    assert _delivered_values(env) == {"deployment:name": "app", "deployment:file": "deployment.yaml"}
 
 
 def test_without_a_list_the_script_still_receives_every_value(tmp_path: Path, run):
@@ -577,7 +581,13 @@ def test_without_a_list_the_script_still_receives_every_value(tmp_path: Path, ru
     deploy_run(_context(root), "app", build_path)
 
     [env] = run.script_envs()
-    assert set(_delivered_values(env)) == {"REGION", "API_TOKEN", "UNRELATED_DB_PASSWORD", "deployment:name"}
+    assert set(_delivered_values(env)) == {
+        "REGION",
+        "API_TOKEN",
+        "UNRELATED_DB_PASSWORD",
+        "deployment:name",
+        "deployment:file",
+    }
 
 
 def test_a_destroy_delivers_only_the_listed_values_too(tmp_path: Path, run):
@@ -590,7 +600,11 @@ def test_a_destroy_delivers_only_the_listed_values_too(tmp_path: Path, run):
 
     assert diagnostics.ok, diagnostics.messages()
     [env] = run.script_envs()
-    assert _delivered_values(env) == {"REGION": "westeurope", "deployment:name": "app"}
+    assert _delivered_values(env) == {
+        "REGION": "westeurope",
+        "deployment:name": "app",
+        "deployment:file": "deployment.yaml",
+    }
 
 
 def test_a_listed_value_that_does_not_resolve_stops_the_step_before_it_runs(tmp_path: Path, run):
@@ -631,7 +645,11 @@ def test_a_real_script_does_not_see_a_secret_it_did_not_list(tmp_path: Path, rea
     diagnostics = deploy_run(_context(root), "app", build_path)
 
     assert diagnostics.ok, diagnostics.messages()
-    assert json.loads((build_path / "scripts" / "result.json").read_text()) == ["API_TOKEN", "deployment:name"]
+    assert json.loads((build_path / "scripts" / "result.json").read_text()) == [
+        "API_TOKEN",
+        "deployment:file",
+        "deployment:name",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -724,6 +742,31 @@ def test_a_real_script_output_reaches_the_step_that_depends_on_it(tmp_path: Path
     assert diagnostics.ok, diagnostics.messages()
     result = json.loads((build_path / "scripts_next" / "result.json").read_text())
     assert result == ["--address", "10.0.0.5", "--token", TOKEN_OUTPUT]
+
+
+@pytest.mark.slow
+def test_an_output_template_reads_the_deployment_and_the_outputs_of_the_step_it_depends_on(tmp_path: Path, real_python):
+    """docs/design/argocd-on-aks.md, D5 and D6: rendered at deploy time, after the step it depends on ran. The
+    sensitive output is left out: a rendered file may end up in a repository."""
+    root = _chained_solution(
+        tmp_path,
+        producer=_PRODUCER,
+        consumer_args=["--region", "${var:REGION}"],
+        consumer_extra="      output:\n        template: values.yaml.j2\n",
+    )
+    _write(
+        root,
+        "values.yaml.j2",
+        "deployment: {{ deployment.name }}\nfile: {{ deployment.file }}\n"
+        "address: {{ outputs.run_script.address }}\ntoken: {{ 'token' in outputs.run_script }}\n",
+    )
+    build_path = _built(tmp_path, root)
+
+    diagnostics = deploy_run(_context(root), "app", build_path)
+
+    assert diagnostics.ok, diagnostics.messages()
+    rendered = (build_path / "scripts_next" / "values.yaml").read_text()
+    assert rendered == "deployment: app\nfile: deployment.yaml\naddress: 10.0.0.5\ntoken: False\n"
 
 
 @pytest.mark.slow

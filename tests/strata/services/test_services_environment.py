@@ -11,6 +11,7 @@ from strata.services.environment_service import (
     unresolved_artifact_tokens,
     unresolved_deployment_tokens,
 )
+from strata.utils.value_tokens import deployment_token_values
 
 
 def _environment() -> EnvironmentService:
@@ -636,6 +637,11 @@ def test_the_rule_is_complete_or_refused(rule, error):
 # ---------------------------------------------------------------------------
 
 
+def _judge(model, name, tenant, **entries):
+    """`unresolved_deployment_tokens()` against the entries `deployment_token_values()` builds for a deployment."""
+    return unresolved_deployment_tokens(model, name, deployment_token_values(name, tenant, **entries))
+
+
 def test_deployment_token_is_not_judged_by_the_declared_keys_check():
     """Not an environment key: `unresolved_value_tokens()` leaves it to `unresolved_deployment_tokens()`."""
     result = _environment().validate_document_tokens(_dns("${deployment:name}"))
@@ -644,15 +650,15 @@ def test_deployment_token_is_not_judged_by_the_declared_keys_check():
 
 @pytest.mark.parametrize("token", ["${deployment:name}", "${deployment:tenant}", "a-${deployment:name}-b"])
 def test_a_deployment_token_the_deployment_can_supply_passes(token):
-    assert unresolved_deployment_tokens(_dns(token), "prd-contoso", "contoso").ok
+    assert _judge(_dns(token), "prd-contoso", "contoso").ok
 
 
 def test_the_name_token_needs_no_tenant():
-    assert unresolved_deployment_tokens(_dns("${deployment:name}"), "prd-shared", None).ok
+    assert _judge(_dns("${deployment:name}"), "prd-shared", None).ok
 
 
 def test_the_tenant_token_on_a_tenant_less_deployment_is_rejected():
-    result = unresolved_deployment_tokens(_dns("${deployment:tenant}"), "prd-shared", None)
+    result = _judge(_dns("${deployment:tenant}"), "prd-shared", None)
     assert [d.code for d in result.errors] == ["unavailable_deployment_token"]
     message = result.messages()[0]
     assert "prd-shared" in message
@@ -661,7 +667,7 @@ def test_the_tenant_token_on_a_tenant_less_deployment_is_rejected():
 
 
 def test_an_unknown_deployment_key_is_rejected_with_the_valid_keys():
-    result = unresolved_deployment_tokens(_dns("${deployment:workspace}"), "prd-contoso", "contoso")
+    result = _judge(_dns("${deployment:workspace}"), "prd-contoso", "contoso")
     assert [d.code for d in result.errors] == ["unknown_deployment_token"]
     message = result.messages()[0]
     assert "workspace" in message
@@ -671,13 +677,44 @@ def test_an_unknown_deployment_key_is_rejected_with_the_valid_keys():
 
 def test_other_token_kinds_are_not_this_functions_business():
     """A `${var:}` key that is undeclared is `unresolved_value_tokens()`'s finding, not this one's."""
-    assert unresolved_deployment_tokens(_dns("${var:GHOST_IP}"), "prd-contoso", "contoso").ok
-    assert unresolved_deployment_tokens(_dns("$${deployment:name}"), "prd-contoso", None).ok
+    assert _judge(_dns("${var:GHOST_IP}"), "prd-contoso", "contoso").ok
+    assert _judge(_dns("$${deployment:name}"), "prd-contoso", None).ok
 
 
 def test_every_deployment_token_in_one_document_is_checked():
-    result = unresolved_deployment_tokens(_dns("${deployment:tenant}/${deployment:bogus}"), "prd-shared", None)
+    result = _judge(_dns("${deployment:tenant}/${deployment:bogus}"), "prd-shared", None)
     assert sorted(d.code for d in result.errors) == ["unavailable_deployment_token", "unknown_deployment_token"]
+
+
+@pytest.mark.parametrize("token", ["${deployment:file}", "${deployment:layers.hub}", "${deployment:layers.ring}"])
+def test_the_file_and_layer_tokens_pass_when_the_deployment_gives_them(token):
+    assert _judge(_dns(token), "prd-contoso", None, file="api.yaml", layers={"hub": "eu", "ring": "prd"}).ok
+
+
+def test_a_layer_segment_the_path_does_not_give_is_unavailable_and_names_the_ones_it_does():
+    result = _judge(_dns("${deployment:layers.zone}"), "prd-contoso", None, layers={"hub": "eu", "ring": "prd"})
+    assert [d.code for d in result.errors] == ["unavailable_deployment_token"]
+    message = result.messages()[0]
+    assert "zone" in message and "['hub', 'ring']" in message and "prd-contoso" in message
+
+
+def test_a_file_token_on_a_deployment_not_loaded_from_a_file_says_so_and_names_no_spec_field():
+    result = _judge(_dns("${deployment:file}"), "prd-contoso", None)
+    assert [d.code for d in result.errors] == ["unavailable_deployment_token"]
+    assert "was not loaded from one" in result.messages()[0]
+    assert "spec.file" not in result.messages()[0]
+
+
+def test_a_layer_token_on_a_deployment_outside_every_convention_says_so():
+    result = _judge(_dns("${deployment:layers.hub}"), "prd-contoso", None)
+    assert [d.code for d in result.errors] == ["unavailable_deployment_token"]
+    assert "matches no `spec.paths` convention" in result.messages()[0]
+
+
+@pytest.mark.parametrize("key", ["layers.", "layers.a.b", "layers"])
+def test_a_malformed_layers_key_is_not_a_deployment_token(key):
+    result = _judge(_dns(f"${{deployment:{key}}}"), "prd-contoso", None, layers={"hub": "eu"})
+    assert [d.code for d in result.errors] == ["unknown_deployment_token"]
 
 
 # ---------------------------------------------------------------------------
