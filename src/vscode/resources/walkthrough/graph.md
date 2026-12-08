@@ -4,10 +4,10 @@ Strata documents point at each other by kind and name: a deployment names its wo
 workspace names its providers and modules, and so on. The **Graph** view (Strata icon in the
 Activity Bar) shows every one of those links.
 
-- Your deployments, grouped by tenant; the templates they extend in a group of their own, each
-  listing the deployments that use it
-- **Group by** (title bar) groups by tenant, by the layers of your path conventions (hub, spoke,
-  ring), by folder or kind, or lists them flat; **Show** switches
+- Your deployments, grouped by the layers of your path conventions (hub, spoke, ring), or by tenant
+  when the solution declares none; the templates they extend in a group of their own, each listing
+  the deployments that use it
+- **Group by** (title bar) groups by layers, by tenant, by folder or kind, or lists them flat; **Show** switches
   to every document, or leaves the templates out
 - **Find** (the search icon) picks any document by name, path or tenant and reveals it; **Filter**
   (the funnel) keeps the documents matching every word you type, `contoso prd` for instance

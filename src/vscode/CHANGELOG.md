@@ -27,8 +27,9 @@ view works as before, with Layers listed as needing 2.17.
 
 ### Changed
 
-- **The Graph view is a tree.** It lists the deployments grouped by tenant, each expanding to its references as
-  before, instead of one flat list of every document. **Group by** in the view's title bar groups by tenant, folder
+- **The Graph view is a tree.** It lists the deployments grouped by layers (with strata 2.17, when the solution
+  declares path conventions; by tenant otherwise), each expanding to its references as before, instead of one flat
+  list of every document. **Group by** in the view's title bar groups by layers, tenant, folder
   (a chain of single-child folders as one, as the Explorer shows them) or kind, or lists them flat; **Show** switches
   between deployments (the default), deployments without templates, and every document. The choices are kept per
   workspace, and the view's title says which are set. A grouping that cannot place a document puts it in a trailing
