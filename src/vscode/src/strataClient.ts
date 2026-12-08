@@ -102,6 +102,48 @@ export interface UnreferencedData {
     unreferenced: UnreferencedRow[];
 }
 
+/** The layer segments a document's folder gives: the path convention it matches, and its values (CLI 2.17). */
+export interface NodeLayers {
+    follows: string;
+    segments: Record<string, string>;
+}
+
+/**
+ * One `strata graph nodes` row: every document, with how many edges leave it and point at it (2.16), and what a view
+ * groups it by (2.17; absent before).
+ */
+export interface GraphNodeRow {
+    kind: string;
+    name: string;
+    /** Relative to the solution root. */
+    path: string;
+    /** Absolute. */
+    source_path: string;
+    in: number;
+    out: number;
+    tenant?: string | null;
+    tenants?: string[];
+    partial?: boolean;
+    layers?: NodeLayers | null;
+    labels?: Record<string, unknown> | null;
+    tags?: unknown[] | null;
+    unreferenced?: string | null;
+}
+
+/** One `spec.paths` convention's segments, for the levels of a grouping by layers (CLI 2.17). */
+export interface ConventionLevels {
+    name: string;
+    segments: { name: string; description: string | null }[];
+}
+
+export interface GraphNodesData {
+    nodes: GraphNodeRow[];
+    /** CLI 2.17 or later. */
+    conventions?: ConventionLevels[];
+    /** With `--edges` (CLI 2.17 or later). */
+    edges?: GraphEdge[];
+}
+
 /** One `strata deploy list` row (`DeploymentSummary` in deployment_resolution.py). */
 export interface DeploymentRow {
     name: string;
@@ -363,6 +405,36 @@ export class StrataClient {
             }
         }
         return envelope.command === 'graph' ? this.run<T>(legacy) : envelope;
+    }
+
+    /**
+     * `strata graph nodes [--path path]` — every document, including one that names nothing; `undefined` from a CLI
+     * without the command (before 2.16). Such a CLI reads `nodes` as a PATH: it either answers as the old `graph`
+     * (`command: 'graph'`) or fails, and there is no older form to ask.
+     */
+    async nodes(path?: string): Promise<Envelope<GraphNodesData> | undefined> {
+        try {
+            const envelope = await this.run<GraphNodesData>(['graph', 'nodes', ...(path ? ['--path', path] : [])]);
+            return envelope.command === 'graph nodes' ? envelope : undefined;
+        } catch (err) {
+            if (err instanceof StrataCLIError) return undefined;
+            throw err;
+        }
+    }
+
+    /**
+     * `strata graph nodes --edges` (CLI 2.17): every document with what the Graph view groups it by, and every edge,
+     * in one run. `'unsupported'` from an older CLI: 2.16 rejects `--edges` as an unknown option (exit 2, no
+     * envelope), and one from before 2.16 reads `nodes` as a PATH and answers as `graph`. Any other failure is thrown.
+     */
+    async graphView(path?: string): Promise<Envelope<GraphNodesData> | 'unsupported'> {
+        try {
+            const envelope = await this.run<GraphNodesData>(['graph', 'nodes', '--edges', ...(path ? ['--path', path] : [])]);
+            return envelope.command === 'graph nodes' ? envelope : 'unsupported';
+        } catch (err) {
+            if (err instanceof StrataCLIError && /no such option/i.test(err.stderr)) return 'unsupported';
+            throw err;
+        }
     }
 
     /** `strata sln update` — rewrites `.strata/` and creates missing scaffold files; never overwrites a user-owned one. */

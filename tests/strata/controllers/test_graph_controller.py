@@ -3,7 +3,10 @@
 
 from pathlib import Path
 
+from strata.controllers.deployment_resolution import resolve_deployment_chains
+from strata.controllers.document_reachability import tenants_reaching
 from strata.controllers.graph_controller import build_nodes, build_reference_graph
+from strata.controllers.semantic_checks import document_layers, path_convention_levels
 from strata.controllers.solution_context import open_solution
 
 MANIFEST = """apiVersion: strata.huybrechts.xyz/v2
@@ -386,3 +389,80 @@ def test_a_template_environment_draws_the_store_name_its_parameter_set_fills_in(
     assert edges == [
         ("spec.variables.0.value", "artifact", "api", "store", True),
     ]
+
+
+# --- What a view groups a node by (docs/work/graph-view-grouping.md D7) ---------------------------------------------
+
+WORKSPACE_SPEC = WORKSPACE.format(provider="azure-main", remote="infra").split("spec:\n", 1)[1]
+PROVIDER_DOC = ("provider", "azure-main", "  type: azure\n  region: westeurope\n", "")
+PATHS = '  paths:\n    - name: hub\n      scope: "deploy/**"\n      pattern: "deploy/{hub}"\n'
+
+
+def test_a_templated_tenant_is_no_tenant(tmp_path):
+    """A partial deployment whose tenant is still a parameter names no tenant: its leaves do."""
+    context = _documents(
+        tmp_path,
+        [
+            PROVIDER_DOC,
+            ("workspace", "main", WORKSPACE_SPEC, ""),
+            ("deployment", "base", "  partial: true\n  workspace: main\n  tenant: ${param:tenant}\n", ""),
+        ],
+    )
+    index = context.controller.index
+    resolved, _ = resolve_deployment_chains(index)
+    [base] = [node for node in build_nodes(index, [], resolved=resolved) if node.name == "base"]
+    assert base.tenant is None
+    assert base.partial is True
+
+
+def test_a_deployment_without_a_tenant_reaches_documents_for_no_tenant(tmp_path):
+    context = _documents(
+        tmp_path,
+        [
+            PROVIDER_DOC,
+            ("workspace", "main", WORKSPACE_SPEC, ""),
+            ("environment", "prd", "  {}\n", ""),
+            ("deployment", "leaf", "  workspace: main\n  environments: [prd]\n", ""),
+        ],
+    )
+    index = context.controller.index
+    resolved, _ = resolve_deployment_chains(index)
+    assert tenants_reaching(index, resolved) == {}
+
+
+def test_no_configuration_gives_no_layers(tmp_path):
+    context = _documents(tmp_path, [PROVIDER_DOC, ("workspace", "main", WORKSPACE_SPEC, "")])
+    index = context.controller.index
+    assert document_layers(index, context.root, None) == {}
+    assert path_convention_levels(index) == []
+
+
+def test_two_configurations_give_no_layers(tmp_path):
+    """Ambiguous: the path checks skip a solution with two configurations, and so do layers."""
+    context = _documents(
+        tmp_path,
+        [
+            PROVIDER_DOC,
+            ("workspace", "main", WORKSPACE_SPEC, ""),
+            ("configuration", "one", PATHS, ""),
+            ("configuration", "two", PATHS, ""),
+        ],
+    )
+    index = context.controller.index
+    assert document_layers(index, context.root, None) == {}
+    assert path_convention_levels(index) == []
+
+
+def test_a_partial_tenant_base_is_no_tenant(tmp_path):
+    """A base exists to be extended: it is no customer of its own, so a view does not group by it."""
+    context = _documents(
+        tmp_path,
+        [
+            ("tenant", "defaults", "  partial: true\n  display_name: Defaults\n", ""),
+            ("tenant", "contoso", "  extends: defaults\n  display_name: Contoso\n", ""),
+        ],
+    )
+    nodes = {node.name: node for node in build_nodes(context.controller.index, [])}
+    assert nodes["defaults"].tenant is None
+    assert nodes["defaults"].partial is True
+    assert nodes["contoso"].tenant == "contoso"

@@ -139,6 +139,10 @@ jobs:
         working-directory: src/vscode
         run: npx tsc -p tsconfig.json --noEmit false
 
+      - name: Unit tests (code without the vscode API)
+        working-directory: src/vscode
+        run: npm run test:unit
+
       - name: Copy LICENSE into extension directory
         run: cp LICENSE src/vscode/LICENSE
 

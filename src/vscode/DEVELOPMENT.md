@@ -46,12 +46,15 @@ Logs from `console.log(...)` land in the outer window's **Debug Console**. Break
 
 ## Testing
 
-**Not wired up yet.** `package.json` declares `"test": "vscode-test"` and the
-`@vscode/test-cli`/`@vscode/test-electron` dev dependencies are installed, but there is no
-`.vscode-test.mjs` config and no test files — running `npm test` will fail. Until a suite exists,
-check a change by hand in the Extension Development Host (see Running & Debugging), against the CLI
-in this checkout and, for a change to a CLI call, against the last released CLI. Add the config and
-a first suite before relying on `npm test`.
+**Unit tests** cover the code that does not import `vscode` (today `providers/graphTree.ts`, the Graph
+view's tree): `npm run compile && npm run test:unit` runs `src/test/*.test.ts` with Node's own test
+runner (`node:test`, no extra dependency) over the compiled `out/`. CI runs them in its extension job.
+Keep logic worth testing in such a module, and the provider a thin layer over it.
+
+**Integration tests** (`npm test`, through `@vscode/test-cli`) are not wired up: there is no
+`.vscode-test.mjs` config, so `npm test` fails. Check what the unit tests cannot reach by hand in the
+Extension Development Host (see Running & Debugging), against the CLI in this checkout and, for a change
+to a CLI call, against the last released CLI.
 
 ## Project Structure
 
@@ -61,10 +64,12 @@ src/vscode/
 │   ├── extension.ts                  # Entry point (activate/deactivate); wires everything below
 │   ├── strataClient.ts               # CLI wrapper — spawns `strata`, parses its JSON envelope
 │   ├── fieldLocation.ts              # Dotted field-path -> editor Range heuristic
+│   ├── test/                         # Unit tests for code without `vscode` (`npm run test:unit`)
 │   └── providers/
 │       ├── deploymentSelector.ts     # `strata deploy list` -> status bar picker; scopes the two views below
 │       ├── diagnosticsProvider.ts    # `strata validate` -> Problems panel
-│       ├── graphViewProvider.ts      # `strata graph edges` + `graph unreferenced` -> "Graph" tree view
+│       ├── graphTree.ts              # The Graph view's tree: Show, Group by, templates (no vscode import)
+│       ├── graphViewProvider.ts      # `strata graph edges` + `unreferenced` + `deploy list` -> "Graph" tree view
 │       ├── integrationsViewProvider.ts # `strata integration list`/`check` -> "Integrations" tree view
 │       ├── policiesViewProvider.ts   # `strata policy list`/`check`/`findings` -> "Policies" tree view
 │       └── statusBarProvider.ts      # `strata version` -> status bar item

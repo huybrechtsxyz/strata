@@ -8,6 +8,28 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-08
+
+### Added
+
+- **`strata graph nodes` says what a view groups a document by.** Each row gains `tenant` (a deployment's resolved
+  tenant, a tenant's own name, else `null`; a value still templated is `null`), `tenants` (the tenants of the
+  deployments that reach it), `partial`, `layers` (`{"follows", "segments"}`: the `spec.paths` convention the path
+  checks hold it to, and the values its folder gives that convention's segments), `labels`, `tags` and
+  `unreferenced` (the reason `graph unreferenced` gives). `data.conventions` lists each convention's segments, with
+  their descriptions. The fields are added: a script reading `graph nodes` today is unaffected, and the console is
+  unchanged.
+- **`strata graph nodes --edges`** adds `data.edges`, the rows `graph edges` gives, so a view needs one run instead
+  of three; the console prints the edges after the nodes.
+
+### Changed
+
+- **The VS Code Graph view is a tree of deployments.** It groups the deployments by tenant (or by folder or kind, or
+  flat), with the templates they extend in a group of their own, each listing the deployments that use it; **Show**
+  switches to every document. **Find** reveals any document by name, path or tenant, and **Filter** keeps the ones
+  matching the words typed. With this CLI it also groups by the layers of the path conventions, puts what several
+  tenants use under Shared, and refreshes with one `graph nodes --edges` call. See the extension's changelog.
+
 ## [2.16.0] - 2026-12-07
 
 ### Added
@@ -1149,7 +1171,8 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.16.0...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.17.0...HEAD
+[2.17.0]: https://github.com/huybrechtsxyz/strata/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/huybrechtsxyz/strata/compare/v2.15.1...v2.16.0
 [2.15.1]: https://github.com/huybrechtsxyz/strata/compare/v2.15.0...v2.15.1
 [2.15.0]: https://github.com/huybrechtsxyz/strata/compare/v2.14.0...v2.15.0

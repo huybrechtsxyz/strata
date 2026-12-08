@@ -54,6 +54,31 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "strata.graphGroupBy",
+        "title": "Strata: Group Graph By...",
+        "icon": "$(group-by-ref-type)"
+      },
+      {
+        "command": "strata.graphShow",
+        "title": "Strata: Show in Graph...",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "strata.graphFind",
+        "title": "Strata: Find Document...",
+        "icon": "$(search)"
+      },
+      {
+        "command": "strata.graphFilter",
+        "title": "Strata: Filter Graph...",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "strata.graphClearFilter",
+        "title": "Strata: Clear Graph Filter",
+        "icon": "$(filter-filled)"
+      },
+      {
         "command": "strata.openGraphLocation",
         "title": "Strata: Open Reference Location"
       },
@@ -96,9 +121,34 @@
     "menus": {
       "view/title": [
         {
+          "command": "strata.graphGroupBy",
+          "when": "view == strataGraph",
+          "group": "navigation@1"
+        },
+        {
+          "command": "strata.graphShow",
+          "when": "view == strataGraph",
+          "group": "navigation@2"
+        },
+        {
+          "command": "strata.graphFind",
+          "when": "view == strataGraph",
+          "group": "navigation@3"
+        },
+        {
+          "command": "strata.graphFilter",
+          "when": "view == strataGraph && !strata.graphFiltered",
+          "group": "navigation@4"
+        },
+        {
+          "command": "strata.graphClearFilter",
+          "when": "view == strataGraph && strata.graphFiltered",
+          "group": "navigation@4"
+        },
+        {
           "command": "strata.refreshGraph",
           "when": "view == strataGraph",
-          "group": "navigation"
+          "group": "navigation@9"
         },
         {
           "command": "strata.selectDeployment",
@@ -139,6 +189,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "strata.graphClearFilter",
+          "when": "strata.graphFiltered"
+        },
         {
           "command": "strata.openGraphLocation",
           "when": "false"
@@ -257,7 +311,8 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
-    "test": "vscode-test"
+    "test": "vscode-test",
+    "test:unit": "node --test out/test/graphTree.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

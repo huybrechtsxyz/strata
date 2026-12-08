@@ -6,6 +6,46 @@ the `strata` CLI it wraps: every strata release publishes the extension with the
 version with no section here made no change to the extension. For 1.x, see the
 [v1 changelog](https://github.com/huybrechtsxyz/strata/blob/v1.11.2/src/vscode/CHANGELOG.md).
 
+## [Unreleased]
+
+## [2.17.0] - 2026-12-08
+
+Group by Layers, the Shared group, the wider search and the one call need strata 2.17; against an older CLI the
+view works as before, with Layers listed as needing 2.17.
+
+### Added
+
+- **Group by Layers.** One level per segment of the path convention a document's folder matches
+  (`hub: zone-eu` › `spoke: …` › `ring: prd`), each level's tooltip the segment's description from `spec.paths`;
+  a document outside every convention goes under "Not in a layer".
+- **Shared.** With every document shown and grouped by tenant, a document goes under the tenant whose deployments
+  use it, and under **Shared** when several tenants' do.
+- **Find and Filter match more.** Besides name, path and tenant: the tenants that use a document, its layer
+  segments (`ring:prd`), its tags and its label values.
+- **One CLI call per refresh.** Against strata 2.17 the view asks `strata graph nodes --edges` once instead of
+  three commands, and loads every document with it, so Find and All documents need no further call.
+
+### Changed
+
+- **The Graph view is a tree.** It lists the deployments grouped by tenant, each expanding to its references as
+  before, instead of one flat list of every document. **Group by** in the view's title bar groups by tenant, folder
+  (a chain of single-child folders as one, as the Explorer shows them) or kind, or lists them flat; **Show** switches
+  between deployments (the default), deployments without templates, and every document. The choices are kept per
+  workspace, and the view's title says which are set. A grouping that cannot place a document puts it in a trailing
+  group ("No tenant").
+- **Templates in a group of their own.** The partial deployments the others `extends` are shown once, in a Templates
+  group, each expanding to its references and to **Used by**: the deployments that extend it, grouped as the view is.
+- **Find a document.** **Find** (the search icon, or **Strata: Find Document...**) lists every document, whatever
+  Show says, matched on `kind/name`, path and tenant, and reveals the one chosen in the tree. When Show or the filter
+  hides it, Show switches and the filter is cleared, and the status bar says so. The button on an item opens its file
+  instead.
+- **Filter the tree.** **Filter** (the funnel, or **Strata: Filter Graph...**) keeps the documents whose name, path or
+  tenant holds every word typed, case ignored, with the groups above them, expanded. A template stays when a
+  deployment that extends it matches, with only those under Used by; Unreferenced is filtered too. The view's title
+  shows the filter, and the filled funnel clears it.
+- **A refresh runs its CLI calls at the same time** (`graph edges`, `graph unreferenced`, `deploy list`, and
+  `graph nodes` while every document is shown), instead of one after the other.
+
 ## [2.16.0] - 2026-12-07
 
 Works with any strata 2.x CLI. The `store`, `token` and `pin` edges and the `extends` fix need CLI 2.16; an older

@@ -4,8 +4,14 @@ Strata documents point at each other by kind and name: a deployment names its wo
 workspace names its providers and modules, and so on. The **Graph** view (Strata icon in the
 Activity Bar) shows every one of those links.
 
-- One entry per document, for example `workspace/main`
-- Expand it to see each reference it makes: the field, and the document it points to
+- Your deployments, grouped by tenant; the templates they extend in a group of their own, each
+  listing the deployments that use it
+- **Group by** (title bar) groups by tenant, by the layers of your path conventions (hub, spoke,
+  ring), by folder or kind, or lists them flat; **Show** switches
+  to every document, or leaves the templates out
+- **Find** (the search icon) picks any document by name, path or tenant and reveals it; **Filter**
+  (the funnel) keeps the documents matching every word you type, `contoso prd` for instance
+- Expand a document to see each reference it makes: the field, and the document it points to
 - References that don't resolve are flagged **unresolved**
 - A reference found in a `store: artifact` variable, a `${...}` token or a version pin is tagged
   `store`, `token` or `pin`; the others are fields that always name a document
