@@ -1,0 +1,291 @@
+# Argo CD on AKS — Work
+
+- Status: draft (design agreed in outline; nothing built)
+- Last updated: 2026-12-08
+
+## Overview
+
+The team is moving its workloads to AKS, with Argo CD deploying the Helm charts through ApplicationSets. This doc
+designs how strata and Argo CD meet there, and plans the changes strata needs.
+
+Strata already deploys to Argo CD the GitOps way ([gitops-integration.md](../design/gitops-integration.md)): a
+`tool: argocd` provisioner renders one file from `output.template` and pushes it to a git remote, and the Argo CD
+resources that watch that repository are created once, outside the deploy. The pipeline never calls the cluster or
+Argo CD's API. That shape fits ApplicationSets: one ApplicationSet per cluster turns every file strata pushes into
+Argo CD Applications, so a new tenant, project or ring needs no new Argo CD resource.
+
+What does not fit yet is scale: the GitOps step was built for one file per workspace, and a workspace here serves
+every deployment of every customer and ring. It is a work doc because four changes to strata are still to build, and
+the Argo CD side has not been tried on a cluster.
+
+## Decided
+
+- **AK1. Strata leads every deploy.** One `strata deploy run` per deployment applies Terraform for Azure, pushes the
+  deployment's GitOps file for Argo CD to deploy the Helm charts, waits for the sync, then runs Ansible for
+  everything else (VMs, databases, on-premises systems). Decided 2026-12-08 with the team.
+- **AK2. One Argo CD per cluster.** Every Application's destination is `in-cluster`; clusters differ only in the
+  folder their ApplicationSet reads. Decided 2026-12-08.
+- **AK3. The GitOps repository mirrors `deploy/` under `apps/`.** A deployment at
+  `deploy/hubs/zone-eu/contoso-001/contosop01/prd/api.yaml` renders to
+  `apps/hubs/zone-eu/contoso-001/contosop01/prd/api.yaml`. Decided 2026-12-08.
+- **AK4. Promotion stays in the solution repository.** Version pins move with `promote apply` through a pull request,
+  and the redeploy writes the ring's files. The GitOps repository is output only. Proposed 2026-12-08, following AK1.
+
+## Design
+
+### D1. One deploy run
+
+A deployment's workspace orders four steps with `depends_on`:
+
+| Step | Tool | Does | Hands on |
+| --- | --- | --- | --- |
+| `infra` | `terraform` | AKS, ACR, Key Vault, managed identities, DNS | its outputs: Key Vault name, identity client IDs, ingress IP |
+| `apps` | `argocd` | renders the deployment's file and pushes it | the commit SHA (the step's existing output) |
+| `synced` | `script` | waits until the Applications are synced at that commit and healthy | nothing |
+| `config` | `ansible` | everything outside Azure and Kubernetes | nothing |
+
+```yaml
+# workspace: aks-apps
+spec:
+  provisioners:
+    - name: infra
+      tool: terraform
+    - name: apps
+      tool: argocd
+      gitops:
+        remote: gitops-config
+        output_file: apps/hubs/${layer:hub}/${layer:spoke}/${layer:project}/${layer:ring}/${deployment:file}
+      output:
+        template: templates/argo-apps.yaml.j2
+    - name: synced
+      tool: script
+    - name: config
+      tool: ansible
+  execution:
+    - {name: infra, provisioner: infra, scope: infra}
+    - {name: apps, provisioner: apps, depends_on: [infra]}
+    - {name: synced, provisioner: synced, depends_on: [apps]}
+    - {name: config, provisioner: config, depends_on: [synced]}
+```
+
+**Why the wait is a step.** A push returns as soon as git has the commit; Argo CD syncs on its next poll or webhook.
+Ansible often needs the application running (a migration, a registration), so `config` must not start before the
+sync. Post-deploy verification ([post-deploy-verification.md](../design/post-deploy-verification.md)) runs after
+every step, too late for that.
+
+### D2. The GitOps file
+
+One file per deployment, holding a list with one entry per Helm module. The template reads the workspace graph
+(modules after version pins), values and properties, and, after D5 and D6, the deployment and the outputs of the
+steps it depends on:
+
+```jinja
+{% for ref, module in graph.modules.items() %}
+- deployment: {{ deployment.name }}
+  tenant: {{ deployment.tenant }}
+  ring: {{ deployment.layers.ring }}
+  name: {{ module.release_name or ref }}
+  namespace: {{ module.kubernetes_namespace }}
+  chart:
+    repo: {{ properties.chart_repo }}
+    name: {{ module.source.chart_name }}
+    version: {{ module.source.chart_version }}
+  values:
+    image:
+      tag: {{ variables.api_image_tag }}
+    keyVault: {{ outputs.infra.key_vault_name }}
+    workloadIdentity:
+      clientId: {{ outputs.infra.api_identity_client_id }}
+{% endfor %}
+```
+
+The file holds names and IDs, never secret values: an application reads its secrets from Key Vault through the
+Secrets Store CSI driver or the External Secrets Operator, which the chart configures from `keyVault`.
+
+### D3. The ApplicationSet, one per cluster
+
+Installed by the cluster's own deployment (D7). Its git file generator reads the cluster's folder; each list entry
+becomes one Application.
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: strata-apps
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://dev.azure.com/acme/platform/_git/gitops-config
+        revision: main
+        files:
+          - path: "apps/hubs/zone-eu/*/*/prd/*.yaml"
+  template:
+    metadata:
+      name: '{{ .deployment }}-{{ .name }}'
+      labels:
+        strata/tenant: '{{ .tenant }}'
+        strata/ring: '{{ .ring }}'
+    spec:
+      project: '{{ .tenant }}'
+      source:
+        repoURL: '{{ .chart.repo }}'
+        chart: '{{ .chart.name }}'
+        targetRevision: '{{ .chart.version }}'
+      destination:
+        name: in-cluster
+        namespace: '{{ .namespace }}'
+      syncPolicy:
+        automated: {prune: true, selfHeal: true}
+        syncOptions: ["CreateNamespace=true"]
+  templatePatch: |
+    spec:
+      source:
+        helm:
+          valuesObject: {{ toJson .values }}
+```
+
+Not yet checked against a running Argo CD: a generator file holding a list (one parameter set per entry), and
+`templatePatch` carrying the values object. Both need a recent Argo CD; Phase 5 settles the version.
+
+### D4. Tokens in `gitops.output_file`
+
+Today `output_file` is taken literally, so every deployment sharing a workspace writes the same file. It gains:
+
+| Token | Value |
+| --- | --- |
+| `${deployment:name}`, `${deployment:tenant}` | as in a Terraform backend (`docs/config/workspace.md`) |
+| `${deployment:file}` | the deployment's file name (`api.yaml`) |
+| `${layer:SEGMENT}` | the value of `SEGMENT` in the path convention the deployment follows: the `layers` that `graph nodes` gives (`semantic_checks.document_layers()`) |
+
+They resolve when `build run` writes the GitOps sidecar, where the deployment is known. `strata validate` reports a
+`${layer:}` segment the deployment's convention does not have, and a deployment that follows no convention, as
+errors: a file written to the wrong place would deploy to the wrong cluster.
+
+### D5. The deployment in the template
+
+The `output.template` context gains `deployment`: `name`, `tenant`, `kube_context` and `layers` (segment to value).
+Today it holds `graph`, `variables`, `flags`, `secrets`, `properties`, `custom` and `provisioner`
+(`InfraIntegration.render_output_template()`), none of which says which deployment is rendered.
+
+### D6. Step outputs in the template
+
+The context gains `outputs`: `{step: {key: value}}` for the steps this step depends on, the same steps
+`${output:STEP.KEY}` may name (`deploy-command.md`, "Cross-step output context"). The template renders at
+`deploy run` time, after those steps ran, so the values exist. Without it, a Terraform name or ID reaches the chart
+only by hand.
+
+### D7. Each cluster is a deployment
+
+A platform workspace, deployed once per cluster: Terraform creates the AKS cluster, installs Argo CD into it with
+Helm, and applies the cluster's ApplicationSet with its folder pattern. Argo CD's version is then pinned and promoted
+like any other.
+
+### D8. Promotion
+
+Rings are version documents (`spec.promotion`), as today ([promotion.md](../design/promotion.md)):
+
+1. `strata promote status aks-apps` shows each pin per ring; `--deployed` adds what runs.
+2. `strata promote apply aks-apps qas` copies dev's pins into the qas document (`--key`, `--changed-only` for one
+   customer or only what changed) and names the deployments to redeploy.
+3. The change is a pull request in the solution repository; its review is the approval.
+4. After the merge the pipeline runs `deploy run` for each named deployment. Each rewrites its file under
+   `apps/…/qas/`, the qas cluster's Argo CD syncs it, and the `synced` step waits for it.
+
+Rules that follow:
+
+- **The version documents are the one source of truth.** The GitOps repository is written by the pipeline's identity
+  only; a hand edit is overwritten by the next deploy.
+- **No Argo CD Image Updater**: it would change versions outside strata's pins.
+- **A rollback is a promotion backwards.** A `git revert` in the GitOps repository is an emergency brake; the next
+  deploy brings it back in line with the pins.
+
+### D9. Strata ↔ Argo CD
+
+| Strata | Argo CD |
+| --- | --- |
+| Deployment | One file; one Application per module, named after the deployment |
+| Module (Helm) | Application: chart, version, `release_name`, values |
+| Layers | The file's folder; which layers make a cluster picks the ApplicationSet's pattern |
+| Ring | A folder read by that ring's clusters |
+| Tenant | AppProject |
+| Secrets | Never in the file: Key Vault through the CSI driver or External Secrets |
+| `deploy destroy` | Strata removes the file; the ApplicationSet deletes the Application |
+| Audit trail | The deploy manifest records the GitOps commit |
+
+## Implementation plan
+
+### Phase 1. Tokens in `output_file` (CLI)
+
+- Resolve D4's tokens when the GitOps sidecar is written; the `validate` findings for an unknown segment and a
+  deployment with no convention.
+- **Tests:** each token, a deployment through `extends`, the two findings, two deployments of one workspace writing
+  two files.
+- **Docs:** `docs/config/workspace.md` (GitOps), `docs/config/solution.md`, `gitops-integration.md`, CHANGELOG.
+
+### Phase 2. `deployment` and `outputs` in the template context (CLI)
+
+- D5 and D6 in `render_output_template()`; `validate_template_references()` learns both names, and `outputs` only
+  for steps the step depends on.
+- **Tests:** a template reading each; an output of a step not depended on is rejected at build time.
+- **Docs:** as Phase 1.
+
+### Phase 3. No secrets in a GitOps file (CLI)
+
+- A `validate` error when an `argocd` or `flux` step's template reads `secrets`: the file lands in git.
+- **Tests and docs:** the finding, CHANGELOG.
+
+### Phase 4. Wait for Argo CD
+
+- A script for the `synced` step, in a how-to: poll the Applications labelled with the deployment until
+  `status.sync.revision` is the pushed commit and health is `Healthy`, with a timeout. It needs read access to the
+  cluster's Argo CD, which the pipeline holds and strata does not.
+- A built-in step stays an open question (below).
+
+### Phase 5. Try it on a test cluster, then a how-to
+
+- The platform workspace (D7) and one application deployment, through dev, qas and prd, on a test AKS cluster: the
+  ApplicationSet features D3 relies on, the Argo CD version, promotion, destroy.
+- `docs/how-to/deploy-to-aks-with-argo-cd.md`. Then graduate this doc into `gitops-integration.md`.
+
+## Remaining Work / Open Questions
+
+- **Which layers make a cluster?** Hub and ring (as sketched: `aks-zone-eu-prd` reads
+  `apps/hubs/zone-eu/*/*/prd/*.yaml`), a hub with rings as namespaces, or a cluster per spoke. It sets each
+  ApplicationSet's pattern and how many Argo CDs there are.
+- **Does Argo CD sync production by itself?** Automatic everywhere with the pipeline's approval as the gate (as
+  sketched), or manual sync in prd, which the `synced` step would then have to wait out or skip.
+- **What `deploy destroy` removes:** cascade the Application's deletion to the workload, or keep it
+  (`preserveResourcesOnDeletion`) and clean up by hand.
+- **The Argo CD version** the platform workspace installs (D3).
+- **A built-in wait step** reading Argo CD's API: it would give strata cluster credentials, which the GitOps design
+  avoided on purpose.
+- **AppProjects from tenants**: render one per tenant document into the GitOps repository, so a new tenant needs no
+  manual step. Later.
+
+## Not this way
+
+- **Promote inside the GitOps repository** (a branch or folder per ring, copied forward by pull request): versions
+  would live in two places, the pins and the files, and drift. Strata's promotion already holds the order, the waves
+  and the audit.
+- **Strata writes the Applications**: strata would own resources Argo CD manages and self-heals, which
+  `gitops-integration.md` rejected.
+- **Argo CD runs strata** (a config management plugin): every sync pays strata's start-up, the cluster needs the
+  solution's secrets and remotes, and strata's checks and gates run where nobody reads their findings.
+
+## Related Decisions
+
+- [gitops-integration.md](../design/gitops-integration.md) — the GitOps step this builds on: render, push, no
+  cluster access.
+- [promotion.md](../design/promotion.md) and [selective-promotion.md](../design/selective-promotion.md) — rings,
+  `promote apply`, `--key`.
+- [deploy-command.md](../design/deploy-command.md) — `${output:STEP.KEY}` between steps.
+- [path-conventions.md](../design/path-conventions.md) — the layers D4's `${layer:}` reads.
+- [post-deploy-verification.md](../design/post-deploy-verification.md) — why a GitOps health check is not built in.
+
+## Changelog
+
+- 2026-12-08: Created. Decided with the team: strata leads (Terraform, Argo CD, Ansible), one Argo CD per cluster,
+  `apps/` mirrors `deploy/`. Designed promotion, the infra-to-Helm handoff, and the four changes strata needs.
