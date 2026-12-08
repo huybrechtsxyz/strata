@@ -118,7 +118,7 @@ from strata.utils.path_conventions import (
 )
 from strata.utils.path_safety import CASE_MISMATCH, case_mismatch
 from strata.utils.report_template import check_report_template
-from strata.utils.value_tokens import extract_value_tokens
+from strata.utils.value_tokens import deployment_token_values, extract_value_tokens
 from strata.utils.version_constraints import version_satisfies
 
 log = get_logger(__name__)
@@ -172,7 +172,7 @@ def run_semantic_checks(
     diagnostics.extend(_check_workspaces(index, root))
     diagnostics.extend(_check_environments(index))
     diagnostics.extend(_check_artifacts(index))
-    diagnostics.extend(_check_deployment_value_tokens(index, resolved))
+    diagnostics.extend(_check_deployment_value_tokens(index, resolved, root, solution))
     diagnostics.extend(_check_script_values(index, resolved))
     diagnostics.extend(_check_remotes(index, solution))
     diagnostics.extend(_check_asset_locations(index))
@@ -1885,7 +1885,12 @@ def _check_environments(index: DocumentIndex) -> Diagnostics:
 # ---------------------------------------------------------------------------
 
 
-def _check_deployment_value_tokens(index: DocumentIndex, resolved: dict[str, DeploymentModel]) -> Diagnostics:
+def _check_deployment_value_tokens(
+    index: DocumentIndex,
+    resolved: dict[str, DeploymentModel],
+    root: Path | None = None,
+    solution: SolutionModel | None = None,
+) -> Diagnostics:
     """Every token in a document reachable from a deployment resolves.
 
     Scoped per deployment because that is the only place declared keys and
@@ -1953,11 +1958,7 @@ def _check_deployment_value_tokens(index: DocumentIndex, resolved: dict[str, Dep
             if check_deployment_tokens:
                 found.extend(
                     unresolved_deployment_tokens(
-                        reached.model,
-                        deployment.meta.name,
-                        deployment.spec.tenant,
-                        kube_context=deployment.spec.kube_context,
-                        docker_context=deployment.spec.docker_context,
+                        reached.model, deployment.meta.name, deployment_tokens(index, deployment, root, solution)
                     )
                 )
                 found.extend(unresolved_artifact_tokens(reached.model, artifact_values, deployment.meta.name))
@@ -2389,6 +2390,20 @@ def _check_gitops_push(
                 hint="Use 'action: push', or give the remote a 'path' to the checkout your pipeline makes and "
                 "commits from.",
             )
+    other = sorted(
+        {f"${{{kind}:{key}}}" for kind, key in extract_value_tokens(gitops.output_file) if kind != "deployment"}
+    )
+    if other:
+        diagnostics.error(
+            f"GitOps provisioner '{name}' writes to '{gitops.output_file}', but 'output_file' takes only "
+            f"${{deployment:KEY}} tokens, resolved when 'build run' prepares the step: {other} would be written as "
+            "they are.",
+            source=source,
+            location=f"{location}.output_file",
+            code="gitops_output_file_token_unsupported",
+            hint="Use ${deployment:name}, ${deployment:tenant}, ${deployment:file} or "
+            "${deployment:layers.SEGMENT} to give each deployment its own file.",
+        )
     for user, source_path in sources:
         if _paths_overlap(gitops.output_file, source_path):
             diagnostics.warning(
@@ -2585,17 +2600,59 @@ def document_layers(
     roots = _discovery_roots(root, solution)
     found: dict[tuple[str, str], tuple[str, dict[str, str]]] = {}
     for entry in index.all():
-        relative = _discovered_relative_path(entry.source, roots)
-        if relative is None:
-            continue
-        candidates = [c for c in configuration.spec.paths if in_scope(relative, c.scope)]
-        convention = _followed_convention(entry, relative, candidates, resolved or {})
-        if convention is None:
-            convention = _matching_convention(relative, candidates)
-        match = match_directory(relative, convention.pattern) if convention is not None else None
-        if convention is not None and match is not None:
-            found[(entry.ref.kind.value, entry.ref.name)] = (convention.name, match.groupdict())
+        layers = _entry_layers(entry, configuration.spec.paths, roots, resolved or {})
+        if layers is not None:
+            found[(entry.ref.kind.value, entry.ref.name)] = layers
     return found
+
+
+def _entry_layers(
+    entry: IndexEntry,
+    conventions: list[PathConventionModel],
+    roots: list[Path],
+    resolved: Mapping[str, DeploymentModel],
+) -> tuple[str, dict[str, str]] | None:
+    """One document's `(convention, {segment: value})` by `document_layers()`'s rule, or `None`."""
+    relative = _discovered_relative_path(entry.source, roots)
+    if relative is None:
+        return None
+    candidates = [c for c in conventions if in_scope(relative, c.scope)]
+    convention = _followed_convention(entry, relative, candidates, resolved)
+    if convention is None:
+        convention = _matching_convention(relative, candidates)
+    match = match_directory(relative, convention.pattern) if convention is not None else None
+    if convention is None or match is None:
+        return None
+    return convention.name, {segment: value for segment, value in match.groupdict().items() if value}
+
+
+def deployment_tokens(
+    index: DocumentIndex, deployment: DeploymentModel, root: Path | None, solution: SolutionModel | None
+) -> dict[str, str]:
+    """The `${deployment:KEY}` entries of the flat token map for `deployment` (resolved): its name, tenant and
+    contexts, the name of its file (`file`), and the segments of the path convention it follows
+    (`layers.SEGMENT`, by `document_layers()`'s rule). `strata validate`, `build run` and `deploy run` all build
+    their entries here (docs/design/deployment-tokens.md), so a token one accepts the others resolve.
+
+    `file` and `layers` need the deployment's own file: none without an index entry for it, and no layers
+    without `root` or a single `Configuration` with `spec.paths`.
+    """
+    name = deployment.meta.name
+    entry = next((e for e in index.all_of(PlatformKind.DEPLOYMENT) if e.ref.name == name), None)
+    file = entry.source.name if entry is not None else None
+    layers: dict[str, str] | None = None
+    configuration = _single_configuration(index)
+    if entry is not None and root is not None and configuration is not None and configuration.spec.paths:
+        found = _entry_layers(entry, configuration.spec.paths, _discovery_roots(root, solution), {name: deployment})
+        layers = found[1] if found is not None else None
+    return deployment_token_values(
+        name,
+        deployment.spec.tenant,
+        kube_context=deployment.spec.kube_context,
+        docker_context=deployment.spec.docker_context,
+        file=file,
+        layers=layers,
+    )
 
 
 def _followed_convention(

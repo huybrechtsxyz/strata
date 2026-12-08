@@ -22,8 +22,8 @@ dots, no regex redesign needed); resolving `kind.name.path` against a real
 `DocumentIndex` is `value_references.py`'s job (`resolve_document_value_references()`),
 not this module's — same kind-agnostic split `output` already established.
 
-A 6th kind, ``${deployment:KEY}`` (``KEY`` is ``name``, ``tenant``, ``kube_context`` or ``docker_context``), is a
-built-in for the deployment being run (docs/design/deployment-tokens.md): a
+A 6th kind, ``${deployment:KEY}`` (``KEY`` is ``name``, ``tenant``, ``kube_context``, ``docker_context``, ``file``
+or ``layers.SEGMENT``), is a built-in for the deployment being run (docs/design/deployment-tokens.md): a
 workspace is shared by every deployment, so nothing declared in a document
 can say which one is running. Its flat-map key is ``deployment:<KEY>``, not
 ``KEY``: the map is otherwise indifferent to kind, and a declared variable
@@ -47,6 +47,7 @@ many model files (dns, module, network, firewall...) — same reasoning as
 
 import ipaddress
 import re
+from collections.abc import Mapping
 from typing import Any
 
 VALUE_TOKEN_KINDS = ("var", "secret", "feature", "output", "value", "deployment", "artifact")
@@ -84,8 +85,12 @@ _RESOLVE_VALUE_TOKEN_PATTERN = re.compile(
 )
 
 
-#: The keys ``${deployment:KEY}`` accepts (docs/design/deployment-tokens.md).
-DEPLOYMENT_TOKEN_KEYS = ("name", "tenant", "kube_context", "docker_context")
+#: The fixed keys ``${deployment:KEY}`` accepts (docs/design/deployment-tokens.md); ``layers.SEGMENT`` is the one
+#: open-ended key (`is_deployment_token_key()`).
+DEPLOYMENT_TOKEN_KEYS = ("name", "tenant", "kube_context", "docker_context", "file")
+
+#: ``${deployment:layers.SEGMENT}``: one segment of the path convention the deployment's file follows.
+DEPLOYMENT_LAYERS_PREFIX = "layers."
 
 _DEPLOYMENT_PREFIX = "deployment"
 
@@ -136,26 +141,51 @@ def referenced_artifact_keys(node: object) -> set[str]:
     return _referenced_keys(node, _ARTIFACT_PREFIX)
 
 
+def is_deployment_token_key(key: str) -> bool:
+    """Whether ``${deployment:KEY}`` names a deployment token: a fixed key, or ``layers.`` and a segment name."""
+    if key in DEPLOYMENT_TOKEN_KEYS:
+        return True
+    segment = key.removeprefix(DEPLOYMENT_LAYERS_PREFIX)
+    return segment != key and bool(segment) and "." not in segment
+
+
 def _deployment_key(key: str) -> str:
     """The flat-map key of one deployment entry; the colon keeps it apart from every other kind."""
     return f"{_DEPLOYMENT_PREFIX}:{key}"
 
 
 def deployment_token_values(
-    name: str, tenant: str | None, *, kube_context: str | None = None, docker_context: str | None = None
+    name: str,
+    tenant: str | None,
+    *,
+    kube_context: str | None = None,
+    docker_context: str | None = None,
+    file: str | None = None,
+    layers: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """The ``deployment:<key>`` entries of the flat token map for one deployment.
 
-    `tenant`, `kube_context` and `docker_context` are left out when the deployment
-    has none, so ``${deployment:tenant}`` then fails like any other unresolved
-    token instead of substituting an empty string into, say, a state key. One
-    function builds the entries so deploy-time resolution and `strata validate`
-    cannot disagree about what exists.
+    `tenant`, `kube_context`, `docker_context` and `file` are left out when the
+    deployment has none, and so is a layer segment its path does not give, so
+    ``${deployment:tenant}`` then fails like any other unresolved token instead
+    of substituting an empty string into, say, a state key. `file` is the name
+    of the deployment's file; `layers` the segments of the path convention it
+    follows (`semantic_checks.deployment_tokens()` gives both). One function
+    builds the entries so deploy-time resolution and `strata validate` cannot
+    disagree about what exists.
     """
     values = {_deployment_key("name"): name}
-    for key, value in (("tenant", tenant), ("kube_context", kube_context), ("docker_context", docker_context)):
+    for key, value in (
+        ("tenant", tenant),
+        ("kube_context", kube_context),
+        ("docker_context", docker_context),
+        ("file", file),
+    ):
         if value:
             values[_deployment_key(key)] = value
+    for segment, value in (layers or {}).items():
+        if value:
+            values[_deployment_key(f"{DEPLOYMENT_LAYERS_PREFIX}{segment}")] = value
     return values
 
 
@@ -171,10 +201,28 @@ def _unresolved_message(kind: str, key: str, lookup: str, values: dict[str, str]
     if kind == _DEPLOYMENT_PREFIX:
         if key in DEPLOYMENT_TOKEN_KEYS:
             return f"Value token '{token}' needs a {key}, but the deployment being run has none."
-        return f"Value token '{token}' is not a deployment token. Available: {sorted(DEPLOYMENT_TOKEN_KEYS)}"
+        if is_deployment_token_key(key):
+            return deployment_layers_problem(key, values)
+        return f"Value token '{token}' is not a deployment token. Available: {sorted(DEPLOYMENT_TOKEN_KEYS)} and layers.SEGMENT"
     if kind == _ARTIFACT_PREFIX:
         return artifact_token_problem(key, values) or f"Value token '{token}' did not resolve to a value."
     return f"Value token '{token}' references key '{lookup}', which did not resolve to a value."
+
+
+def deployment_layers_problem(key: str, values: Mapping[str, str], deployment: str | None = None) -> str:
+    """Why ``${deployment:layers.SEGMENT}`` did not resolve: the segments the deployment's path does give, or none."""
+    segment = key.removeprefix(DEPLOYMENT_LAYERS_PREFIX)
+    prefix = _deployment_key(DEPLOYMENT_LAYERS_PREFIX)
+    given = sorted(k.removeprefix(prefix) for k in values if k.startswith(prefix))
+    who = f"deployment '{deployment}'" if deployment else "the deployment being run"
+    if not given:
+        return (
+            f"'${{deployment:{key}}}' needs segment '{segment}' of the path convention {who} follows, but its file "
+            "matches no `spec.paths` convention."
+        )
+    return (
+        f"'${{deployment:{key}}}' needs segment '{segment}', but the path convention {who} follows gives only {given}."
+    )
 
 
 def artifact_token_problem(key: str, values: dict[str, str]) -> str | None:

@@ -473,6 +473,83 @@ def test_build_run_creates_the_step_directory_of_a_source_less_gitops_provisione
     assert (build_path / "sync" / ".gitops-push.json").is_file()
 
 
+def _gitops_solution(tmp_path: Path, output_file: str) -> Path:
+    """`_terraform_solution()` with one GitOps step writing `output_file` of remote `gitops-config`."""
+    root = _terraform_solution(tmp_path)
+    _write(
+        root,
+        "strata.yaml",
+        MANIFEST.replace(
+            "spec: {}",
+            "spec:\n  remotes:\n    - name: gitops-config\n      type: git\n"
+            "      url: https://example.com/org/gitops-config.git\n      reference: main",
+        ),
+    )
+    _write(root, "templates/forge.yaml.j2", "replicas: {{ provisioner.name }}\n")
+    _write(
+        root,
+        "workspace.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: workspace\nmeta:\n  name: main\nspec:\n"
+        "  providers:\n    - p1\n"
+        "  provisioners:\n    - name: forge_sync\n      tool: argocd\n      gitops:\n"
+        f'        remote: gitops-config\n        output_file: "{output_file}"\n'
+        "      output:\n        template: templates/forge.yaml.j2\n"
+        "  execution:\n    - name: sync\n      provisioner: forge_sync\n      resources:\n        - r1\n"
+        "  resources:\n    - name: r1\n      resource: r1\n",
+    )
+    return root
+
+
+def _sidecar_output_file(build_path: Path) -> str:
+    return json.loads((build_path / "sync" / ".gitops-push.json").read_text(encoding="utf-8"))["output_file"]
+
+
+def test_build_run_resolves_deployment_tokens_in_the_gitops_output_file(tmp_path: Path):
+    """docs/work/argocd-on-aks.md, D4: each deployment of a shared workspace writes its own file."""
+    root = _gitops_solution(tmp_path, "apps/${deployment:name}/${deployment:file}")
+    _write(
+        root,
+        "deployment-qas.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: deployment\nmeta:\n  name: app-qas\nspec:\n"
+        "  workspace: main\n  environments:\n    - prd\n",
+    )
+
+    for name in ("app", "app-qas"):
+        build_path = tmp_path / f"build-{name}"
+        diagnostics = build_run(_context(root), name, build_path)
+        assert diagnostics.ok, diagnostics.messages()
+
+    assert _sidecar_output_file(tmp_path / "build-app") == "apps/app/deployment.yaml"
+    assert _sidecar_output_file(tmp_path / "build-app-qas") == "apps/app-qas/deployment-qas.yaml"
+
+
+def test_build_run_fails_on_a_gitops_output_file_token_the_deployment_cannot_give(tmp_path: Path):
+    """Validate catches it first; `build run` stops too rather than push to a literal `${deployment:tenant}`."""
+    root = _gitops_solution(tmp_path, "apps/${deployment:tenant}.yaml")
+
+    with pytest.raises(UsageError, match="forge_sync"):
+        build_run(_context(root), "app", tmp_path / "build")
+
+
+def test_with_resolved_output_file_checks_the_resolved_path(tmp_path: Path):
+    from strata.controllers.build_controller import _with_resolved_output_file
+
+    provisioner = ProvisionerModel.model_validate(
+        {
+            "name": "forge_sync",
+            "tool": "argocd",
+            "gitops": {"remote": "gitops-config", "output_file": "apps/${deployment:name}/values.yaml"},
+            "output": {"template": "templates/forge.yaml.j2"},
+        }
+    )
+
+    resolved = _with_resolved_output_file(provisioner, {"deployment:name": "app"})
+    assert resolved.gitops is not None and resolved.gitops.output_file == "apps/app/values.yaml"
+
+    with pytest.raises(UsageError, match="forge_sync"):
+        _with_resolved_output_file(provisioner, {"deployment:name": ".."})
+
+
 def _script_workspace_solution(tmp_path: Path, *, file: str) -> Path:
     root = _terraform_solution(tmp_path)
     _write(root, "scripts/present.py", "print('hi')\n")

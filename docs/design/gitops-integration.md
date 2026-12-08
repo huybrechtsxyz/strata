@@ -382,7 +382,8 @@ resolves `auth`. The recorded root is only a fallback for a direct caller that s
 
 **Authentication is resolved fresh at `deploy run` time, never persisted.**
 Unlike `remote`/`output_file` (routing, resolved at build time and carried
-via the sidecar), `authentication` (secrets) is resolved directly inside
+via the sidecar; `output_file`'s `${deployment:KEY}` tokens resolve there too,
+see [deployment-tokens.md](deployment-tokens.md)), `authentication` (secrets) is resolved directly inside
 `deploy_controller.py`'s existing per-step loop — which already has
 `remotes`/`index` in scope at exactly the point `plan`/`deploy` are
 called — **only when `provisioner.gitops is not None`**: `remotes.get(

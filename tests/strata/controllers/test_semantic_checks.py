@@ -4523,6 +4523,69 @@ def test_script_values_need_no_resolvable_environment_to_be_checked_without_cras
     assert _script_value_errors(context) == []  # nothing to check against, as for `${var:}` tokens
 
 
+# `${deployment:file}` and `${deployment:layers.SEGMENT}` (docs/work/argocd-on-aks.md, D4)
+
+_REGION_PATH_CONVENTION = """  paths:
+    - name: region-path
+      scope: "deploy/**"
+      pattern: "deploy/{region}/{ring}"
+"""
+
+
+def _layered_backend_solution(tmp_path: Path, key: str, *, convention: bool = True) -> Path:
+    """`_backend_key_solution()` with its deployment moved to `deploy/eu/prd/api.yaml`, under a path convention."""
+    root = _backend_key_solution(tmp_path, key)
+    deployment = root / "deployment.yaml"
+    _write(root, "deploy/eu/prd/api.yaml", deployment.read_text(encoding="utf-8"))
+    deployment.unlink()
+    if convention:
+        _append_paths_config(root, _REGION_PATH_CONVENTION)
+    return root
+
+
+def test_the_layer_and_file_tokens_pass_validate_for_a_deployment_under_a_convention(tmp_path):
+    root = _layered_backend_solution(
+        tmp_path, "${deployment:layers.region}/${deployment:layers.ring}/${deployment:file}"
+    )
+    context = _resolve(root)
+    assert context.ok, context.diagnostics.messages()
+
+
+def test_the_token_map_carries_the_file_and_the_layers_of_the_convention(tmp_path):
+    from strata.controllers.semantic_checks import deployment_tokens
+    from strata.models.common_models import PlatformKind
+
+    context = _resolve(_layered_backend_solution(tmp_path, "${deployment:name}.tfstate"))
+    index = context.controller.index
+    [entry] = index.all_of(PlatformKind.DEPLOYMENT)
+
+    tokens = deployment_tokens(index, entry.model, context.root, context.controller.solution)
+
+    assert tokens["deployment:file"] == "api.yaml"
+    assert tokens["deployment:layers.region"] == "eu"
+    assert tokens["deployment:layers.ring"] == "prd"
+    assert tokens["deployment:name"] == "prd-deployment"
+
+
+def test_a_segment_the_convention_does_not_give_is_caught(tmp_path):
+    context = _resolve(_layered_backend_solution(tmp_path, "${deployment:layers.zone}.tfstate"))
+    assert not context.ok
+    assert _deployment_token_codes(context) == ["unavailable_deployment_token"]
+    assert any("zone" in m and "prd-deployment" in m for m in context.diagnostics.messages())
+
+
+def test_a_layer_token_on_a_deployment_outside_every_convention_is_caught(tmp_path):
+    root = _layered_backend_solution(tmp_path, "${deployment:layers.region}.tfstate", convention=False)
+    context = _resolve(root)
+    assert not context.ok
+    assert _deployment_token_codes(context) == ["unavailable_deployment_token"]
+
+
+def test_the_file_token_passes_without_a_convention(tmp_path):
+    context = _resolve(_layered_backend_solution(tmp_path, "${deployment:file}", convention=False))
+    assert context.ok, context.diagnostics.messages()
+
+
 # ---------------------------------------------------------------------------
 # Pushing to a path remote: GitOps steps and audit sinks write in the pipeline's checkout
 # (docs/design/remote-commit-provenance.md, "Writing to a path remote")
@@ -4666,6 +4729,37 @@ def test_a_gitops_step_that_stops_before_the_push_needs_a_path_remote(tmp_path, 
     assert f"'{action}'" in error.message
     assert error.location == "spec.provisioners.0.gitops.action"
     assert error.hint is not None
+
+
+def _gitops_output_file(root: Path, output_file: str) -> None:
+    workspace = root / "workspace.yaml"
+    text = workspace.read_text(encoding="utf-8")
+    workspace.write_text(
+        text.replace("output_file: apps/values.yaml", f'output_file: "{output_file}"', 1), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(
+    "output_file", ["apps/${deployment:name}.yaml", "apps/${deployment:tenant}/${deployment:file}"]
+)
+def test_deployment_tokens_in_a_gitops_output_file_pass(tmp_path, output_file):
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    _gitops_output_file(root, output_file)
+
+    assert _gitops_errors(_resolve(root)) == []
+
+
+@pytest.mark.parametrize("token", ["${var:REGION}", "${output:tf.name}", "${artifact:api.version}"])
+def test_another_token_kind_in_a_gitops_output_file_is_an_error(tmp_path, token):
+    root = _solution_pushing_to(tmp_path, locator="reference: main", pusher="gitops")
+    _gitops_output_file(root, f"apps/{token}.yaml")
+
+    errors = [e for e in _resolve(root).diagnostics.errors if e.code == "gitops_output_file_token_unsupported"]
+
+    assert len(errors) == 1
+    assert token in errors[0].message
+    assert errors[0].location == "spec.provisioners.0.gitops.output_file"
+    assert errors[0].hint is not None
 
 
 def _gitops_and_source(tmp_path: Path, source_path: str) -> Path:

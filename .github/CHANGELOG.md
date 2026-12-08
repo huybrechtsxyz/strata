@@ -8,6 +8,16 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`${deployment:file}` and `${deployment:layers.SEGMENT}`.** The name of the deployment's file, and the value
+  its folder gives a segment of the `spec.paths` convention it follows. They work wherever `${deployment:KEY}`
+  does.
+- **A GitOps step's `output_file` takes `${deployment:KEY}` tokens**, resolved by `build run`, so each deployment
+  of a shared workspace writes its own file: `apps/${deployment:layers.ring}/${deployment:file}` mirrors
+  `deploy/` in the GitOps repository. Another kind of token there is an error
+  (`gitops_output_file_token_unsupported`).
+
 ## [2.17.0] - 2026-12-08
 
 ### Added

@@ -56,6 +56,7 @@ from strata.controllers.pinnable_targets import pinnable_targets
 from strata.controllers.plan_review import PlannedStep, discard_review, file_sha256
 from strata.controllers.policy_results import append_policy_result, image_tag_policy_result
 from strata.controllers.security_gate_controller import evaluate_security_gates
+from strata.controllers.semantic_checks import deployment_tokens
 from strata.controllers.solution_context import SolutionContext
 from strata.controllers.solution_controller import DocumentIndex
 from strata.controllers.source_record import check_build_record
@@ -136,7 +137,6 @@ from strata.utils.secret_values import MIN_SECRET_LENGTH, SecretValues
 from strata.utils.terraform_outputs import read_declared_outputs
 from strata.utils.transport import CommandResult
 from strata.utils.value_tokens import (
-    deployment_token_values,
     extract_value_tokens,
     referenced_output_keys,
     resolve_value_tokens_in_mapping,
@@ -1712,12 +1712,7 @@ def deploy_run(
     artifact_tokens = artifact_token_values(index, deployment, log=True)
     check_tokens = {
         **resolved.values,
-        **deployment_token_values(
-            deployment.meta.name,
-            deployment.spec.tenant,
-            kube_context=deployment.spec.kube_context,
-            docker_context=deployment.spec.docker_context,
-        ),
+        **deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution),
         **artifact_tokens,
     }
     check_environment = verify_environment(deployment.spec)
@@ -1850,12 +1845,7 @@ def deploy_run(
         tokens = {
             **resolved.values,
             **visible_outputs,
-            **deployment_token_values(
-                deployment.meta.name,
-                deployment.spec.tenant,
-                kube_context=deployment.spec.kube_context,
-                docker_context=deployment.spec.docker_context,
-            ),
+            **deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution),
             **artifact_tokens,
         }
 
@@ -2556,12 +2546,7 @@ def deploy_verify(
     tokens = _verify_tokens(
         {
             **resolved.values,
-            **deployment_token_values(
-                deployment.meta.name,
-                deployment.spec.tenant,
-                kube_context=deployment.spec.kube_context,
-                docker_context=deployment.spec.docker_context,
-            ),
+            **deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution),
             **artifact_token_values(context.controller.index, deployment),
         },
         outputs,

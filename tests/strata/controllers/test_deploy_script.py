@@ -552,7 +552,11 @@ def test_the_script_receives_only_the_values_it_lists(tmp_path: Path, run):
 
     assert diagnostics.ok, diagnostics.messages()
     [env] = run.script_envs()
-    assert _delivered_values(env) == {"REGION": "westeurope", "deployment:name": "app"}
+    assert _delivered_values(env) == {
+        "REGION": "westeurope",
+        "deployment:name": "app",
+        "deployment:file": "deployment.yaml",
+    }
     assert UNRELATED not in env["STRATA_VALUES"]
     assert SECRET not in env["STRATA_VALUES"]
 
@@ -567,7 +571,7 @@ def test_listing_values_does_not_stop_args_resolving_them(tmp_path: Path, run):
     [call] = run.of_script()
     assert call[-2:] == ["--token", SECRET]
     [env] = run.script_envs()
-    assert _delivered_values(env) == {"deployment:name": "app"}
+    assert _delivered_values(env) == {"deployment:name": "app", "deployment:file": "deployment.yaml"}
 
 
 def test_without_a_list_the_script_still_receives_every_value(tmp_path: Path, run):
@@ -577,7 +581,13 @@ def test_without_a_list_the_script_still_receives_every_value(tmp_path: Path, ru
     deploy_run(_context(root), "app", build_path)
 
     [env] = run.script_envs()
-    assert set(_delivered_values(env)) == {"REGION", "API_TOKEN", "UNRELATED_DB_PASSWORD", "deployment:name"}
+    assert set(_delivered_values(env)) == {
+        "REGION",
+        "API_TOKEN",
+        "UNRELATED_DB_PASSWORD",
+        "deployment:name",
+        "deployment:file",
+    }
 
 
 def test_a_destroy_delivers_only_the_listed_values_too(tmp_path: Path, run):
@@ -590,7 +600,11 @@ def test_a_destroy_delivers_only_the_listed_values_too(tmp_path: Path, run):
 
     assert diagnostics.ok, diagnostics.messages()
     [env] = run.script_envs()
-    assert _delivered_values(env) == {"REGION": "westeurope", "deployment:name": "app"}
+    assert _delivered_values(env) == {
+        "REGION": "westeurope",
+        "deployment:name": "app",
+        "deployment:file": "deployment.yaml",
+    }
 
 
 def test_a_listed_value_that_does_not_resolve_stops_the_step_before_it_runs(tmp_path: Path, run):
@@ -631,7 +645,11 @@ def test_a_real_script_does_not_see_a_secret_it_did_not_list(tmp_path: Path, rea
     diagnostics = deploy_run(_context(root), "app", build_path)
 
     assert diagnostics.ok, diagnostics.messages()
-    assert json.loads((build_path / "scripts" / "result.json").read_text()) == ["API_TOKEN", "deployment:name"]
+    assert json.loads((build_path / "scripts" / "result.json").read_text()) == [
+        "API_TOKEN",
+        "deployment:file",
+        "deployment:name",
+    ]
 
 
 # ---------------------------------------------------------------------------

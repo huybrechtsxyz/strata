@@ -13,6 +13,7 @@ from strata.utils.value_tokens import (
     extract_value_tokens,
     find_malformed_value_tokens,
     has_value_tokens,
+    is_deployment_token_key,
     referenced_output_keys,
     resolve_value_tokens,
     resolve_value_tokens_in_mapping,
@@ -477,9 +478,32 @@ def test_deployment_token_values_leaves_the_tenant_out_when_there_is_none():
 
 
 def test_deployment_token_keys_are_exactly_the_keys_the_values_carry():
-    values = deployment_token_values("prd-contoso", "contoso", kube_context="aks-prd", docker_context="swarm-prd")
+    values = deployment_token_values(
+        "prd-contoso", "contoso", kube_context="aks-prd", docker_context="swarm-prd", file="api.yaml"
+    )
     built = {key.removeprefix("deployment:") for key in values}
     assert built == set(DEPLOYMENT_TOKEN_KEYS)
+
+
+def test_deployment_token_values_carry_one_entry_per_layer_segment():
+    """docs/work/argocd-on-aks.md, D4: `${deployment:layers.SEGMENT}` from the path convention the deployment follows."""
+    values = deployment_token_values("prd", None, layers={"region": "eu", "ring": "prd", "zone": ""})
+    assert values == {"deployment:name": "prd", "deployment:layers.region": "eu", "deployment:layers.ring": "prd"}
+    assert resolve_value_tokens("apps/${deployment:layers.region}/${deployment:name}", values) == "apps/eu/prd"
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [("name", True), ("file", True), ("layers.ring", True), ("layers.", False), ("layers.a.b", False), ("x", False)],
+)
+def test_is_deployment_token_key(key, expected):
+    assert is_deployment_token_key(key) is expected
+
+
+def test_a_missing_layer_segment_names_the_ones_the_deployment_gives():
+    values = deployment_token_values("prd", None, layers={"region": "eu"})
+    with pytest.raises(ValueError, match=r"\['region'\]"):
+        resolve_value_tokens("${deployment:layers.ring}", values)
 
 
 def test_deployment_token_values_carry_the_target_contexts_only_when_set():
@@ -581,7 +605,7 @@ def test_a_deployment_entry_cannot_collide_with_a_key_of_any_other_kind():
 def test_resolve_value_tokens_names_an_unknown_deployment_key_and_the_valid_ones():
     with pytest.raises(
         ValueError,
-        match=r"is not a deployment token. Available: \['docker_context', 'kube_context', 'name', 'tenant'\]",
+        match=r"is not a deployment token. Available: \['docker_context', 'file', 'kube_context', 'name', 'tenant'\] and layers\.SEGMENT",
     ):
         resolve_value_tokens("${deployment:workspace}", deployment_token_values("prd-contoso", "contoso"))
 

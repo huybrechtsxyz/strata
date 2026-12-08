@@ -106,7 +106,7 @@ spec:
       tool: argocd
       gitops:
         remote: gitops-config
-        output_file: apps/hubs/${layer:hub}/${layer:spoke}/${layer:project}/${layer:ring}/${deployment:file}
+        output_file: apps/hubs/${deployment:layers.hub}/${deployment:layers.spoke}/${deployment:layers.project}/${deployment:layers.ring}/${deployment:file}
       output:
         template: templates/argo-apps.yaml.j2
     - name: synced
@@ -202,19 +202,25 @@ spec:
 Not yet checked against a running Argo CD: a generator file holding a list (one parameter set per entry), and
 `templatePatch` carrying the values object. Both need a recent Argo CD; Phase 5 settles the version.
 
-### D4. Tokens in `gitops.output_file`
+### D4. Tokens in `gitops.output_file` (built, Phase 1)
 
-Today `output_file` is taken literally, so every deployment sharing a workspace writes the same file. It gains:
+`output_file` was taken literally, so every deployment sharing a workspace wrote the same file. It takes:
 
 | Token | Value |
 | --- | --- |
 | `${deployment:name}`, `${deployment:tenant}` | as in a Terraform backend (`docs/config/workspace.md`) |
 | `${deployment:file}` | the deployment's file name (`api.yaml`) |
-| `${layer:SEGMENT}` | the value of `SEGMENT` in the path convention the deployment follows: the `layers` that `graph nodes` gives (`semantic_checks.document_layers()`) |
+| `${deployment:layers.SEGMENT}` | the value of `SEGMENT` in the path convention the deployment follows: the `layers` that `graph nodes` gives (`semantic_checks.document_layers()`) |
 
-They resolve when `build run` writes the GitOps sidecar, where the deployment is known. `strata validate` reports a
-`${layer:}` segment the deployment's convention does not have, and a deployment that follows no convention, as
-errors: a file written to the wrong place would deploy to the wrong cluster.
+They resolve when `build run` prepares the GitOps step, where the deployment is known, and the result is checked
+again as a relative path. `strata validate` reports a segment the deployment's convention does not give, and a
+layer token on a deployment that matches no convention, as `unavailable_deployment_token`: a file written to the
+wrong place would deploy to the wrong cluster. Another kind of token in `output_file` is
+`gitops_output_file_token_unsupported`.
+
+Built as keys of the existing kind rather than a new `${layer:}` kind: one builder
+(`semantic_checks.deployment_tokens()`) feeds `validate`, `build run` and `deploy run`, so the new keys also work
+everywhere `${deployment:KEY}` already did (a Terraform backend key per ring, for example).
 
 ### D5. The deployment in the template
 
@@ -269,7 +275,7 @@ Rules that follow:
 
 ## Implementation plan
 
-### Phase 1. Tokens in `output_file` (CLI)
+### Phase 1. Tokens in `output_file` (CLI) — done
 
 - Resolve D4's tokens when the GitOps sidecar is written; the `validate` findings for an unknown segment and a
   deployment with no convention.
@@ -334,10 +340,12 @@ Rules that follow:
 - [promotion.md](../design/promotion.md) and [selective-promotion.md](../design/selective-promotion.md) — rings,
   `promote apply`, `--key`.
 - [deploy-command.md](../design/deploy-command.md) — `${output:STEP.KEY}` between steps.
-- [path-conventions.md](../design/path-conventions.md) — the layers D4's `${layer:}` reads.
+- [path-conventions.md](../design/path-conventions.md) — the layers D4's `${deployment:layers.SEGMENT}` reads.
 - [post-deploy-verification.md](../design/post-deploy-verification.md) — why a GitOps health check is not built in.
 
 ## Changelog
 
 - 2026-12-08: Created. Decided with the team: strata leads (Terraform, Argo CD, Ansible), one Argo CD per cluster,
   `apps/` mirrors `deploy/`. Designed promotion, the infra-to-Helm handoff, and the four changes strata needs.
+- 2026-12-08: Phase 1 built: `${deployment:file}` and `${deployment:layers.SEGMENT}`, resolved in `output_file`
+  by `build run` and judged by `validate`.

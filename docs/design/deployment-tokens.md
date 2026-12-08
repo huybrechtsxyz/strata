@@ -33,9 +33,16 @@ reference, with examples for Azure, S3, GCS and local state, is "Terraform backe
 | `${deployment:tenant}` | the deployment's `spec.tenant`, from the deployment or a base |
 | `${deployment:kube_context}` | the deployment's `spec.kube_context`, the cluster its Helm steps deploy to |
 | `${deployment:docker_context}` | the deployment's `spec.docker_context`, the engine its Compose steps deploy to |
+| `${deployment:file}` | the name of the deployment's own file, such as `api.yaml` |
+| `${deployment:layers.SEGMENT}` | the value the deployment's folder gives `SEGMENT` of the `spec.paths` convention it follows |
 
-Only these four keys exist (`DEPLOYMENT_TOKEN_KEYS` in `utils/value_tokens.py`). A key the deployment does not set
-(`tenant`, `kube_context` or `docker_context`) is an error, never an empty string. The two contexts were added for
+These five fixed keys exist (`DEPLOYMENT_TOKEN_KEYS` in `utils/value_tokens.py`), plus `layers.SEGMENT`
+(`is_deployment_token_key()`: one segment name, no further dot). A key the deployment does not set
+(`tenant`, `kube_context`, `docker_context`, or a segment its path does not give) is an error, never an empty
+string. The layers are the ones `document_layers()` reports, by the same rule as the path checks: the
+convention `spec.layers.follows` names when the folder matches it, else the first in-scope convention that
+matches. `file` and `layers` came with the Argo CD work (`argocd-on-aks.md`, D4), so each deployment of a
+shared workspace writes its own GitOps file, under a folder that mirrors `deploy/`. The two contexts were added for
 post-deploy verification: a check's `run` is never passed through a shell, so `[kubectl, --context,
 "${deployment:kube_context}", ...]` is how it reaches the same cluster as the steps. `$${deployment:name}` is a literal, like any escaped
 token.
@@ -48,14 +55,21 @@ Terraform backend, the Terraform projection, Helm, Compose and script resolvers.
 strata resolves at deploy time, not only a backend. They are deliberately not added to `ValueResolution.values`,
 which feeds `TF_VAR_*`, secret redaction and the GitOps path.
 
+One field resolves them at build time: a GitOps step's `gitops.output_file`. `build run` resolves it when it
+prepares the step (`_with_resolved_output_file()` in `build_controller.py`) and checks the result again as a
+path, so the sidecar carries the deployment's own file. `output_file` takes no other kind
+(`gitops_output_file_token_unsupported`): nothing else is known when the build prepares the step.
+
 An environment store's own `value` cannot use them (`store_value_token_unsupported`): a store value is resolved
 before a deployment is chosen.
 
 ### The flat-map key
 
 Resolution reads a token's key from one flat mapping and ignores its kind, so the entries are stored as
-`deployment:<key>`. `deployment_token_values(name, tenant, kube_context=, docker_context=)` builds them, leaves
-out a key the deployment does not set, and is the only place that knows the key shape; `_lookup_key()` applies it for both
+`deployment:<key>`. `deployment_token_values(name, tenant, kube_context=, docker_context=, file=, layers=)`
+builds them, leaves out a key the deployment does not set, and is the only place that knows the key shape;
+`semantic_checks.deployment_tokens()` finds the file and the layers and calls it for `validate`, `build run` and
+`deploy run` alike; `_lookup_key()` applies it for both
 resolvers that look keys up (`resolve_value_tokens()` and `resolve_value_tokens_renaming_secrets()`). The token
 regex never allows a colon in a key, so a variable, secret, feature or step output (`step.key`) can never equal one
 of these entries.
@@ -65,10 +79,11 @@ of these entries.
 `strata validate` judges the tokens per deployment, in every document the deployment reaches:
 
 - `unresolved_value_tokens()` skips the kind, as it skips `value`: it is not an environment key.
-- `unresolved_deployment_tokens(model, deployment_name, tenant, kube_context=, docker_context=)` in `services/environment_service.py` judges it
-  against the same entries `deploy run` uses, so the two cannot disagree. A key other than the four is
-  `unknown_deployment_token`; one the deployment does not set (no tenant, no context) is
-  `unavailable_deployment_token`, naming the deployment.
+- `unresolved_deployment_tokens(model, deployment_name, values)` in `services/environment_service.py` judges it
+  against the same entries `deploy run` uses (`deployment_tokens()`), so the two cannot disagree. A key other
+  than the five and `layers.SEGMENT` is `unknown_deployment_token`; one the deployment does not set (no tenant,
+  no context, a segment its path does not give) is `unavailable_deployment_token`, naming the deployment and,
+  for a segment, the ones it does give.
 - `_check_deployment_value_tokens()` in `semantic_checks.py` runs it with the resolved deployment, so a tenant set
   by an `extends` base counts. It runs whether or not the deployment resolves an environment, and skips a
   `partial: true` base, which is judged only once a deployment extends it.
@@ -109,6 +124,9 @@ only.
   for `${value:}`. It would also turn the whole deployment schema, inert fields included, into a token surface, so a
   field rename would break workspaces that read it. It can be added later without changing the two keys; the sketch
   and the conditions for building it are in `deployment-token-paths.md` (removed work doc; its open items are GitHub issues).
+- **`layers.SEGMENT`, not `${layer:SEGMENT}`.** A new kind would need its own validation and skill row for
+  what is one more fact about the deployment being run. The segment is read from the folder by the rule the path
+  checks use, not from `spec.layers.segments` as written, so the token and `strata graph nodes` agree.
 - **A missing tenant is an error.** The first draft made it empty. An empty value in a state key silently produces
   colliding keys such as `-.tfstate`, and `resolve_value_tokens()` already holds that an unknown reference is never
   an empty substitution.
