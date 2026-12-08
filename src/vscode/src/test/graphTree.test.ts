@@ -467,3 +467,17 @@ describe('code review fixes', () => {
         assert.ok(!searchText(documents.find((document) => document.name === 'env-base')!).includes('template'));
     });
 });
+
+describe('second code review fixes', () => {
+    it('matches a list or mapping label by its content, not as [object Object]', () => {
+        const document = doc('deployment', 'api', 'deploy/api.yaml', {
+            labels: { owner: { team: 'payments' }, version: '2' },
+            tags: [['nested'], 'plain'],
+        });
+        const text = searchText(document);
+        assert.ok(text.includes('payments'));
+        assert.ok(text.includes('nested'));
+        assert.ok(text.includes('plain'));
+        assert.ok(!text.includes('[object object]'));
+    });
+});

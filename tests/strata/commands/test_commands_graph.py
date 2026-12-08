@@ -506,3 +506,31 @@ def test_graph_nodes_layers_follow_the_path_checks_first_declared_match(runner, 
 def test_graph_nodes_layers_prefer_the_convention_a_deployment_follows(runner, solution):
     layers = _node(_nodes(runner, _same_depth(solution, follows="stage-path")), "deployment", "api")["layers"]
     assert layers == {"follows": "stage-path", "segments": {"hub": "eu", "stage": "x"}}
+
+
+def test_graph_nodes_layers_follow_a_convention_whose_filename_pattern_does_not_match(runner, solution):
+    """`validate` checks a followed convention's segments when its directory matches, whatever the filename."""
+    layers = _node(_nodes(runner, _same_depth(solution, follows="ring-file")), "deployment", "api")["layers"]
+    assert layers == {"follows": "ring-file", "segments": {"hub": "eu", "ring": "x"}}
+
+
+def test_graph_nodes_layers_follow_the_convention_a_deployment_inherits(runner, solution):
+    """A `layers.follows` from the template a deployment extends counts, as `validate` reads it resolved."""
+    _write(solution, "configuration.yaml", "configuration", "config", SAME_DEPTH_PATHS)
+    _write(solution, "deploy/hubs/eu/shared.yaml", "environment", "shared", "  {}\n")
+    _write(
+        solution,
+        "stacks/api/deployment.yaml",
+        "deployment",
+        "api-template",
+        "  partial: true\n  workspace: main\n  layers:\n    follows: stage-path\n",
+    )
+    _write(
+        solution,
+        "deploy/hubs/eu/x/api.yaml",
+        "deployment",
+        "api",
+        "  extends: api-template\n  environments: [shared]\n",
+    )
+    layers = _node(_nodes(runner, solution), "deployment", "api")["layers"]
+    assert layers == {"follows": "stage-path", "segments": {"hub": "eu", "stage": "x"}}

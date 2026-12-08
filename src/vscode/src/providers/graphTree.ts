@@ -139,10 +139,16 @@ export function searchText(document: DocumentInfo): string {
     const values = [documentKey(document.kind, document.name), document.path, document.tenant ?? ''];
     values.push(...document.tenants);
     for (const [segment, value] of Object.entries(document.layers?.segments ?? {})) values.push(`${segment}:${value}`);
-    values.push(...(document.tags ?? []).map(String));
-    values.push(...Object.values(document.labels ?? {}).map(String));
+    values.push(...(document.tags ?? []).map(valueText));
+    values.push(...Object.values(document.labels ?? {}).map(valueText));
     if (document.partial) values.push('template');
     return values.join(' ').toLowerCase();
+}
+
+/** A tag or label value as text to match: a scalar as written, a list or mapping as its JSON (its keys and values,
+ * not `[object Object]`). */
+function valueText(value: unknown): string {
+    return value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
 /** The words of a filter, lower case; `[]` for none. */

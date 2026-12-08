@@ -305,14 +305,14 @@ def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, v
         findings = Diagnostics()
         findings.extend(context.diagnostics)
         # One reference graph for both walks: who reaches each document, and what nothing reaches.
-        reach = reference_edges(index, resolved)
-        candidates = _cleanup_candidates(context, resolved, findings, "graph nodes", reach)
+        reference_graph = reference_edges(index, resolved)
+        candidates = _cleanup_candidates(context, resolved, findings, "graph nodes", reference_graph)
         nodes = build_nodes(
             index,
             edges,
             resolved=resolved,
-            tenants=tenants_reaching(index, resolved, reach),
-            layers=document_layers(index, context.root, solution),
+            tenants=tenants_reaching(index, resolved, reference_graph),
+            layers=document_layers(index, context.root, solution, resolved),
             unreferenced={(entry.ref.kind.value, entry.ref.name): reason for entry, reason in candidates},
         )
         run.step(f"found {len(nodes)} document(s)")
@@ -410,7 +410,8 @@ def _cleanup_candidates(
                 candidates.append((artifact, "artifact_unreferenced"))
     elif index.names_of(PlatformKind.ARTIFACT):
         findings.info(
-            "Artifacts are not listed: whether a deployment uses one is read through its effective images, "
+            f"{'Unused artifacts are not marked' if command == 'graph nodes' else 'Artifacts are not listed'}: "
+            "whether a deployment uses one is read through its effective images, "
             "which needs a solution that loads without errors.",
             code="graph_artifacts_skipped",
             hint=f"Fix the errors above, then run 'strata {command}' again.",

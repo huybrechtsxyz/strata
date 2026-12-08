@@ -279,10 +279,17 @@ export class StrataCLIError extends Error {
     constructor(
         message: string,
         public readonly stderr: string,
+        /** Whether its answer was more than the call's `maxBuffer`, so it was cut off unread. */
+        public readonly tooLarge = false,
     ) {
         super(message);
     }
 }
+
+/** The most a call reads of the CLI's answer. */
+const MAX_BUFFER = 10 * 1024 * 1024;
+/** The most `graph nodes --edges` may answer: every document and every edge at once. */
+const GRAPH_VIEW_MAX_BUFFER = 256 * 1024 * 1024;
 
 const DEFAULT_CLI_PATH = 'strata';
 const VENV_DIR_NAMES = ['.venv', 'venv'];
@@ -325,14 +332,14 @@ export class StrataClient {
     constructor(private readonly cwd: string) { }
 
     /** Run one `strata` subcommand and parse its JSON envelope. */
-    private async run<T>(args: string[]): Promise<Envelope<T>> {
+    private async run<T>(args: string[], maxBuffer = MAX_BUFFER): Promise<Envelope<T>> {
         const cliPath = resolveCliPath(this.cwd);
         const [command, ...rest] = cliPath.split(' ');
 
         try {
             const { stdout } = await execFileAsync(command, [...rest, ...args, '--output', 'json'], {
                 cwd: this.cwd,
-                maxBuffer: 10 * 1024 * 1024,
+                maxBuffer,
             });
             return JSON.parse(stdout) as Envelope<T>;
         } catch (err) {
@@ -349,7 +356,7 @@ export class StrataClient {
                     // fall through to the generic failure below
                 }
             }
-            throw new StrataCLIError(error.message, error.stderr ?? '');
+            throw new StrataCLIError(error.message, error.stderr ?? '', error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
         }
     }
 
@@ -427,12 +434,17 @@ export class StrataClient {
      * in one run. `'unsupported'` from an older CLI: 2.16 rejects `--edges` as an unknown option (exit 2, no
      * envelope), and one from before 2.16 reads `nodes` as a PATH and answers as `graph`. Any other failure is thrown.
      */
-    async graphView(path?: string): Promise<Envelope<GraphNodesData> | 'unsupported'> {
+    async graphView(path?: string): Promise<Envelope<GraphNodesData> | 'unsupported' | 'tooLarge'> {
         try {
-            const envelope = await this.run<GraphNodesData>(['graph', 'nodes', '--edges', ...(path ? ['--path', path] : [])]);
+            const envelope = await this.run<GraphNodesData>(
+                ['graph', 'nodes', '--edges', ...(path ? ['--path', path] : [])],
+                GRAPH_VIEW_MAX_BUFFER,
+            );
             return envelope.command === 'graph nodes' ? envelope : 'unsupported';
         } catch (err) {
             if (err instanceof StrataCLIError && /no such option/i.test(err.stderr)) return 'unsupported';
+            // More than even its larger buffer holds: the separate calls each answer less.
+            if (err instanceof StrataCLIError && err.tooLarge) return 'tooLarge';
             throw err;
         }
     }
