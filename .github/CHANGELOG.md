@@ -23,6 +23,9 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ### Changed
 
+- **An `output.template` reads `graph.modules` as the version pins them.** `deploy run` applies the
+  deployment's `charts` and `images` pins (or `--pin`'s) before it renders, as the build does for a Helm module;
+  a template used to see each module's own `chart_version`, so a promotion did not change a GitOps file.
 - **A GitOps step's template may not read `secrets`.** `strata validate` reports
   `gitops_template_reads_secrets`: the rendered file is pushed to a repository and would keep the value in its
   history. Have the workload read the secret from the cluster and put only its name in the file.

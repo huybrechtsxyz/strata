@@ -128,20 +128,21 @@ every step, too late for that.
 ### D2. The GitOps file
 
 One file per deployment, holding a list with one entry per Helm module. The template reads the workspace graph
-(modules after version pins), values and properties, and, after D5 and D6, the deployment and the outputs of the
-steps it depends on:
+(its modules as the deployment's version pins them), values and properties, and, after D5 and D6, the deployment
+and the outputs of the steps it depends on. A module's fields are under `spec`, and `graph.modules` is keyed by
+module name:
 
 ```jinja
-{% for ref, module in graph.modules.items() %}
+{% for name, module in graph.modules.items() %}
 - deployment: {{ deployment.name }}
-  tenant: {{ deployment.tenant }}
+  tenant: {{ deployment.tenant or '' }}
   ring: {{ deployment.layers.ring }}
-  name: {{ module.release_name or ref }}
-  namespace: {{ module.kubernetes_namespace }}
+  name: {{ module.spec.release_name or name }}
+  namespace: {{ module.spec.kubernetes_namespace or name }}
   chart:
-    repo: {{ properties.chart_repo }}
-    name: {{ module.source.chart_name }}
-    version: {{ module.source.chart_version }}
+    repo: {{ module.spec.source.chart_repository }}
+    name: {{ module.spec.source.chart_name }}
+    version: {{ module.spec.source.chart_version }}
   values:
     image:
       tag: {{ variables.api_image_tag }}
@@ -153,6 +154,11 @@ steps it depends on:
 
 The file holds names and IDs, never secret values: an application reads its secrets from Key Vault through the
 Secrets Store CSI driver or the External Secrets Operator, which the chart configures from `keyVault`.
+
+`chart_version` is the pinned one: `deploy run` applies its version's `charts` and `images` pins to `graph.modules`
+before it renders the template (`_template_graph()`, the overlay the build gives a Helm module), so a promotion
+(D8) changes the file. Without it the file kept the module document's own version. A module from a git remote
+(`remote` rather than `chart_repository`) needs the repository URL from elsewhere, such as `properties`.
 
 ### D3. The ApplicationSet, one per cluster
 
@@ -356,5 +362,8 @@ Rules that follow:
   by `build run` and judged by `validate`.
 - 2026-12-08: Phase 2 built: `deployment` and `outputs` in the `output.template` context; sensitive outputs left
   out.
+- 2026-12-08: Found while checking the design against the code: `graph.modules` in the template held the module
+  documents as written, so D8's promotion would not have changed the GitOps file. Fixed: the template reads them
+  as the version pins them. D2's example corrected (fields under `spec`).
 - 2026-12-08: Phase 3 built: `gitops_template_reads_secrets`, an error for any reference to `secrets` in a GitOps
   step's template.

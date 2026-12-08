@@ -4261,6 +4261,62 @@ def test_deploy_run_renders_output_template_before_init(tmp_path: Path, _capture
     assert _capture[0][1] == "init"
 
 
+def _pinned_chart_template_solution(tmp_path: Path, *, pin: bool = True) -> Path:
+    """`_output_template_solution()` whose workspace namespace holds chart module `api` (1.0.0), a version document
+    pinning it to 2.0.0 when `pin`, and a template reading the chart version from `graph.modules`."""
+    root = _output_template_solution(tmp_path)
+    _write(
+        root,
+        "module.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: module\nmeta:\n  name: api\nspec:\n"
+        "  source:\n    chart_repository: https://charts.example.com\n    chart_name: api\n    chart_version: 1.0.0\n"
+        "  type: helm\n  release_name: api-release\n  default_labels:\n    app: api\n  services:\n    - name: server\n",
+    )
+    _write(
+        root,
+        "namespace.yaml",
+        "apiVersion: strata.huybrechts.xyz/v2\nkind: namespace\nmeta:\n  name: apps\nspec:\n"
+        "  default_labels:\n    app: apps\n  modules:\n    - name: api\n      module: api\n",
+    )
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8").replace("  providers:\n", "  namespaces:\n    - apps\n  providers:\n", 1),
+        encoding="utf-8",
+    )
+    _write(
+        root,
+        "variables.json.j2",
+        "{% for name, module in graph.modules.items() %}"
+        "{{ module.spec.release_name }} {{ module.spec.source.chart_name }} {{ module.spec.source.chart_version }}"
+        "{% endfor %}",
+    )
+    if pin:
+        _write(
+            root,
+            "version.yaml",
+            "apiVersion: strata.huybrechts.xyz/v2\nkind: version\nmeta:\n  name: prd\nspec:\n"
+            "  pins:\n    charts:\n      api: 2.0.0\n",
+        )
+        deployment = root / "deployment.yaml"
+        deployment.write_text(deployment.read_text(encoding="utf-8") + "  version: prd\n", encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize(("pin", "expected"), [(True, "api-release api 2.0.0"), (False, "api-release api 1.0.0")])
+def test_an_output_template_reads_the_modules_as_the_version_pins_them(tmp_path: Path, _capture, pin, expected):
+    """docs/work/argocd-on-aks.md, D2 and D8: a GitOps file names the chart Argo CD installs, so a promotion (a new
+    pin) must change it."""
+    root = _pinned_chart_template_solution(tmp_path, pin=pin)
+    build_path = tmp_path / "build"
+    build_diagnostics = build_run(_context(root), "app", build_path)
+    assert build_diagnostics.ok, build_diagnostics.messages()
+
+    diagnostics = deploy_run(_context(root), "app", build_path)
+
+    assert diagnostics.ok, diagnostics.messages()
+    assert (build_path / "infra" / "variables.json").read_text() == expected
+
+
 def test_deploy_run_reports_a_template_render_failure(tmp_path: Path, _capture):
     root = _output_template_solution(tmp_path)
     _write(root, "variables.json.j2", "{{ graph.workspace.meta.ghost_field }}")

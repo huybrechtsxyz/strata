@@ -152,7 +152,9 @@ a GitOps push) — the honest-default rule the rest of this layer follows.
 The template's context also holds `deployment` (the deployment being run, from the same entries as the
 `${deployment:KEY}` tokens) and `outputs` (`{step: {key: value}}`, the non-sensitive outputs of the steps this
 one depends on), so one template serves every deployment of a shared workspace and a Terraform value reaches
-a chart without a hand copy ([Output template](../config/workspace.md#output-template)).
+a chart without a hand copy ([Output template](../config/workspace.md#output-template)). Its `graph.modules`
+carry the deploy's version pins (`charts`, `images`), the overlay the build gives a Helm module: the file names
+the chart Argo CD installs, so a promotion has to change it.
 
 **No secrets in the file.** The rendered file is committed and pushed, so its values outlive any rotation in
 the repository's history. `strata validate` rejects a GitOps step whose template references `secrets` at all

@@ -82,7 +82,7 @@ from strata.controllers.verification import (
     would_verify,
 )
 from strata.controllers.version_composition import deployment_version
-from strata.controllers.workload_controller import resolve_namespace_modules
+from strata.controllers.workload_controller import apply_version_pins, resolve_namespace_modules
 from strata.integrations.capabilities import InfraIntegration
 from strata.integrations.compose import ComposeIntegration
 from strata.integrations.errors import CheckPhaseUnsupportedError, IntegrationError, RegistryAuthError
@@ -459,6 +459,20 @@ def _upstream_step_names(step_name: str, steps: list[ProvisioningStepModel]) -> 
     `upstream_of()`.
     """
     return upstream_of(step_name, {s.name: s.depends_on or [] for s in steps})
+
+
+def _template_graph(graph: ResolvedWorkspaceGraph, version: VersionModel | None) -> ResolvedWorkspaceGraph:
+    """`graph` as an output.template reads it: `modules` with `version`'s `charts` and `images` pins applied, and
+    `version` set. A GitOps file names the chart version Argo CD installs, so it must be the pinned one, or a
+    promotion would change the version document and not the file (docs/work/argocd-on-aks.md, D2 and D8).
+
+    The same overlay the build gives a Helm module (`apply_version_pins()`), with `version` the deploy's own
+    (`--pin` included); not logged, since the build logs the pins it applies.
+    """
+    if version is None:
+        return graph
+    modules = {name: apply_version_pins(module, version, log=False) for name, module in graph.modules.items()}
+    return replace(graph, modules=modules, version=version)
 
 
 def _template_outputs(visible_outputs: Mapping[str, str], sensitive: Collection[str]) -> dict[str, dict[str, str]]:
@@ -1492,6 +1506,8 @@ def deploy_run(
         tenant=tenant,
         deployment=deployment,
     )
+    # What an output.template reads: the modules as this deploy's version pins them.
+    template_graph = _template_graph(graph, deployment_version(index, deployment))
 
     # Raw (unresolved) snapshot, built once per run — workspace-wide, not
     # per-step data (ADR-0035, docs/design/unified-terraform-projection.md
@@ -2113,7 +2129,7 @@ def deploy_run(
                     path,
                     resolved=resolved,
                     provisioner=provisioner,
-                    graph=graph,
+                    graph=template_graph,
                     template_path=template_path,
                     deployment=deployment_template_values(own_tokens),
                     outputs=_template_outputs(visible_outputs, visible_sensitive_outputs),
