@@ -149,6 +149,11 @@ logic belongs in strata at all. `default_output()` raises `IntegrationError`
 when `output.template` is unset (no sensible default projection exists for
 a GitOps push) — the honest-default rule the rest of this layer follows.
 
+The template's context also holds `deployment` (the deployment being run, from the same entries as the
+`${deployment:KEY}` tokens) and `outputs` (`{step: {key: value}}`, the non-sensitive outputs of the steps this
+one depends on), so one template serves every deployment of a shared workspace and a Terraform value reaches
+a chart without a hand copy ([Output template](../config/workspace.md#output-template)).
+
 ### Authentication — fetch (read) and push (write), one capability, two directions
 
 Both `strata.yaml spec.remotes` (fetch — used by every provisioner/module

@@ -119,7 +119,7 @@ from strata.services.environment_service import (
 )
 from strata.services.version_service import VersionService
 from strata.services.workspace_service import effective_assets, effective_providers
-from strata.utils.dependency_order import topological_order
+from strata.utils.dependency_order import topological_order, upstream_of
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.env_file import load_env_file
 from strata.utils.errors import StrataError, SystemError, UsageError
@@ -910,6 +910,8 @@ def build_run(
     # Helm and Compose steps: estimated after the workload pipeline below has rendered their modules.
     container_steps: list[tuple[ProvisioningStepModel, Any]] = []
     materialised: dict[str, Path | None] = {}
+    # `outputs.STEP` in an output.template names a step this one depends on (docs/work/argocd-on-aks.md, D6).
+    step_depends_on = {s.name: s.depends_on or [] for s in workspace.spec.execution or []}
     for step in ordered_by_depends_on(workspace.spec.execution or []):
         provisioner = find_provisioner(workspace, step.provisioner)
         for dep_name in provisioner.depends_on or []:
@@ -956,6 +958,7 @@ def build_run(
                         provisioner=provisioner,
                         graph=replace(graph, step_root=step.name),
                         template_path=template_path,
+                        output_steps=upstream_of(step.name, step_depends_on),
                     )
                 except IntegrationError as exc:
                     raise UsageError(f"Provisioner '{provisioner.name}': {exc}") from exc
@@ -1007,6 +1010,7 @@ def build_run(
                 provisioner=provisioner,
                 graph=replace(graph, step_root=source_path.relative_to(build_path).as_posix()),
                 template_path=template_path,
+                output_steps=upstream_of(step.name, step_depends_on),
                 remotes=remotes,
                 root=context.root,
             )

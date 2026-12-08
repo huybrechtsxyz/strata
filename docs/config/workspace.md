@@ -286,6 +286,30 @@ State backends and the state format are shared, so `backend` does not change.
 4. Do not apply a saved plan across the switch: a `.tfplan` written by `terraform` cannot be applied by `tofu`. Plan
    again after changing the tool.
 
+## Output template
+
+A provisioner's `output.template` is a Jinja2 file `deploy run` renders into the step's directory instead of the
+tool's own projection; a GitOps step (`argocd`, `flux`) pushes it. `build run` checks every name it reads. It
+reads:
+
+| Name | Holds |
+| --- | --- |
+| `variables`, `flags`, `secrets` | the resolved values the workspace declares, by key |
+| `properties`, `custom` | the deployment's merged blocks |
+| `graph`, `provisioner` | the resolved workspace and this provisioner |
+| `deployment` | the deployment being run: `name`, `tenant`, `kube_context`, `docker_context`, `file` (each `None` when it has none) and `layers` (`{segment: value}`), the same values as the [`${deployment:KEY}` tokens](#terraform-backend) |
+| `outputs` | `{step: {key: value}}`: the outputs of the steps this one depends on, directly or not, as `${output:STEP.KEY}` reads them; sensitive outputs are left out |
+
+`outputs.STEP` naming a step this one does not depend on fails `build run`. For a Helm chart Argo CD deploys
+after Terraform made its database:
+
+```yaml
+# templates/api-values.yaml.j2, for a step with depends_on: [infra]
+ring: {{ deployment.layers.ring }}
+database:
+  host: {{ outputs.infra.db_host }}
+```
+
 ## Script provisioner
 
 `tool: script` runs a `.ps1`, `.sh`, `.bash`, `.py` or `.bat` file as a step. `script` is required for this tool and

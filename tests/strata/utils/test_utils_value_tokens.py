@@ -6,8 +6,10 @@ docs/design/deploy-command.md)."""
 import pytest
 
 from strata.utils.value_tokens import (
+    DEPLOYMENT_TEMPLATE_KEYS,
     DEPLOYMENT_TOKEN_KEYS,
     VALUE_TOKEN_PATTERN,
+    deployment_template_values,
     deployment_token_values,
     escape_path_segment,
     extract_value_tokens,
@@ -498,6 +500,21 @@ def test_deployment_token_values_carry_one_entry_per_layer_segment():
 )
 def test_is_deployment_token_key(key, expected):
     assert is_deployment_token_key(key) is expected
+
+
+def test_deployment_template_values_gather_the_layers_and_give_none_for_an_unset_key():
+    """docs/work/argocd-on-aks.md, D5: the template's `deployment`, read from the same entries as the tokens."""
+    values = deployment_token_values("prd", None, file="api.yaml", layers={"region": "eu", "ring": "prd"})
+
+    assert deployment_template_values(values) == {
+        "name": "prd",
+        "tenant": None,
+        "kube_context": None,
+        "docker_context": None,
+        "file": "api.yaml",
+        "layers": {"region": "eu", "ring": "prd"},
+    }
+    assert set(deployment_template_values(values)) == set(DEPLOYMENT_TEMPLATE_KEYS)
 
 
 def test_a_missing_layer_segment_names_the_ones_the_deployment_gives():

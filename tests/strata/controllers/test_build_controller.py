@@ -531,6 +531,47 @@ def test_build_run_fails_on_a_gitops_output_file_token_the_deployment_cannot_giv
         build_run(_context(root), "app", tmp_path / "build")
 
 
+def _gitops_after_infra(tmp_path: Path, template: str) -> Path:
+    """`_gitops_solution()` whose `sync` step depends on a Terraform step `apply_infra`, rendering `template`."""
+    root = _gitops_solution(tmp_path, "apps/values.yaml")
+    _write(root, "templates/forge.yaml.j2", template)
+    workspace = root / "workspace.yaml"
+    workspace.write_text(
+        workspace.read_text(encoding="utf-8")
+        .replace(
+            "  provisioners:\n",
+            "  provisioners:\n    - name: tf_main\n      tool: terraform\n      source:\n        source_path: infra\n",
+            1,
+        )
+        .replace(
+            "  execution:\n",
+            "  execution:\n    - name: apply_infra\n      provisioner: tf_main\n      resources:\n        - r1\n",
+            1,
+        )
+        .replace(
+            "      provisioner: forge_sync\n", "      provisioner: forge_sync\n      depends_on: [apply_infra]\n", 1
+        ),
+        encoding="utf-8",
+    )
+    return root
+
+
+def test_build_run_accepts_a_template_reading_the_outputs_of_a_step_it_depends_on(tmp_path: Path):
+    root = _gitops_after_infra(tmp_path, "host: {{ outputs.apply_infra.host }}\nring: {{ deployment.name }}\n")
+
+    diagnostics = build_run(_context(root), "app", tmp_path / "build")
+
+    assert diagnostics.ok, diagnostics.messages()
+
+
+def test_build_run_rejects_a_template_reading_the_outputs_of_a_step_it_does_not_depend_on(tmp_path: Path):
+    """docs/work/argocd-on-aks.md, D6: the same scope as `${output:STEP.KEY}`."""
+    root = _gitops_after_infra(tmp_path, "host: {{ outputs.sync.host }}\n")
+
+    with pytest.raises(UsageError, match="outputs.sync"):
+        build_run(_context(root), "app", tmp_path / "build")
+
+
 def test_with_resolved_output_file_checks_the_resolved_path(tmp_path: Path):
     from strata.controllers.build_controller import _with_resolved_output_file
 

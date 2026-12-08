@@ -745,6 +745,31 @@ def test_a_real_script_output_reaches_the_step_that_depends_on_it(tmp_path: Path
 
 
 @pytest.mark.slow
+def test_an_output_template_reads_the_deployment_and_the_outputs_of_the_step_it_depends_on(tmp_path: Path, real_python):
+    """docs/work/argocd-on-aks.md, D5 and D6: rendered at deploy time, after the step it depends on ran. The
+    sensitive output is left out: a rendered file may end up in a repository."""
+    root = _chained_solution(
+        tmp_path,
+        producer=_PRODUCER,
+        consumer_args=["--region", "${var:REGION}"],
+        consumer_extra="      output:\n        template: values.yaml.j2\n",
+    )
+    _write(
+        root,
+        "values.yaml.j2",
+        "deployment: {{ deployment.name }}\nfile: {{ deployment.file }}\n"
+        "address: {{ outputs.run_script.address }}\ntoken: {{ 'token' in outputs.run_script }}\n",
+    )
+    build_path = _built(tmp_path, root)
+
+    diagnostics = deploy_run(_context(root), "app", build_path)
+
+    assert diagnostics.ok, diagnostics.messages()
+    rendered = (build_path / "scripts_next" / "values.yaml").read_text()
+    assert rendered == "deployment: app\nfile: deployment.yaml\naddress: 10.0.0.5\ntoken: False\n"
+
+
+@pytest.mark.slow
 def test_a_malformed_output_file_warns_and_does_not_fail_the_run(tmp_path: Path, real_python):
     root = _chained_solution(tmp_path, producer=_BAD_PRODUCER, consumer_args=["--region", "${var:REGION}"])
     build_path = _built(tmp_path, root)

@@ -23,7 +23,7 @@ import contextlib
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -137,6 +137,7 @@ from strata.utils.secret_values import MIN_SECRET_LENGTH, SecretValues
 from strata.utils.terraform_outputs import read_declared_outputs
 from strata.utils.transport import CommandResult
 from strata.utils.value_tokens import (
+    deployment_template_values,
     extract_value_tokens,
     referenced_output_keys,
     resolve_value_tokens_in_mapping,
@@ -458,6 +459,18 @@ def _upstream_step_names(step_name: str, steps: list[ProvisioningStepModel]) -> 
     `upstream_of()`.
     """
     return upstream_of(step_name, {s.name: s.depends_on or [] for s in steps})
+
+
+def _template_outputs(visible_outputs: Mapping[str, str], sensitive: Collection[str]) -> dict[str, dict[str, str]]:
+    """An output.template's `outputs`: `visible_outputs` (`{"step.key": value}`) as `{step: {key: value}}`, without
+    the sensitive ones, which a rendered file would carry into a repository (docs/work/argocd-on-aks.md, D6)."""
+    found: dict[str, dict[str, str]] = {}
+    for name, value in visible_outputs.items():
+        if name in sensitive:
+            continue
+        step, _, key = name.partition(".")
+        found.setdefault(step, {})[key] = value
+    return found
 
 
 def _merge_durable_outputs(
@@ -1842,12 +1855,8 @@ def deploy_run(
             return diagnostics
         # The deployment's and the artifacts' entries go last and cannot collide: their keys hold a colon
         # (value_tokens.py).
-        tokens = {
-            **resolved.values,
-            **visible_outputs,
-            **deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution),
-            **artifact_tokens,
-        }
+        own_tokens = deployment_tokens(context.controller.index, deployment, context.root, context.controller.solution)
+        tokens = {**resolved.values, **visible_outputs, **own_tokens, **artifact_tokens}
 
         # Helm/Compose dispatch (docs/work/gap_fit_v1.md gap #13): a
         # container-capable step never goes through Terraform's
@@ -2101,7 +2110,13 @@ def deploy_run(
             template_path = context.root / provisioner.output.template
             try:
                 rendered_output_path = integration.render_output_template(
-                    path, resolved=resolved, provisioner=provisioner, graph=graph, template_path=template_path
+                    path,
+                    resolved=resolved,
+                    provisioner=provisioner,
+                    graph=graph,
+                    template_path=template_path,
+                    deployment=deployment_template_values(own_tokens),
+                    outputs=_template_outputs(visible_outputs, visible_sensitive_outputs),
                 )
             except jinja2.TemplateError as exc:
                 diagnostics.error(

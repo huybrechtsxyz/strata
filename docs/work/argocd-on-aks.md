@@ -222,18 +222,23 @@ Built as keys of the existing kind rather than a new `${layer:}` kind: one build
 (`semantic_checks.deployment_tokens()`) feeds `validate`, `build run` and `deploy run`, so the new keys also work
 everywhere `${deployment:KEY}` already did (a Terraform backend key per ring, for example).
 
-### D5. The deployment in the template
+### D5. The deployment in the template (built, Phase 2)
 
-The `output.template` context gains `deployment`: `name`, `tenant`, `kube_context` and `layers` (segment to value).
-Today it holds `graph`, `variables`, `flags`, `secrets`, `properties`, `custom` and `provisioner`
+The `output.template` context gains `deployment`: `name`, `tenant`, `kube_context`, `docker_context`, `file`
+(each `None` when unset) and `layers` (segment to value), read from the same entries as the `${deployment:KEY}`
+tokens (`deployment_template_values()`). It held `graph`, `variables`, `flags`, `secrets`, `properties`, `custom` and `provisioner`
 (`InfraIntegration.render_output_template()`), none of which says which deployment is rendered.
 
-### D6. Step outputs in the template
+### D6. Step outputs in the template (built, Phase 2)
 
 The context gains `outputs`: `{step: {key: value}}` for the steps this step depends on, the same steps
 `${output:STEP.KEY}` may name (`deploy-command.md`, "Cross-step output context"). The template renders at
 `deploy run` time, after those steps ran, so the values exist. Without it, a Terraform name or ID reaches the chart
 only by hand.
+
+Sensitive outputs are left out: the rendered file is pushed to a repository. A template reading one fails to render,
+naming it. `build run` checks `outputs.STEP` against the step's upstream steps (`upstream_of()`, the walk
+`${output:}` uses); the keys under it are known only once the step ran, so they are checked at render.
 
 ### D7. Each cluster is a deployment
 
@@ -283,7 +288,7 @@ Rules that follow:
   two files.
 - **Docs:** `docs/config/workspace.md` (GitOps), `docs/config/solution.md`, `gitops-integration.md`, CHANGELOG.
 
-### Phase 2. `deployment` and `outputs` in the template context (CLI)
+### Phase 2. `deployment` and `outputs` in the template context (CLI) — done
 
 - D5 and D6 in `render_output_template()`; `validate_template_references()` learns both names, and `outputs` only
   for steps the step depends on.
@@ -349,3 +354,5 @@ Rules that follow:
   `apps/` mirrors `deploy/`. Designed promotion, the infra-to-Helm handoff, and the four changes strata needs.
 - 2026-12-08: Phase 1 built: `${deployment:file}` and `${deployment:layers.SEGMENT}`, resolved in `output_file`
   by `build run` and judged by `validate`.
+- 2026-12-08: Phase 2 built: `deployment` and `outputs` in the `output.template` context; sensitive outputs left
+  out.

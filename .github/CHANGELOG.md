@@ -17,6 +17,9 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   of a shared workspace writes its own file: `apps/${deployment:layers.ring}/${deployment:file}` mirrors
   `deploy/` in the GitOps repository. Another kind of token there is an error
   (`gitops_output_file_token_unsupported`).
+- **An `output.template` reads `deployment` and `outputs`.** `deployment` is the deployment being run (`name`,
+  `tenant`, `kube_context`, `docker_context`, `file`, `layers`); `outputs` the outputs of the steps it depends on,
+  `{{ outputs.STEP.KEY }}`, without the sensitive ones. `build run` rejects a step it does not depend on.
 
 ## [2.17.0] - 2026-12-08
 

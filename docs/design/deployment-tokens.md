@@ -60,6 +60,9 @@ prepares the step (`_with_resolved_output_file()` in `build_controller.py`) and 
 path, so the sidecar carries the deployment's own file. `output_file` takes no other kind
 (`gitops_output_file_token_unsupported`): nothing else is known when the build prepares the step.
 
+An `output.template` reads the same entries as `deployment` (`deployment_template_values()`): the fixed keys,
+`None` when unset, and the `layers.SEGMENT` entries gathered into `layers`.
+
 An environment store's own `value` cannot use them (`store_value_token_unsupported`): a store value is resolved
 before a deployment is chosen.
 

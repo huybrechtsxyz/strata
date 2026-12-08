@@ -141,6 +141,25 @@ def referenced_artifact_keys(node: object) -> set[str]:
     return _referenced_keys(node, _ARTIFACT_PREFIX)
 
 
+#: The keys of the `deployment` an `output.template` reads (docs/work/argocd-on-aks.md, D5): the token keys, with
+#: the `layers.SEGMENT` entries gathered into one `layers` mapping.
+DEPLOYMENT_TEMPLATE_KEYS = (*DEPLOYMENT_TOKEN_KEYS, "layers")
+
+
+def deployment_template_values(values: Mapping[str, str]) -> dict[str, object]:
+    """The `deployment` of an `output.template`'s context, from the deployment's `deployment:<key>` entries
+    (`deployment_token_values()`): each of `DEPLOYMENT_TOKEN_KEYS`, `None` when the deployment does not set it, and
+    `layers` (`{segment: value}`, empty outside every convention). Read from the same entries as the tokens, so
+    `{{ deployment.layers.ring }}` and `${deployment:layers.ring}` cannot disagree."""
+    prefix = f"{_DEPLOYMENT_PREFIX}:"
+    layers_prefix = prefix + DEPLOYMENT_LAYERS_PREFIX
+    found: dict[str, object] = {key: values.get(prefix + key) for key in DEPLOYMENT_TOKEN_KEYS}
+    found["layers"] = {
+        key.removeprefix(layers_prefix): value for key, value in values.items() if key.startswith(layers_prefix)
+    }
+    return found
+
+
 def is_deployment_token_key(key: str) -> bool:
     """Whether ``${deployment:KEY}`` names a deployment token: a fixed key, or ``layers.`` and a segment name."""
     if key in DEPLOYMENT_TOKEN_KEYS:
