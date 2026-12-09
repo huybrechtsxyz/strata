@@ -51,8 +51,8 @@ version document is what that build hands to the deploys.
 
 ### 1. Produce: the pipeline writes the document
 
-The pipeline that built and signed off a release writes `versions/releases/datahub-1.4.2.yaml`. Its pins are the
-parts the app version lists:
+The pipeline that built and signed off a release writes `releases/datahub/datahub-1.4.2.yaml` (see "Where the files
+live"). Its pins are the parts the app version lists:
 
 ```yaml
 apiVersion: strata.huybrechts.xyz/v2
@@ -143,7 +143,7 @@ This is the change from today. The ring stops holding values and starts naming a
 already say it:
 
 ```yaml
-# versions/rings/datahub-qas.yaml - the ring's identity, no product pins
+# deploy/…/qas/version.yaml - the ring's identity, no product pins
 kind: version
 meta: { name: datahub-qas }
 spec:
@@ -230,15 +230,203 @@ spec:
 - **Before any step,** the deploy recomputes the digest of every document whose reference carries one, and stops
   on a mismatch. Validation already catches the mismatch, so `strata validate` fails a pull request that edits a
   release. A setting on the Configuration requires a digest per ring, for example in qas and prd but not in the
-  sandbox. It
-  sits on the Configuration for the same reason `spec.audit` does: whoever edits a deployment cannot turn it off
-  ([audit-trail.md](../design/audit-trail.md), "Configuration").
+  sandbox. It sits on the Configuration for the same reason `spec.audit` does: whoever edits a deployment cannot
+  turn it off ([audit-trail.md](../design/audit-trail.md), "Configuration").
 - **The manifest** records, per version document, its name, digest and whether it was locked. `pins`, `versions`
   and `commit_sha` are already in the manifest. With the digest added, the audit trail proves which file ran.
 - **The record per environment** that the DataHub page asks for (which app version runs per app major, with its
   history) is the audit trail and `strata deploy status`, once each app major has its own deployment. "Never lower
   than before" becomes a downgrade check: the release about to run is compared with the newest successful record of
   that deployment.
+
+## Where the files live
+
+In the solution the deploys read (env-int for the integration team):
+
+```text
+env-int/
+  strata.yaml
+  releases/                              # written by build pipelines only, never edited
+    datahub/
+      datahub-20260930.8.yaml
+      datahub-20261014.3.yaml
+  deploy/…/c0144p01/
+    dev/version.yaml                     # ring identity (spec.promotion), plus the customer's own pins
+    qas/version.yaml
+    val/version.yaml
+  deployments/…/
+    base-c0144p01-dev.yaml               # spec.version: [c0144p01-dev, {name: datahub-…, sha256: …}]
+    base-c0144p01-qas.yaml
+    base-c0144p01-val.yaml
+```
+
+- **strata needs no folder rule.** Documents are found anywhere in the solution and indexed by `kind` and
+  `meta.name` ([ADR-0015](../decisions/0015-solution-manifest-and-document-discovery.md), decision 6). `releases/`
+  is for people and for branch policy. Names must be unique across the solution, so a release name starts with its
+  product.
+- **A path policy protects the folder.** On Azure DevOps, a branch policy with a path filter on `releases/` can
+  require the build service's pull request and a QA reviewer. A change to an existing release fails `strata validate`
+  anyway, because the deployments that reference it hold its digest.
+- **Rings keep their documents where they are today.** They lose their product pins and keep their `promotion` tag
+  and any customer-specific pins.
+- **The reference sits in each ring's base deployment.** Version lists add up through `extends`, base first
+  ([version.md](../config/version.md), "Several documents per deployment"), so every deployment of the ring
+  inherits it. Each wave of a ring gets its own base (`base-prd-canary`, `base-prd-general`).
+
+## End to end: from build to deploy
+
+A worked example on today's setup: Cloetta's project `c0144p01`, the DataHub images built as
+`env_sbx11006400201_20260930.8`, platform tag `v0.4.0`. Deployment and release names and all digests are invented.
+Each step says whether strata can do it today.
+
+| # | Step | Who | Where | strata |
+| --- | --- | --- | --- | --- |
+| 1 | Build the images | Product CI | Product repo, ProGet test feed | Not involved |
+| 2 | Try it in the sandbox | Platform team | env-int, sandbox ring | Today |
+| 3 | Test and sign off | Squad, QA lead | Build branch, pipeline approval | Not involved |
+| 4 | Write the release | Build pipeline | Pull request on env-int | New: `version new --pin`, digest output |
+| 5 | Review and merge | QA reviewer, platform team | env-int pull request | Today (`validate`), new: digest check |
+| 6 | Deploy dev | Deploy pipeline | Spoke | Today, new: digest check, deployed `version.yaml` |
+| 7 | Promote to qas, then val | Platform team | env-int pull request | New: `promote apply` by reference |
+| 8 | Audit | Quality Office | Audit repository | Today (records), new: `version.yaml`, `releases` |
+| 9 | Roll back | Platform team | env-int pull request | Today (the edit), new: downgrade rule |
+| 10 | Hotfix | Squad, QA lead | Hotfix path | Same as 4–7 |
+
+### 1. Build the images
+
+A merge in the DataHub repository builds three images and pushes them to the ProGet test feed as
+`env_sbx11006400201_20260930.8`. The push prints each image's digest, and the pipeline keeps them as variables. This
+is the only point where tag and digest are known together for certain.
+
+### 2. Try it in the sandbox (optional)
+
+Unapproved builds run only in the sandbox. Its ring document stays editable, as all ring documents are today, or a
+run uses `--pin`. The Configuration does not require a digest for the sandbox ring, so nothing below applies there.
+
+### 3. Test and sign off
+
+The build branch runs the tests the QA plan sets (milestones 1 and 3). The QA lead signs off through an approval
+on the pipeline stage that follows. Nothing reaches step 4 without that approval.
+
+### 4. Write the release
+
+The approved stage checks out env-int on a new branch and runs:
+
+```text
+$ strata version new datahub-20260930.8 --dir releases/datahub \
+    --pin artifacts/datahub-api=env_sbx11006400201_20260930.8@sha256:9f2c… \
+    --pin artifacts/datahub-staging-api=env_sbx11006400201_20260930.8@sha256:41d7… \
+    --pin artifacts/datahub-admin-app=env_sbx11006400201_20260930.8@sha256:07ab… \
+    --output json
+{"name": "datahub-20260930.8", "path": "releases/datahub/datahub-20260930.8.yaml", "sha256": "3b61…c0"}
+```
+
+```yaml
+# releases/datahub/datahub-20260930.8.yaml
+apiVersion: strata.huybrechts.xyz/v2
+kind: version
+meta:
+  name: datahub-20260930.8
+spec:
+  description: DataHub API build env_sbx11006400201_20260930.8, signed off 2026-10-01
+  pins:
+    artifacts:
+      datahub-api:         env_sbx11006400201_20260930.8@sha256:9f2c…
+      datahub-staging-api: env_sbx11006400201_20260930.8@sha256:41d7…
+      datahub-admin-app:   env_sbx11006400201_20260930.8@sha256:07ab…
+```
+
+The same stage then:
+
+- moves the first ring to the release in `base-c0144p01-dev.yaml`
+  (`{name: datahub-20260930.8, sha256: 3b61…c0}`), so a signed-off build enters dev without a second pull request;
+- writes the build record where the QA plan keeps it: the tests, the open bugs, who signed off, and the release's
+  name and digest;
+- opens one pull request on env-int: "Release datahub-20260930.8 (signed off by …), into c0144p01 dev".
+
+Run again with the same pins, `version new` changes nothing and prints the same digest. With different pins under the
+same name it fails, so a retry is safe and a mistake is loud.
+
+### 5. Review and merge
+
+The pull request's pipeline runs `strata validate`. Under design B it recomputes the digest of every release a
+deployment references and fails on a mismatch, so an edited release cannot merge. The reviewer sees one new file and
+one changed line. With the `releases/` path policy, the QA lead or a deputy approves.
+
+### 6. Deploy dev
+
+The deploy pipeline runs as it does today:
+
+```text
+$ strata build run datahub-c0144p01-dev
+$ strata deploy run datahub-c0144p01-dev
+  ✔ datahub-20260930.8  sha256:3b61…c0 matches
+  … image import, apply, verify checks …
+  audit: zone01/c0144-001/c0144p01/dev/datahub-c0144p01-dev/20261002-091512/
+```
+
+The import copies each image by digest, so a tag moved in the test feed afterwards cannot change what runs. The
+audit record gains `version.yaml` (step 4 of "The flow") and the manifest gains:
+
+```json
+"artifacts": { "version": { "path": "version.yaml", "sha256": "c4e0…" } },
+"releases":  [ { "name": "datahub-20260930.8", "sha256": "3b61…c0", "matches": true } ]
+```
+
+### 7. Promote to qas, then val
+
+When dev is accepted:
+
+```text
+$ strata promote apply c0144p01 qas
+  base-c0144p01-qas: datahub-20260816.2 → datahub-20260930.8 (sha256:3b61…c0)
+  redeploy: datahub-c0144p01-qas
+```
+
+It copies the reference (name and digest) from the dev base to the qas base; no pin value is copied. The platform
+team opens the pull request, it merges, and the deploy pipeline deploys qas as in step 6. val follows the same way.
+`strata promote status c0144p01` shows one row per ring with the release it runs, and with `--deployed` whether the
+ring's deployments run it yet.
+
+A ring with waves (a future prd across customers) has a base per wave. `promote apply … --wave canary` moves canary;
+general follows when canary is accepted.
+
+### 8. Audit
+
+The Quality Office starts from the audit repository, without strata:
+
+```text
+audit/…/c0144p01/qas/datahub-c0144p01-qas/
+  README.md                    deployed: datahub-20260930.8, verified, by …, pipeline run …
+  20261009-140301/
+    _manifest.json             releases: datahub-20260930.8 sha256:3b61…c0, matches: true
+    version.yaml               everything that ran, one file
+    resolved.yaml, sbom.json, _metrics.json
+```
+
+The chain they check:
+
+```text
+build record (QA lead's sign-off)  ── names ──►  datahub-20260930.8  sha256:3b61…c0
+base-c0144p01-qas (git, reviewed)  ── pins ───►  datahub-20260930.8  sha256:3b61…c0
+_manifest.json                     ── seals ──►  version.yaml sha256:c4e0…, releases[].matches: true
+version.yaml                       ── says ───►  exactly what ran in c0144p01 qas
+```
+
+For a period, `strata audit changes --since 2026-10-01` lists every deploy with the release it ran.
+
+### 9. Roll back
+
+A rollback is the same one-line edit, back: `base-c0144p01-qas` names `datahub-20260816.2` and its digest again. The
+old release file never changed, so its digest still matches. The downgrade check (DataHub's "never lower") has to
+let a deliberate rollback through, for example with a flag the manifest records, so the record shows that it was
+intended.
+
+### 10. Hotfix
+
+The QA plan's hotfix path (milestone 6) produces a new build and a new sign-off, so it is a new release
+(`datahub-20260930.8-01`) through steps 4 to 7. Whether a hotfix may go into a later ring directly, skipping dev, is
+the hotfix flow's decision. strata only needs the reference edited in that ring's base.
 
 ## How the DataHub model maps onto strata
 
@@ -271,8 +459,10 @@ spec:
 
 - **Per-pin `status` in a release.** `held` and `unverified` describe a ring that holds back a value. A locked
   release has no reason to hold anything back, so its pins are `current`. The fields stay valid but mean less.
-- **Release names.** `datahub-1.4.2` puts the app version in `meta.name`. Each release is a new file, so the
-  `versions/` folder grows. Is an archive folder needed for retired releases, or does git history cover it?
+- **Release names.** `datahub-1.4.2` puts the app version in `meta.name`. Each release is a new file, so
+  `releases/` grows by one file per signed-off build. Old releases can move to an archive folder or be deleted,
+  because every audit record keeps its own `version.yaml`. A release no deployment references could be a warning,
+  as `promotion_orphan_ring` is for rings.
 - **Order.** The downgrade check needs to order releases. Semver from the name is fragile. An explicit field on the
   release (`spec.release: 1.4.2`) is clearer, and it must not reuse `spec.promotion.order`, which orders rings.
 - **Locked documents and the shorthand.** The digest is taken after the `foo: 1.2` shorthand is expanded, so writing
@@ -307,6 +497,18 @@ spec:
     can be built first.
 11. Migration: today's ring documents stay valid. A product moves when its first release document is written and
     its base deployments list it.
+12. How a release reaches the solution. Recommended first: a pull request from the build pipeline on env-int. It works
+    with today's strata and keeps a reviewer, but the build pipeline needs write access to env-int. Alternatives: a
+    direct commit to a protected `releases/` folder (no review; the sign-off is the review), or a registry (design C;
+    no write across repositories, but strata would need to fetch version documents).
+13. Does the release pull request also move the first ring (dev), as in step 4 of "End to end", or is that a separate
+    promotion?
+14. The `releases/` path policy: who must approve a new release file, and does a check refuse a change to an
+    existing one before `strata validate` does?
+15. Retention: are old release files archived, deleted after their last reference, or kept?
+16. Rollback against the downgrade check: what the deliberate override is called, and how the manifest records it.
+17. Hotfixes: may a hotfix release go straight into a later ring, and does `promote apply` support that, or is it a
+    hand edit of the reference?
 
 ## Changelog
 
@@ -320,3 +522,7 @@ spec:
 - 2026-12-09: Added the deployed version file the audit team asks for: the build's `version.yaml`, made complete,
   kept in every audit record, sealed by the manifest and compared with the release. It can be built before the
   release decisions.
+- 2026-12-09: Added where the files live (a `releases/<product>/` folder, ring documents in place, the reference
+  in each ring's base deployment) and the end-to-end flow from build to deploy, worked on `c0144p01`. Added open
+  questions 12–17: how a release reaches the solution, the first ring, the path policy, retention, rollback and
+  hotfixes.
