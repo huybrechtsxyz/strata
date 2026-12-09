@@ -16,7 +16,8 @@ Activity Bar) shows every one of those links.
 - A reference found in a `store: artifact` variable, a `${...}` token or a version pin is tagged
   `store`, `token` or `pin`; the others are fields that always name a document
 - The **Unreferenced** group lists the documents nothing uses, and why: candidates to clean up
-- Click a reference to jump to the exact field in the file
+- Click a reference to jump to the exact field in the file; its buttons go to the document it names
+  instead, in its file or in the tree
 
 Use it to answer "what breaks if I rename this?" before you rename it.
 

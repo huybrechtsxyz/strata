@@ -36,6 +36,7 @@ import {
     DocumentNode,
     documentsOf,
     documentKey,
+    documentNameLine,
     filterWords,
     findDocumentNode,
     GroupNode,
@@ -216,7 +217,8 @@ export class EdgeItem extends vscode.TreeItem {
     ) {
         super(`${edge.location} → ${edge.target_kind}/${edge.target_name}`, vscode.TreeItemCollapsibleState.None);
         this.id = `${parentItem.node.id}#${position}`;
-        this.contextValue = 'strataGraphEdge';
+        // Resolved, it carries Go to Referenced Document and Reveal Referenced Document.
+        this.contextValue = edge.resolved ? 'strataGraphEdge;resolved' : 'strataGraphEdge';
         // An older CLI sends no `via`: every edge it drew was an annotated field.
         const style = VIA_STYLE[edge.via ?? 'reference'] ?? VIA_STYLE.reference;
         const found = `Found through ${style.meaning}.`;
@@ -510,6 +512,29 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         await this._reveal(chosen.document);
     }
 
+    /**
+     * Go to Referenced Document, the button on a resolved reference: open the document it names, on its
+     * `meta.name` line, as the row itself opens the field that names it.
+     */
+    async openTarget(item: EdgeItem): Promise<void> {
+        const target = await this._target(item.edge);
+        if (!target) return;
+        const document = await vscode.workspace.openTextDocument(fileUri(this._loaded.root, target.sourcePath));
+        const editor = await vscode.window.showTextDocument(document);
+        const lines = Array.from({ length: document.lineCount }, (_, index) => document.lineAt(index).text);
+        const line = documentNameLine(lines, target.kind, target.name);
+        if (line < 0) return;
+        const range = document.lineAt(line).range;
+        editor.selection = new vscode.Selection(range.start, range.end);
+        editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+    }
+
+    /** Reveal Referenced Document: select the document a reference names in the tree, as Find does. */
+    async revealTarget(item: EdgeItem): Promise<void> {
+        const target = await this._target(item.edge);
+        if (target) await this._reveal(target);
+    }
+
     /** Filter: keep the documents whose search text holds every word typed, with the groups above them. */
     async chooseFilter(): Promise<void> {
         const typed = await vscode.window.showInputBox({
@@ -593,6 +618,26 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         this._filter = filter.trim();
         await vscode.commands.executeCommand('setContext', FILTERED_CONTEXT, this._filter.length > 0);
         this._rebuild();
+    }
+
+    /** The document `edge` names; `graph nodes` is loaded first when only it knows the document (one naming nothing). */
+    private async _target(edge: GraphEdge): Promise<DocumentInfo | undefined> {
+        const find = (): DocumentInfo | undefined =>
+            documentsOf(this._loaded, this._unreferenced, 'all').find(
+                (document) => document.kind === edge.target_kind && document.name === edge.target_name,
+            );
+        let target = find();
+        if (!target) {
+            await this._loadNodes();
+            target = find();
+        }
+        if (!target) {
+            void vscode.window.showWarningMessage(
+                `Strata Graph: cannot tell which file holds ${documentKey(edge.target_kind, edge.target_name)}. ` +
+                    'Refresh the view; a CLI before 2.16 lists only the documents that name something.',
+            );
+        }
+        return target;
     }
 
     /** Reveal and select `document`: switch Show when it hides the document, and clear a filter that does. */

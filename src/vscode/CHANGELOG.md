@@ -8,6 +8,13 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
+### Added
+
+- **Go to the document a reference names.** A resolved reference in the Graph view has two buttons: **Go to
+  Referenced Document** opens the document it names, on its `meta.name` line, also in a file of several documents;
+  **Reveal Referenced Document in Graph** selects it in the tree, switching Show or clearing the filter when they
+  hide it, as Find does. A click on the reference still opens the field that names it.
+
 ## [2.17.0] - 2026-12-08
 
 Group by Layers, the Shared group, the wider search and the one call need strata 2.17; against an older CLI the

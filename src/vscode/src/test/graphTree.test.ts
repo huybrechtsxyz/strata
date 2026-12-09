@@ -9,6 +9,7 @@ import type { GraphEdge } from '../strataClient';
 import {
     allNodes,
     buildTree,
+    documentNameLine,
     documentsOf,
     DocumentInfo,
     filterWords,
@@ -479,5 +480,47 @@ describe('second code review fixes', () => {
         assert.ok(text.includes('nested'));
         assert.ok(text.includes('plain'));
         assert.ok(!text.includes('[object object]'));
+    });
+});
+
+describe('documentNameLine: where Go to Referenced Document lands', () => {
+    const file = [
+        '# two documents', //               0
+        'apiVersion: strata/v2', //         1
+        'kind: module', //                  2
+        'meta:', //                         3
+        '  labels:', //                     4
+        '    name: api', //                 5  not meta.name
+        '  name: web', //                   6
+        '---', //                           7
+        'kind: namespace', //               8
+        'meta:', //                         9
+        "  name: 'api'  # quoted", //       10
+        '---', //                           11
+        'meta:', //                         12
+        '  name: api', //                   13
+        'kind: module', //                  14 kind after meta
+        'spec:', //                         15
+        '  name: api', //                   16 not under meta
+    ];
+
+    it('finds the name under meta of the document of that kind', () => {
+        assert.equal(documentNameLine(file, 'module', 'web'), 6);
+        assert.equal(documentNameLine(file, 'namespace', 'api'), 10);
+        assert.equal(documentNameLine(file, 'module', 'api'), 13);
+    });
+
+    it('skips a name nested deeper under meta, or under another key', () => {
+        assert.equal(documentNameLine(['kind: module', 'meta:', '  labels:', '    name: api'], 'module', 'api'), -1);
+        assert.equal(documentNameLine(['kind: module', 'spec:', '  name: api'], 'module', 'api'), -1);
+    });
+
+    it('takes a document without a readable kind when no other has the name', () => {
+        assert.equal(documentNameLine(['meta:', '  name: api'], 'module', 'api'), 1);
+        assert.equal(documentNameLine(['kind: namespace', 'meta:', '  name: api'], 'module', 'api'), -1);
+    });
+
+    it('reads a meta whose keys are indented with four spaces', () => {
+        assert.equal(documentNameLine(['kind: module', 'meta:', '    tenant: x', '    name: api'], 'module', 'api'), 3);
     });
 });

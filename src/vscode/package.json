@@ -83,6 +83,16 @@
         "title": "Strata: Open Reference Location"
       },
       {
+        "command": "strata.graphOpenTarget",
+        "title": "Go to Referenced Document",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "strata.graphRevealTarget",
+        "title": "Reveal Referenced Document in Graph",
+        "icon": "$(target)"
+      },
+      {
         "command": "strata.updateSolution",
         "title": "Strata: Update Solution Files (schemas, scaffold)",
         "icon": "$(sync)"
@@ -173,6 +183,26 @@
       ],
       "view/item/context": [
         {
+          "command": "strata.graphRevealTarget",
+          "when": "view == strataGraph && viewItem =~ /^strataGraphEdge;resolved$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "strata.graphOpenTarget",
+          "when": "view == strataGraph && viewItem =~ /^strataGraphEdge;resolved$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "strata.graphOpenTarget",
+          "when": "view == strataGraph && viewItem =~ /^strataGraphEdge;resolved$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "strata.graphRevealTarget",
+          "when": "view == strataGraph && viewItem =~ /^strataGraphEdge;resolved$/",
+          "group": "navigation@2"
+        },
+        {
           "command": "strata.checkIntegration",
           "when": "view == strataIntegrations && viewItem == integration",
           "group": "inline"
@@ -195,6 +225,14 @@
         },
         {
           "command": "strata.openGraphLocation",
+          "when": "false"
+        },
+        {
+          "command": "strata.graphOpenTarget",
+          "when": "false"
+        },
+        {
+          "command": "strata.graphRevealTarget",
           "when": "false"
         },
         {
