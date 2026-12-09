@@ -539,3 +539,55 @@ export function documentsOf(loaded: LoadedGraph, unreferenced: UnreferencedRow[]
     }
     return [...documents.values()];
 }
+
+/** A scalar as YAML writes it on one line: quotes and a trailing comment taken off. */
+function scalar(text: string): string {
+    const value = text.replace(/\s+#.*$/, '').trim();
+    return /^(['"]).*\1$/.test(value) ? value.slice(1, -1) : value;
+}
+
+/**
+ * The line of the `meta.name` that names the document `kind/name` in a file's `lines`, which may hold several
+ * documents (`---`); `-1` when none does. Best effort, not a parser: it reads the top-level `kind:` and the `name:`
+ * indented under the top-level `meta:` of each document. A document whose kind it cannot read still counts when its
+ * name matches and no document of the right kind does.
+ */
+export function documentNameLine(lines: readonly string[], kind: string, name: string): number {
+    let fallback = -1;
+    let documentKind: string | undefined;
+    let nameLine = -1;
+    let inMeta = false;
+    /** The indentation of `meta:`'s own keys, from the first of them; a deeper `name:` is not `meta.name`. */
+    let metaIndent = -1;
+    const settle = (): number | undefined => {
+        if (nameLine < 0) return undefined;
+        if (documentKind?.toLowerCase() === kind.toLowerCase()) return nameLine;
+        if (documentKind === undefined && fallback < 0) fallback = nameLine;
+        return undefined;
+    };
+    for (let index = 0; index < lines.length; index++) {
+        const line = lines[index];
+        if (/^(---|\.\.\.)\s*(#.*)?$/.test(line)) {
+            const found = settle();
+            if (found !== undefined) return found;
+            documentKind = undefined;
+            nameLine = -1;
+            inMeta = false;
+            continue;
+        }
+        if (/^\s*(#.*)?$/.test(line)) continue;
+        if (/^\S/.test(line)) {
+            inMeta = /^meta\s*:\s*(#.*)?$/.test(line);
+            metaIndent = -1;
+            const kindMatch = /^kind\s*:(.*)$/.exec(line);
+            if (kindMatch) documentKind = scalar(kindMatch[1]);
+            continue;
+        }
+        if (!inMeta || nameLine >= 0) continue;
+        const indent = line.length - line.trimStart().length;
+        if (metaIndent < 0) metaIndent = indent;
+        const nameMatch = indent === metaIndent ? /^\s+name\s*:(.*)$/.exec(line) : null;
+        if (nameMatch && scalar(nameMatch[1]) === name) nameLine = index;
+    }
+    return settle() ?? fallback;
+}

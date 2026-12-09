@@ -177,7 +177,9 @@ contoso`). Show and Group by are kept per workspace; the filter is not kept acro
 | **All documents** | Every document, grouped the same way. |
 
 With Deployments everything else is one click away: a deployment expands to its references (workspace,
-environments, tenant, versions, the template it `extends`), each opening its file. **Unreferenced**
+environments, tenant, versions, the template it `extends`). A click on a reference opens the field that names the
+document; the two buttons on a resolved one go to the document it names, on its `meta.name` line (**Go to Referenced
+Document**), or select it in the tree as Find does (**Reveal Referenced Document in Graph**). **Unreferenced**
 (`graph unreferenced`'s list) stays at the top whatever Show says: it is its own list, not part of the grouping.
 
 ### Group by

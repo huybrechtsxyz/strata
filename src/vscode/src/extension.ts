@@ -15,7 +15,7 @@ import * as vscode from 'vscode';
 import { findFieldRange } from './fieldLocation';
 import { DeploymentSelector } from './providers/deploymentSelector';
 import { DiagnosticsProvider } from './providers/diagnosticsProvider';
-import { GraphViewProvider } from './providers/graphViewProvider';
+import { EdgeItem, GraphViewProvider } from './providers/graphViewProvider';
 import { IntegrationItem, IntegrationsViewProvider } from './providers/integrationsViewProvider';
 import { PoliciesViewProvider, PolicyItem } from './providers/policiesViewProvider';
 import { StatusBarProvider } from './providers/statusBarProvider';
@@ -175,6 +175,10 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('strata.graphFilter', () => _graphView!.chooseFilter()),
 
         vscode.commands.registerCommand('strata.graphClearFilter', () => _graphView!.clearFilter()),
+
+        vscode.commands.registerCommand('strata.graphOpenTarget', (item: EdgeItem) => _graphView!.openTarget(item)),
+
+        vscode.commands.registerCommand('strata.graphRevealTarget', (item: EdgeItem) => _graphView!.revealTarget(item)),
 
         vscode.commands.registerCommand('strata.updateSolution', async () => {
             await updateSolution(_client!, _output!);

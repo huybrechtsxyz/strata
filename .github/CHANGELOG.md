@@ -8,6 +8,14 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.18.1] - 2026-12-09
+
+### Changed
+
+- **The VS Code Graph view goes to the document a reference names.** A resolved reference has two buttons: one
+  opens the document it names, on its `meta.name` line, the other selects it in the tree. No CLI change; see the
+  extension's changelog.
+
 ## [2.18.0] - 2026-12-08
 
 ### Added
@@ -1207,7 +1215,8 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.18.0...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.18.1...HEAD
+[2.18.1]: https://github.com/huybrechtsxyz/strata/compare/v2.18.0...v2.18.1
 [2.18.0]: https://github.com/huybrechtsxyz/strata/compare/v2.17.0...v2.18.0
 [2.17.0]: https://github.com/huybrechtsxyz/strata/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/huybrechtsxyz/strata/compare/v2.15.1...v2.16.0

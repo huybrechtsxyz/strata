@@ -45,7 +45,8 @@ makes: its workspace, environments, tenant and versions. **Group by** switches t
 kinds or a flat list, and **Show** switches between deployments (the default), deployments without
 templates, and every document. The templates the deployments extend sit in their own group, each
 listing the deployments that use it. References that don't resolve are flagged, and a click takes
-you straight to the field. A reference found in a `store: artifact` variable, a token or a
+you straight to the field. The buttons on a reference take you to the document it names instead:
+**Go to Referenced Document** opens it, **Reveal Referenced Document in Graph** selects it in the view. A reference found in a `store: artifact` variable, a token or a
 version pin is tagged `store`, `token` or `pin`. The **Unreferenced** group at the top lists the
 documents nothing uses, with the reason: a cleanup list. To get to one document, **Find** lists
 every document by name, path and tenant and reveals the one you pick; **Filter** keeps the
