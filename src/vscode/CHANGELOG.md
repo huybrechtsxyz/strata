@@ -8,6 +8,8 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
+## [2.18.1] - 2026-12-09
+
 ### Added
 
 - **Go to the document a reference names.** A resolved reference in the Graph view has two buttons: **Go to
