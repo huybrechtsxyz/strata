@@ -620,6 +620,98 @@ def test_an_unreadable_version_file_keeps_the_record_without_its_pins(tmp_path: 
     assert manifest["versions"] == ["prd"]
 
 
+def test_the_audit_folder_keeps_the_builds_version_file_the_manifest_hashes(tmp_path: Path, _terraform_stub):
+    """The one file that says what the deploy ran: the build's own `version.yaml`, sealed by the manifest's hash."""
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    assert _finalize(root, build_path).ok
+
+    manifest_path = next(layout.audit_dir(root).rglob("_manifest.json"))
+    kept = manifest_path.parent / "version.yaml"
+    assert kept.read_bytes() == (build_path / "version.yaml").read_bytes()
+    recorded = _latest_manifest(root)["version_file"]
+    assert recorded == {"path": "version.yaml", "sha256": f"sha256:{hashlib.sha256(kept.read_bytes()).hexdigest()}"}
+
+
+def test_the_kept_version_file_is_the_builds_not_the_solutions_at_deploy(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+    _write(root, "version.yaml", _WORKLOAD_VERSION_DOC.replace("redis:7.2", "redis:7.4"))
+
+    _finalize(root, build_path)
+
+    kept = next(layout.audit_dir(root).rglob("_manifest.json")).parent / "version.yaml"
+    assert "redis:7.2" in kept.read_text(encoding="utf-8")
+
+
+def test_a_build_without_a_version_keeps_no_version_file(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path)
+    build_path = _run_deploy_and_build(root, tmp_path)
+
+    diagnostics = _finalize(root, build_path)
+
+    assert diagnostics.ok and not diagnostics.warnings
+    assert "version_file" not in _latest_manifest(root)
+    assert not (next(layout.audit_dir(root).rglob("_manifest.json")).parent / "version.yaml").exists()
+
+
+def test_a_version_file_that_does_not_parse_is_still_kept_as_on_disk(tmp_path: Path, _terraform_stub):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+    (build_path / "version.yaml").write_text("spec: [not a version\n", encoding="utf-8")
+
+    diagnostics = _finalize(root, build_path)
+
+    assert [w.code for w in diagnostics.warnings] == ["audit_pins_unreadable"]
+    assert _latest_manifest(root)["version_file"]["path"] == "version.yaml"
+    kept = next(layout.audit_dir(root).rglob("_manifest.json")).parent / "version.yaml"
+    assert kept.read_text(encoding="utf-8") == "spec: [not a version\n"
+
+
+def test_a_version_file_that_cannot_be_read_is_left_out_with_a_warning(tmp_path: Path, _terraform_stub, monkeypatch):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    build_path = _run_deploy_and_build(root, tmp_path)
+    real_read_bytes = Path.read_bytes
+
+    def locked(self, *args, **kwargs):
+        if self.name == "version.yaml":
+            raise PermissionError("locked by a scanner")
+        return real_read_bytes(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_bytes", locked)
+    diagnostics = _finalize(root, build_path)
+
+    assert diagnostics.ok
+    assert [w.code for w in diagnostics.warnings] == ["audit_version_unreadable"]
+    manifest = _latest_manifest(root)
+    assert "version_file" not in manifest and "pins" not in manifest
+    assert not (next(layout.audit_dir(root).rglob("_manifest.json")).parent / "version.yaml").exists()
+
+
+def test_a_git_sink_gets_the_builds_version_file(tmp_path: Path, _terraform_stub, monkeypatch):
+    root = _solution_with_workload(tmp_path, version_doc=_WORKLOAD_VERSION_DOC)
+    solution = root / "strata.yaml"
+    solution.write_text(
+        solution.read_text(encoding="utf-8")
+        + "    - name: config-repo\n      type: git\n      url: https://example.invalid/x.git\n      reference: main\n",
+        encoding="utf-8",
+    )
+    _add_configuration(root, _git_sink_config("deployment.completed"))
+    build_path = _run_deploy_and_build(root, tmp_path)
+    pushed: dict[str, Path] = {}
+    monkeypatch.setattr(
+        audit_run_module,
+        "push_audit_files",
+        lambda _r, _s, _sol, files, *a, **k: pushed.update(files) or PushResult(True),
+    )
+
+    assert _finalize(root, build_path).ok
+
+    assert "version.yaml" in pushed
+    assert pushed["version.yaml"].read_bytes() == (build_path / "version.yaml").read_bytes()
+
+
 @pytest.mark.parametrize(
     ("stages", "scopes", "expected"),
     [
@@ -659,12 +751,12 @@ def test_a_manifest_written_before_the_pins_still_reads(tmp_path: Path, _terrafo
     older = {
         key: value
         for key, value in _latest_manifest(root).items()
-        if key not in {"pins", "versions", "pinned_by", "restricted"}
+        if key not in {"pins", "versions", "version_file", "pinned_by", "restricted"}
     }
 
     parsed = DeploymentManifestModel.model_validate(older)
 
-    assert (parsed.pins, parsed.versions, parsed.pinned_by, parsed.restricted) == (None, None, None, None)
+    assert (parsed.pins, parsed.versions, parsed.version_file, parsed.pinned_by, parsed.restricted) == (None,) * 5
 
 
 def _add_artifact_image(root: Path, *, pin: str | None) -> None:

@@ -8,6 +8,14 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **The audit record keeps the build's version file.** Every deploy and destroy record now holds a copy of the
+  build's `version.yaml` (every pin the build applied) beside `_manifest.json`, and the manifest references it by
+  hash in the new `version_file` field, so one file says what the deploy ran. A git sink pushes it with the
+  manifest. A build without a version keeps none. A file that cannot be read is left out with the warning
+  `audit_version_unreadable`.
+
 ## [2.18.1] - 2026-12-09
 
 ### Changed

@@ -6,8 +6,8 @@
 ## Overview
 
 Every real `deploy run`, `deploy apply` and `deploy destroy` leaves a record of what it did: a deployment manifest
-(`_manifest.json`) and a metrics record (`_metrics.json`), with a copy of the build's record (`resolved.yaml`) and of
-its SBOM (`sbom.json`) when the build wrote one. They are written once, locally, at the end of the run, then sent to every configured audit sink: a
+(`_manifest.json`) and a metrics record (`_metrics.json`), with a copy of the build's record (`resolved.yaml`), of
+its SBOM (`sbom.json`) and of its version file (`version.yaml`) when the build wrote one. They are written once, locally, at the end of the run, then sent to every configured audit sink: a
 git repository, where they are kept, or an integration (a webhook, OTel or Sentinel), which receives a CloudEvent
 rendered from the manifest or the metrics. A dry run and a smoke test write nothing.
 
@@ -15,7 +15,7 @@ The record answers the questions a change auditor asks (NIS2, ISO 27001 A.12.1.2
 
 | Question                     | Answered by                                                                                          |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
-| What changed                 | `artifacts`: the build's `resolved.yaml` by hash, each repository's commit, images, charts, providers; the SBOM by hash; both files kept next to the manifest; `pins`: the version pins the build applied |
+| What changed                 | `artifacts`: the build's `resolved.yaml` by hash, each repository's commit, images, charts, providers; the SBOM by hash; both files kept next to the manifest; `pins`: the version pins the build applied; `version_file`: the build's `version.yaml` by hash, kept next to the manifest |
 | Why                          | `change_reference`, from the `--change-*` flags                                                      |
 | Who approved                 | `change_reference.approved_by`/`approved_at` (stated by the operator, not checked against a tracker) |
 | Who ran it, and how it went  | `deployed_by`, `pipeline` (the CI run and its log), `status`, timings, findings, `policy_results`    |
@@ -60,8 +60,8 @@ lists a type the overrides switched off, is a validation error. The set grows on
 
 ### The audit files
 
-Both files sit in one directory per run and share an `execution_id`. The copies of `resolved.yaml` and the SBOM sit
-next to them.
+Both files sit in one directory per run and share an `execution_id`. The copies of `resolved.yaml`, the SBOM and
+`version.yaml` sit next to them.
 
 **`_manifest.json`** ([audit_manifest_model.py](../../src/strata/models/audit_manifest_model.py)) is the full
 record:
@@ -85,6 +85,8 @@ record:
   before 2.8), and `{}` when the deployment uses none of the version's pins. `artifacts` lists what ran by service
   and reference; `pins` says it the way a version document does, so a reader compares the two without mapping one
   onto the other ([deployed-state.md](deployed-state.md));
+- `version_file` (path, sha256): the build's `version.yaml`, hashed and kept beside the manifest (see below); left
+  out when the build wrote none;
 - `restricted` (`stages`, `scopes`), set when `--stage` or `--scope` narrowed the run to some of its steps. The steps
   left out are not in `stages` at all, so without it a narrowed run would look like a complete one;
 - `stages`, one per provisioning step (see "Stages");
@@ -93,6 +95,12 @@ record:
 
 Satellite files are referenced by path and hash, never embedded: the manifest stays small and vouches for each file
 without copying it into itself.
+
+**File names.** A file the run writes for the record has a leading `_` (`_manifest.json`, `_metrics.json`,
+`_handover.md`, `_review.*`, `_explain.*`): it exists only here, sorts first and cannot clash with a build's file. A
+copy of a file the build wrote keeps the build's name (`resolved.yaml`, `sbom.json`, `version.yaml`), so the `path`
+the manifest gives for it is right in the build directory and in the audit folder alike. `README.md` keeps the name
+git hosts render.
 
 **`resolved.yaml` and `sbom.json`** are kept beside the manifest. The run copies the very bytes it hashed into the
 run's directory, under the name `artifacts.platform.path` and `sbom.path` give, so each reference resolves there as
@@ -107,6 +115,13 @@ deployment ran.
   mistake would otherwise reach the audit repository. A build from before that change may still carry such values,
   so the run reads the file before copying it. When one is there, or the file does not read as YAML, no copy is kept
   and the run warns `audit_resolved_not_kept`; the manifest still references the file by hash.
+
+**`version.yaml`**, the build's version file (`build_controller.write_effective_version()`), is kept beside the
+manifest the same way, under the name `version_file.path` gives. It is the one file that says what the deploy ran:
+every pin the build applied, as a version document, sealed by the manifest's hash. It holds only pins, never a
+variable's value, so it is always kept. A file that does not parse is kept as it was (the manifest records no `pins`
+from it and warns `audit_pins_unreadable`); one that cannot be read is neither referenced nor copied, with the
+warning `audit_version_unreadable`.
 
 **`_review.md` and `_review.json`**, the plan review the applied plan was approved on, are kept beside the manifest
 by `deploy apply` when the build path holds one (`deploy plan --summary` wrote it; every run that plans again removes
@@ -250,7 +265,7 @@ log records the attempt; a denied `deploy run` writes a `failed` manifest with t
 
 1. `execution_id` and `started_at` were fixed at the top of the run.
 2. The manifest and metrics are completed and written once to `.strata/audit/<relative path>/`, with the copies of
-   `resolved.yaml` and the SBOM.
+   `resolved.yaml`, the SBOM and `version.yaml`.
 3. One loop over the sinks sends them: a git sink copies the files and pushes, an integration sink sends a rendered
    event per admitted type.
 
@@ -311,12 +326,13 @@ The files are copied to `<path>/<relative path>/` in the repository, committed a
 | `_metrics.json`  | the sink admits `deployment.measured`                                                          |
 | `resolved.yaml`  | the run kept a copy (see "The audit files"), whatever the sink's events                        |
 | `sbom.json`      | the manifest references an SBOM, whatever the sink's events                                    |
+| `version.yaml`   | the manifest references the build's version file, whatever the sink's events                   |
 | `_handover.md`   | a successful deploy wrote it ([deployment-documentation.md](deployment-documentation.md))      |
 | `_review.md`, `_review.json` | `deploy apply` found the plan review in the build path (see "The audit files")     |
 | `_explain.md`, `_explain.json` | a failed run was explained (`review.explain_failures`; see "Why a run failed") |
 | `README.md`, one folder up | the sink sets `readme: true` (see "The deployment README")                         |
 
-Git stores identical content once, so redeploying the same build adds almost nothing for these two files. An
+Git stores identical content once, so redeploying the same build adds almost nothing for these files. An
 integration sink receives events, never files.
 
 - **A `reference` remote:** strata keeps its own clone under `.strata/audit-push/<remote>/<branch>`, keyed by branch
@@ -471,6 +487,9 @@ in the pull request; nothing copies them into the manifest.
 - `resolved.yaml` had the same gap but was checked first: it held every `environment`-store value in clear, and
   nothing read them back. The build stopped writing them, and the run copies the file only when it holds none, so a
   build folder from an older strata cannot leak them.
+- The manifest listed the pins the build applied, but not the file they came from, so a record could not show the
+  version file itself. Since 2026-12-10 the run hashes the build's `version.yaml` and keeps it beside the manifest,
+  for an auditor who asks for one version file per deploy.
 - `path`, `structure` and `journal` were removed from the configuration rather than defaulted. A templated
   `structure` would have been a second way to describe a shape `layers.segments` already declares.
 - The timestamp leaf is mandatory because two of v1's built-in structures had none, so every run silently
