@@ -32,6 +32,17 @@ Three pages from the integration team, all dated December 2026:
   - A framework build carries one app version per app major. Environments run app versions, not builds.
   - Each environment keeps a history of which app version runs per app major, and that history never goes down.
   - A rollout moves every environment from 1.4.2 to 1.4.3, wave by wave.
+- **Data Hub API build projects** (draft, 9 December 2026). It splits the QA and BA plan into three projects:
+  - **P1, the MVP** (milestones 1–5 and 6a, plus a link to the deploys): a pipeline cuts a build branch, runs every
+    automated test, and the QA lead signs off. The pipeline then writes a build record and a release tag, and
+    pushes the signed-off images to a `prd` feed (the ProGet team's staged feeds, ADR-0036, accepted but not built).
+    Customer rings pin the release tag. The page says the deploy and its audit record stay unchanged; P1 changes
+    only what reaches them. P1 ends when the Quality Office accepts the build and deploy records after a dry run
+    audit.
+  - **P2** (milestones 7, 6b, 11 and 10): upgrade tests over the previous build, the SCI build and the pak pinned
+    next to the API image, a downgrade guard, a hotfix path of 2–3 days, more customers, and PPS.
+  - **P3** (milestones 8 and 9): performance, security and bug-limit gates before sign-off.
+  - Avery Dennison is the first customer. Cloetta's rings already deploy the Data Hub API today, from CI builds.
 - **Versions in INT deploys**, and its feature request **"version documents: create, edit, lock, verify"**:
   - each build cycle becomes one version document;
   - a content digest locks it;
@@ -510,6 +521,16 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
 17. Hotfixes: may a hotfix release go straight into a later ring, and does `promote apply` support that, or is it a
     hand edit of the reference?
 
+18. Two gates for "signed off": the release document and its digest (this doc), and the `prd` feed that holds
+    only signed-off images (the projects page). Does qas and above need both, and should `validate` refuse an
+    image outside the `prd` feed? The feed works without strata; the release also covers the paks and the SCI
+    build that P2 pins.
+19. P2's pins: the SCI build and the pak sit next to the API image in one release. Confirm the pin category for
+    each (`artifacts`, `assets`) and that the downgrade guard is the same check as question 8.
+20. Scope of P1: the projects page keeps the deploy and the audit record unchanged. The deployed `version.yaml`
+    in the audit record (question 10) is a small strata change that P1's dry run audit can use; confirm it is
+    wanted for P1.
+
 ## Changelog
 
 - 2026-12-09: Created from the integration team's request (create, edit, lock, verify).
@@ -526,3 +547,5 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
   in each ring's base deployment) and the end-to-end flow from build to deploy, worked on `c0144p01`. Added open
   questions 12–17: how a release reaches the solution, the first ring, the path policy, retention, rollback and
   hotfixes.
+- 2026-12-10: Added the Data Hub API build projects page (P1 MVP, P2 extensions, P3 gates) to the sources, and open
+  questions 18–20: the `prd` feed beside the release digest, P2's SCI and pak pins, and the audit file in P1.
