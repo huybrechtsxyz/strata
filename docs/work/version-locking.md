@@ -187,9 +187,8 @@ was signed off; this file is what ran. They are two separate documents, and comp
 holding the pins the build applied (`write_effective_version()`), and the deploy reads it into the manifest's `pins`.
 It falls short of the audit team's ask in two ways:
 
-- **The audit record does not keep it.** It stays in the build directory, which CI throws away. `resolved.yaml` and
-  `sbom.json` had the same gap and are now copied beside the manifest ([audit-trail.md](../design/audit-trail.md),
-  "The audit files").
+- ~~**The audit record does not keep it.**~~ Done (#390): the record keeps a copy beside the manifest, referenced by
+  hash in `version_file` ([audit-trail.md](../design/audit-trail.md), "The audit files").
 - **It holds only what was pinned.** A target that runs at its own declared value (an artifact's `image_tag`, a
   remote's `reference`) is not in it, so the file cannot say "this is everything".
 
@@ -462,7 +461,7 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
 | Promote | `promote apply` copies values into the next ring's documents and resets `status`/`reviewed` | A mode that moves a reference instead |
 | Check before deploy | `build_version_mismatch`: only Helm builds, only `charts` and `artifacts`, by value | A lock check on every deploy |
 | Audit | Manifest `pins`, `versions`, `pinned_by`, `commit_sha` | Per-document digest and lock state |
-| One version file per deploy | `builds/<deployment>/version.yaml`: the applied pins, read into the manifest's `pins` | Not kept in the audit record; unpinned targets missing; no comparison with the release |
+| One version file per deploy | `builds/<deployment>/version.yaml`: the applied pins, read into the manifest's `pins`, and kept in the audit record by hash (`version_file`, #390) | Unpinned targets missing; no comparison with the release |
 | Lock | Rejected: "No lock file" (V15), because consistency inside a deployment was already guaranteed | Design A reopens V15. Design B does not: a digest on a reference is not a lock file |
 | Reference with a digest | `spec.version` entries are names only | Design B: an entry may be `{name, sha256}` |
 
@@ -502,10 +501,12 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
 7. `promote apply` by reference, and how `promote status` shows a release per slot.
 8. The downgrade check against the audit trail.
 9. The manifest additions, together with the run record in [audit-extensions.md](audit-extensions.md).
-10. The deployed `version.yaml`: confirm with the audit team that this is the file they mean. Then settle the name
-    of the copy (`version.yaml` like the build's, or `_version.yaml` like strata's own files), whether unpinned
-    targets are listed, and how a redeploy takes it as input. This part needs none of the release decisions, so it
-    can be built first.
+10. ~~The deployed `version.yaml` in the audit record.~~ **Done** (#390): every deploy and destroy record keeps the
+    build's `version.yaml` beside the manifest, referenced by hash in `version_file`, and a git sink pushes it. The
+    name stays `version.yaml`: a copy of a build file keeps the build's name, and only files the run writes start
+    with `_` ([audit-trail.md](../design/audit-trail.md), "The audit files"). Still open: confirm with the audit team
+    that this is the file they mean, list unpinned targets so the file says "everything", and how a redeploy takes it
+    as input.
 11. Migration: today's ring documents stay valid. A product moves when its first release document is written and
     its base deployments list it.
 12. How a release reaches the solution. Recommended first: a pull request from the build pipeline on env-int. It works
@@ -528,8 +529,8 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
 19. P2's pins: the SCI build and the pak sit next to the API image in one release. Confirm the pin category for
     each (`artifacts`, `assets`) and that the downgrade guard is the same check as question 8.
 20. Scope of P1: the projects page keeps the deploy and the audit record unchanged. The deployed `version.yaml`
-    in the audit record (question 10) is a small strata change that P1's dry run audit can use; confirm it is
-    wanted for P1.
+    in the audit record (question 10) is a small strata change that P1's dry run audit can use, now built (#390);
+    confirm P1 counts on it.
 
 ## Changelog
 
@@ -549,3 +550,5 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
   hotfixes.
 - 2026-12-10: Added the Data Hub API build projects page (P1 MVP, P2 extensions, P3 gates) to the sources, and open
   questions 18–20: the `prd` feed beside the release digest, P2's SCI and pak pins, and the audit file in P1.
+- 2026-12-10: Question 10 done in part: the audit record keeps the build's `version.yaml` (#390). Unpinned targets,
+  the audit team's confirmation and redeploys stay open.
