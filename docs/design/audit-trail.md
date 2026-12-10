@@ -96,6 +96,12 @@ record:
 Satellite files are referenced by path and hash, never embedded: the manifest stays small and vouches for each file
 without copying it into itself.
 
+**File names.** A file the run writes for the record has a leading `_` (`_manifest.json`, `_metrics.json`,
+`_handover.md`, `_review.*`, `_explain.*`): it exists only here, sorts first and cannot clash with a build's file. A
+copy of a file the build wrote keeps the build's name (`resolved.yaml`, `sbom.json`, `version.yaml`), so the `path`
+the manifest gives for it is right in the build directory and in the audit folder alike. `README.md` keeps the name
+git hosts render.
+
 **`resolved.yaml` and `sbom.json`** are kept beside the manifest. The run copies the very bytes it hashed into the
 run's directory, under the name `artifacts.platform.path` and `sbom.path` give, so each reference resolves there as
 well as in the build directory, which CI throws away. A destroy copies them too: they describe what the destroyed
