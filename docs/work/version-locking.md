@@ -305,6 +305,7 @@ section designs them for design B. Today there are `version new NAME [--from VER
 | `version set NAME …` | Edits pins in a document | Refuses a document a deployment references by digest; `--pin` takes several pins |
 | `version digest NAME` | Prints the digest | The command |
 | `version use NAME --in DEPLOYMENT` | Points a deployment at the document by name and digest | The command |
+| `promote apply WORKSPACE RING` | Moves a release from the previous ring to RING | A reference mode |
 | `validate` | Checks every digest reference | The finding `version_digest_mismatch` |
 
 ### `version new`: write a complete document
@@ -390,6 +391,33 @@ strata version use NAME --in DEPLOYMENT [--output json]
 - `deploy run` repeats the same check before it changes anything.
 - **No `version verify`.** The request asked for one; `validate` covers it, and a second command doing the same
   check would drift from it. `validate --deployment X` gives the narrow form.
+
+### `promote apply`: move a release from ring to ring
+
+No new command promotes a release. `version use` could do the edit, but it writes whatever release it is given:
+nothing checks that the name typed is the one the previous ring ran. `promote apply WORKSPACE RING [--wave W]`
+([promotion.md](../design/promotion.md)) already knows the ring order, so it gets a reference mode:
+
+- **The source** is the previous ring's base deployment, found by `spec.promotion.order` as today, with today's wave
+  rules (`--wave` names the target wave; a sibling wave is never the source).
+- **The copy** is the `(name, sha256)` pair as the source states it, not recomputed. qas then provably runs what dev
+  ran: the same name and the same digest.
+- **The target** is each deployment in the target ring that states a release reference itself rather than
+  inheriting it through `extends`, normally the ring's base deployment. The entry is replaced by the `version use`
+  rule (the entry whose pins overlap).
+- **Its output** lists the deployments to redeploy, as today. A pipeline can run `deploy status --check` first, as
+  the promotion design already suggests.
+- **The mode follows the source.** A ring whose base deployment holds a release reference is promoted by
+  reference; a ring of plain version documents is promoted by copying values, as today. Both work side by side.
+
+One command for each job:
+
+| Job | Command |
+| --- | --- |
+| Create a release | `version new` |
+| Put it in its first ring | `version use` |
+| Move it from ring to ring | `promote apply` |
+| Roll back | `version use` with the earlier release, and the downgrade override (open question 16) |
 
 ### The worked example, in commands
 
@@ -620,7 +648,9 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
    referenced release, `version digest`, `version use`, the check in `validate`, no `version verify`). To agree:
    the replace rule of `version use`, and whether `version set` may have a `--force`.
 6. The digest check at validate and deploy time, and where the requirement lives (the Configuration, per ring).
-7. `promote apply` by reference, and how `promote status` shows a release per slot.
+7. `promote apply` by reference: proposed in "The commands" (copy the `(name, sha256)` pair as the source ring
+   states it, into each target deployment that states its own reference). To agree: how the base deployment is
+   found when a ring has several, and how `promote status` shows a release per slot.
 8. The downgrade check against the audit trail.
 9. The manifest additions, together with the run record in [audit-extensions.md](audit-extensions.md).
 10. ~~The deployed `version.yaml` in the audit record.~~ **Done** (#390): every deploy and destroy record keeps the
@@ -677,3 +707,5 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
 - 2026-12-10: Added "The commands": `version new` with pins, `--from-file`, `--dir` and a retry rule; `version set`
   refusing a document referenced by digest; `version digest`; `version use`, which replaces the entry whose pins
   overlap; and the digest check in `validate` instead of a `version verify`.
+- 2026-12-10: Added `promote apply` by reference to "The commands": no new promotion command; `promote apply` copies
+  the release reference from ring to ring, and `version use` covers the first ring and a rollback.
