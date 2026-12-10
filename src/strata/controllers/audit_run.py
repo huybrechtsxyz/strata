@@ -97,6 +97,7 @@ from strata.models.audit_manifest_model import (
     ManifestSbomReferenceModel,
     ManifestStageModel,
     ManifestValidationModel,
+    ManifestVersionFileModel,
 )
 from strata.models.audit_metrics_model import (
     DeploymentMetricsModel,
@@ -275,7 +276,8 @@ def finalize_and_distribute_deploy_audit(
     review_reference, review_files = (
         _review_reference(build_path, stages, diagnostics) if action == "deploy" else (None, {})
     )
-    pins, versions, pinned_by = _built_pins(build_path, resolved_bytes, diagnostics)
+    version_file, version_bytes = _version_file_reference(build_path, diagnostics)
+    pins, versions, pinned_by = _built_pins(version_bytes, resolved_bytes, diagnostics)
     restricted = (
         ManifestRestrictedModel(stages=list(selected_stages) or None, scopes=list(selected_scopes) or None)
         if selected_stages or selected_scopes
@@ -313,6 +315,7 @@ def finalize_and_distribute_deploy_audit(
         ),
         pins=pins,
         versions=versions,
+        version_file=version_file,
         pinned_by=pinned_by,
         restricted=restricted,
         sbom=sbom_reference,
@@ -375,6 +378,12 @@ def finalize_and_distribute_deploy_audit(
     if sbom_reference is not None:
         sbom_path = local_dir / SBOM_FILENAME
         sbom_path.write_bytes(sbom_bytes)
+    # The build's version.yaml, the bytes `manifest.version_file.sha256` hashed: the one file that says what the
+    # deploy ran (docs/design/audit-trail.md, "The version file").
+    version_path = None
+    if version_file is not None:
+        version_path = local_dir / EFFECTIVE_VERSION_FILE
+        version_path.write_bytes(version_bytes or b"")
     resolved_path = None
     if _keepable_resolved(resolved_bytes, diagnostics):
         resolved_path = local_dir / RESOLVED_FILENAME
@@ -439,6 +448,7 @@ def finalize_and_distribute_deploy_audit(
             git_sink_values=git_sink_values,
             handover_path=handover_path,
             sbom_path=sbom_path,
+            version_path=version_path,
             resolved_path=resolved_path,
             review_paths=review_paths,
             narrate=narrate,
@@ -597,13 +607,14 @@ def _dispatch_sink(
     git_sink_values: Mapping[str, str] | None,
     handover_path: Path | None = None,
     sbom_path: Path | None = None,
+    version_path: Path | None = None,
     resolved_path: Path | None = None,
     review_paths: Mapping[str, Path] | None = None,
     narrate: Narrator | None = None,
 ) -> None:
     """Admission + dispatch for one sink — appends findings to `diagnostics` in place. A git sink also pushes
     the handover document, when `spec.documentation` wrote one, and the files the manifest references by hash
-    (`resolved.yaml`, the SBOM, the plan review), when the run kept a copy."""
+    (`resolved.yaml`, the SBOM, the build's `version.yaml`, the plan review), when the run kept a copy."""
     if not sink.enabled:
         return
     sink_events = [t for t in admitted_types if sink.events is None or t in sink.events]
@@ -633,6 +644,8 @@ def _dispatch_sink(
         files[HANDOVER_FILENAME] = handover_path
     if sbom_path is not None:
         files[SBOM_FILENAME] = sbom_path
+    if version_path is not None:
+        files[EFFECTIVE_VERSION_FILE] = version_path
     if resolved_path is not None:
         files[RESOLVED_FILENAME] = resolved_path
     files.update(review_paths or {})
@@ -978,7 +991,7 @@ def _platform_reference(build_path: Path) -> tuple[ManifestPlatformReferenceMode
 
 
 def _built_pins(
-    build_path: Path, resolved_bytes: bytes, diagnostics: Diagnostics
+    version_bytes: bytes | None, resolved_bytes: bytes, diagnostics: Diagnostics
 ) -> tuple[dict[str, ManifestPinModel] | None, list[str] | None, Literal["spec.version", "--pin"] | None]:
     """The pins the build applied, the documents it composed and where they came from
     (docs/design/deployed-state.md, D2): `(pins, versions, pinned_by)`.
@@ -987,9 +1000,11 @@ def _built_pins(
     what the build applied. The pins come from `version.yaml` (`build_controller.write_effective_version()`), each with
     its owning document from `resolved.yaml`'s `pin_sources`; the documents and `pinned_by` from `resolved.yaml`.
 
+    `version_bytes` is the file `_version_file_reference()` read, `None` when there was none to read.
+
     `pins` is `None` when the build wrote no `version.yaml` (no version, or a build from before 2.8), and `{}` when it
-    did but the deployment uses none of its pins. An unreadable `version.yaml` is a warning and `None`: the deploy has
-    already happened, so the record is kept without its pins rather than refused.
+    did but the deployment uses none of its pins. A `version.yaml` that does not parse is a warning and `None`: the
+    deploy has already happened, so the record is kept without its pins rather than refused.
     """
     try:
         resolved = yaml.safe_load(resolved_bytes)
@@ -1004,12 +1019,11 @@ def _built_pins(
     sources = record.get("pin_sources")
     owners = sources if isinstance(sources, dict) else {}
 
-    path = build_path / EFFECTIVE_VERSION_FILE
-    if not path.is_file():
+    if version_bytes is None:
         return None, versions, pinned_by
     try:
-        built = VersionModel.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-    except (OSError, yaml.YAMLError, ValueError) as exc:
+        built = VersionModel.model_validate(yaml.safe_load(version_bytes.decode("utf-8")))
+    except (yaml.YAMLError, ValueError) as exc:
         diagnostics.warning(
             f"The build's {EFFECTIVE_VERSION_FILE} could not be read ({exc}), so the audit manifest records no pins "
             "for this run.",
@@ -1023,6 +1037,38 @@ def _built_pins(
         for category, target, pin in built.spec.pins.iter_pins()
     }
     return dict(sorted(pins.items())), versions, pinned_by
+
+
+def _version_file_reference(
+    build_path: Path, diagnostics: Diagnostics
+) -> tuple[ManifestVersionFileModel | None, bytes | None]:
+    """Hash + reference the build's `version.yaml`, and return the bytes it hashed for the copy beside the manifest.
+
+    The file holds every pin the build applied (`build_controller.write_effective_version()`), so the copy is the one
+    file that says what this deploy ran, and the hash proves it is the build's. It holds only pins, never a variable's
+    value, so unlike `resolved.yaml` it is always kept. A file that does not parse is still referenced and kept, as on
+    disk; `_built_pins()` warns that it records no pins from it.
+
+    `(None, None)` when the build wrote no `version.yaml` (no version, or a build from before 2.8), with no
+    diagnostic. One that cannot be read is a warning and left out: the deploy has already run, so its record is
+    kept rather than refused.
+    """
+    path = build_path / EFFECTIVE_VERSION_FILE
+    if not path.is_file():
+        return None, None
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        diagnostics.warning(
+            f"The build's {EFFECTIVE_VERSION_FILE} cannot be read ({exc}), so the audit record keeps no copy of it and "
+            "records no pins for this run.",
+            code="audit_version_unreadable",
+        )
+        return None, None
+    reference = ManifestVersionFileModel(
+        path=EFFECTIVE_VERSION_FILE, sha256=f"sha256:{hashlib.sha256(data).hexdigest()}"
+    )
+    return reference, data
 
 
 def _owner(value: object) -> str | None:

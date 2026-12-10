@@ -67,6 +67,7 @@ A dry run writes no manifest at all.
 | `versions`   | the version documents the build composed                                                                    |
 | `pinned_by`  | `spec.version` or `--pin`                                                                                   |
 | `restricted` | `{stages: [...], scopes: [...]}` when `--stage` or `--scope` narrowed the run; left out otherwise           |
+| `version_file` | `{path, sha256}`: the build's `version.yaml`, kept beside the manifest ([audit-trail.md](audit-trail.md)) |
 
 `pins` is left out when the build has no `version.yaml` (no version, or a build from before 2.8), and is `{}` when the
 build had a version none of whose pins the deployment uses, so D4 can tell "unknown" from "nothing pinned". An

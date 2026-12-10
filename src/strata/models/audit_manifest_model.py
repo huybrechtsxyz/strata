@@ -237,6 +237,13 @@ class ManifestSbomReferenceModel(PlatformBaseModel):
     component_count: int | None = Field(default=None, description="Number of components in the SBOM")
 
 
+class ManifestVersionFileModel(PlatformBaseModel):
+    """Reference to the build's `version.yaml`, the pins it applied, kept beside the manifest: path + hash."""
+
+    path: str = Field(description="Relative path to the kept copy, next to the manifest")
+    sha256: str = Field(description="SHA-256 of the build's version.yaml, as kept")
+
+
 class InstructionFileModel(PlatformBaseModel):
     """One of the team's `review.instructions` files, as the model read it."""
 
@@ -479,6 +486,10 @@ class DeploymentManifestModel(PlatformBaseModel):
     )
     versions: list[str] | None = Field(
         default=None, description="The version documents the build composed, in order; left out without a version"
+    )
+    version_file: ManifestVersionFileModel | None = Field(
+        default=None,
+        description="The build's version.yaml, hashed and kept beside the manifest; left out when the build wrote none",
     )
     pinned_by: Literal["spec.version", "--pin"] | None = Field(
         default=None,
