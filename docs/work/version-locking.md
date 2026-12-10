@@ -283,6 +283,126 @@ env-int/
   ([version.md](../config/version.md), "Several documents per deployment"), so every deployment of the ring
   inherits it. Each wave of a ring gets its own base (`base-prd-canary`, `base-prd-general`).
 
+## The commands
+
+A pipeline writes the release, works out its digest and points a deployment at it. People use the same commands. This
+section designs them for design B. Today there are `version new NAME [--from VERSION]` (a skeleton in
+`versions/NAME.yaml`) and `version set NAME CATEGORY TARGET [VALUE]` (one pin, comments kept).
+
+**Rules for all of them:**
+
+- **No prompt, no git.** They write files in the checkout and stop. The pipeline commits and opens the pull request.
+- **Safe to run twice.** A second run with the same input changes nothing and exits 0, so a retried pipeline stage
+  never fails on its own earlier work. Different input under the same name fails, with exit code 2.
+- **`--output json`** returns what the next step needs: the name, the path and the digest.
+- **One digest.** Every command computes it the same way ("2. Lock": `meta.name` and each pin's `version`, RFC 8785
+  JSON). The file's bytes, comments and line endings never change it, so a Windows agent with `autocrlf` gets the
+  same digest as a Linux one.
+
+| Command | What it does | New |
+| --- | --- | --- |
+| `version new NAME --pin … [--dir DIR]` | Writes a complete document in one call | `--pin`, `--from-file`, `--dir`, `--description`, the retry rule, `sha256` in the output |
+| `version set NAME …` | Edits pins in a document | Refuses a document a deployment references by digest; `--pin` takes several pins |
+| `version digest NAME` | Prints the digest | The command |
+| `version use NAME --in DEPLOYMENT` | Points a deployment at the document by name and digest | The command |
+| `validate` | Checks every digest reference | The finding `version_digest_mismatch` |
+
+### `version new`: write a complete document
+
+```text
+strata version new NAME
+    [--dir DIR]                          folder under the solution root; default versions/
+    [--pin CATEGORY/TARGET=VALUE]...     one per pin, repeatable
+    [--from-file FILE]                   pins as YAML or JSON: {CATEGORY: {TARGET: VALUE}}
+    [--from VERSION]                     as today: another document's pin keys
+    [--description TEXT]
+    [--output json]
+```
+
+- **Pins.** `--pin` and `--from-file` can be combined. A pin given twice with different values is an error, never a
+  silent choice. Each value is checked as `version set` checks it today (`TAG@sha256:...` for an artifact, for
+  example). Whether a target exists in the solution is left to `validate`, as for any version document.
+- **The retry rule.** Without pins, `version new` makes a skeleton and fails when the name exists, as today. With
+  pins:
+
+  | The name | Result | Exit |
+  | --- | --- | --- |
+  | does not exist | the document is written | 0 |
+  | exists, same digest | nothing written, `"created": false` | 0 |
+  | exists, other digest | nothing written, `version_exists_different`, both digests shown | 2 |
+
+- **Output.**
+
+  ```json
+  {"name": "datahub-20260930.8", "path": "releases/datahub/datahub-20260930.8.yaml",
+   "sha256": "3b61…c0", "created": true}
+  ```
+
+- **`--from-file`** lets the build record feed the pins without one argument per image. The file holds pins only;
+  the build record's other fields (tests, bugs, sign-off) stay out of the version document.
+- **Not `version create`.** `new` already makes a document, and one command with a retry rule is easier to learn
+  than two that nearly overlap.
+
+### `version set`: edit pins, never a referenced release
+
+Unchanged for ring documents and anything else nobody references by digest. Two changes:
+
+- **`--pin CATEGORY/TARGET=VALUE`, repeatable**, sets several pins in one call, beside today's positional form.
+- **A document that a deployment references by digest is refused** (`version_referenced_by_digest`, exit 2), with
+  the deployments listed. The edit would break every one of them at the next `validate`. A hotfix is a new release
+  (`version new`), not an edit. There is no `--force`: someone who really means it edits the file, and `validate`
+  then shows every deployment that breaks.
+
+### `version digest`: print the digest
+
+```text
+$ strata version digest datahub-20260930.8
+3b61…c0
+```
+
+It reads the document as it is now. The build record states this value, and so do the deployments and the manifest.
+With `--output json` it also prints the name and the path.
+
+### `version use`: point a deployment at a document
+
+```text
+strata version use NAME --in DEPLOYMENT [--output json]
+```
+
+- It writes `{name: NAME, sha256: DIGEST}` into the deployment's `spec.version`, with the digest computed now.
+  Comments and the order of the other entries are kept, as `version set` keeps them.
+- **Which entry it replaces:** the one whose pins overlap NAME's pins. One owner per pin already forbids two such
+  documents in one deployment, so the rule finds the previous release without being told its name. With no overlap,
+  it appends. With overlaps in more than one entry, it fails (exit 2) and names them.
+- Run again with the same name and digest, it changes nothing.
+- `promote apply` by reference (open question 7) uses the same rule: it copies the `(name, sha256)` pair from one
+  ring's base deployment to the next.
+- Writing to a deployment found through `extends`: `--in` names the base deployment (`base-c0144p01-dev`), as in
+  the worked example. strata does not follow `extends` to choose a file for you.
+
+### `validate`: check every reference
+
+- For each `{name, sha256}` entry, it computes the named document's digest. A mismatch is the error
+  `version_digest_mismatch`, with both values, the document's path and the deployment. A plain name with no digest
+  stays valid.
+- Where the Configuration requires a digest for a ring (open question 6), a plain name in that ring's deployments is
+  an error too.
+- `deploy run` repeats the same check before it changes anything.
+- **No `version verify`.** The request asked for one; `validate` covers it, and a second command doing the same
+  check would drift from it. `validate --deployment X` gives the narrow form.
+
+### The worked example, in commands
+
+```text
+# step 4, the approved stage
+strata version new datahub-20260930.8 --dir releases/datahub --from-file pins.json --output json
+strata version use datahub-20260930.8 --in base-c0144p01-dev
+# step 5, the pull request's pipeline
+strata validate
+# step 7, promotion
+strata promote apply c0144p01 qas
+```
+
 ## End to end: from build to deploy
 
 A worked example on today's setup: Cloetta's project `c0144p01`, the DataHub images built as
@@ -349,7 +469,8 @@ spec:
 The same stage then:
 
 - moves the first ring to the release in `base-c0144p01-dev.yaml`
-  (`{name: datahub-20260930.8, sha256: 3b61…c0}`), so a signed-off build enters dev without a second pull request;
+  (`{name: datahub-20260930.8, sha256: 3b61…c0}`) with `strata version use datahub-20260930.8 --in
+  base-c0144p01-dev`, so a signed-off build enters dev without a second pull request;
 - writes the build record where the QA plan keeps it: the tests, the open bugs, who signed off, and the release's
   name and digest;
 - opens one pull request on env-int: "Release datahub-20260930.8 (signed off by …), into c0144p01 dev".
@@ -495,8 +616,9 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
 2. Where the digest lives: in the document (A), on the reference (B, recommended) or in immutable storage (C).
 3. Where the reference lives: the ring's base deployment (works today) or something new.
 4. The release fields: is `spec.release` (the semver) needed, and what does the build record hold beside it?
-5. The command: grow `version new` (`--pin`, `--from-file`, a safe retry, printing the digest) or add
-   `version create`. Plus `version digest NAME` and `version verify`.
+5. The commands: proposed in "The commands" (`version new` with pins and a retry rule, `version set` refusing a
+   referenced release, `version digest`, `version use`, the check in `validate`, no `version verify`). To agree:
+   the replace rule of `version use`, and whether `version set` may have a `--force`.
 6. The digest check at validate and deploy time, and where the requirement lives (the Configuration, per ring).
 7. `promote apply` by reference, and how `promote status` shows a release per slot.
 8. The downgrade check against the audit trail.
@@ -552,3 +674,6 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
   questions 18–20: the `prd` feed beside the release digest, P2's SCI and pak pins, and the audit file in P1.
 - 2026-12-10: Question 10 done in part: the audit record keeps the build's `version.yaml` (#390). Unpinned targets,
   the audit team's confirmation and redeploys stay open.
+- 2026-12-10: Added "The commands": `version new` with pins, `--from-file`, `--dir` and a retry rule; `version set`
+  refusing a document referenced by digest; `version digest`; `version use`, which replaces the entry whose pins
+  overlap; and the digest check in `validate` instead of a `version verify`.
