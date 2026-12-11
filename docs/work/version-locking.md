@@ -303,7 +303,7 @@ section designs them for design B. Today there are `version new NAME [--from VER
 | --- | --- | --- |
 | `version new NAME --pin … [--dir DIR]` | Writes a complete document in one call | `--pin`, `--from-file`, `--dir`, `--description`, the retry rule, `sha256` in the output |
 | `version set NAME …` | Edits pins in a document | Refuses a document a deployment references by digest; `--pin` takes several pins |
-| `version digest NAME` | Prints the digest | Built (`feat/version-digest`); `--quiet` prints the value alone |
+| `version digest NAME` | Prints the digest | Built (#391); `--quiet` prints the value alone |
 | `version use NAME --in DEPLOYMENT` | Points a deployment at the document by name and digest | The command |
 | `promote apply WORKSPACE RING` | Moves a release from the previous ring to RING | A reference mode |
 | `validate` | Checks every digest reference | The finding `version_digest_mismatch` |
@@ -713,3 +713,4 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
   the release reference from ring to ring, and `version use` covers the first ring and a rollback.
 - 2026-12-11: Release names use dashes (`datahub-20260930-8`): a document name allows no dot. `version digest` is
   built.
+- 2026-12-11: `version digest` merged (#391).
