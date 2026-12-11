@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`strata version` — show the CLI's own version, or manage `kind: version`
-documents (`new`/`update`/`set`). See docs/archive/version-lifecycle.md
+documents (`new`/`update`/`show`/`digest`/`set`). See docs/archive/version-lifecycle.md
 Phases 3-4.
 
 `version` was a single bare command before this (`strata version` printed
@@ -32,6 +32,7 @@ from strata.controllers.path_controller import get_path
 from strata.controllers.solution_context import open_solution
 from strata.controllers.version_composition import listing_deployments, version_scope
 from strata.controllers.version_controller import ReconcileRow, reconcile_version, scaffold_version, set_version_pin
+from strata.controllers.version_digest import version_digest
 from strata.models.common_models import PlatformKind
 from strata.models.version_model import PIN_CATEGORIES, VersionModel
 from strata.utils.diagnostics import Diagnostics
@@ -284,6 +285,45 @@ def version_show(name: str, start_path: Path | None, output: str, quiet: bool, v
                 "pins": pins,
                 "deployments": deployments,
             }
+        run.ok = True
+
+
+@version_command.command("digest")
+@click.argument("name")
+@click.option("--path", "start_path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
+@output_option
+@quiet_option
+@verbose_option
+def version_digest_command(name: str, start_path: Path | None, output: str, quiet: bool, verbose: bool) -> None:
+    """Print the digest of the kind: version document named NAME.
+
+    One value for the pins the document chooses: its name and each pin's version, so a build record or a
+    reviewer can state exactly which document was used. A pin's status, reason, available and reviewed, the
+    description, the promotion tags, comments and formatting do not change it (docs/config/version.md, "Digest").
+
+    \b
+    Exit codes:
+      0  printed
+      2  NAME is not an indexed version document, or not inside a solution
+      1  system failure
+    """
+    with command_run("version digest", output=output, quiet=quiet, verbose=verbose) as run:
+        context = open_solution(resolve_work_path(start_path))
+        solution = context.controller.solution
+        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root, name=name)
+
+        entry = context.controller.index.get(PlatformKind.VERSION, name)
+        if entry is None:
+            raise UsageError(f"No version document named '{name}' is indexed.")
+        digest = version_digest(cast(VersionModel, entry.model))
+        run.step(f"digest of {name}")
+
+        if output == "console":
+            click.echo(digest)
+
+        run.report(Diagnostics(), root=context.root)
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.data = {"name": name, "path": str(entry.source), "sha256": digest}
         run.ok = True
 
 

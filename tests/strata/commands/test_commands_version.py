@@ -246,6 +246,68 @@ def test_update_check_json_output_is_not_ok_and_carries_an_error(runner, solutio
 
 
 # ---------------------------------------------------------------------------
+# version digest
+# ---------------------------------------------------------------------------
+
+_PINNED = """apiVersion: strata.huybrechts.xyz/v2
+kind: version
+meta:
+  name: rel
+spec:
+  pins:
+    artifacts:
+      api: 1.0@sha256:abc
+"""
+# sha256 of {"name":"rel","pins":{"artifacts":{"api":"1.0@sha256:abc"}}}
+_PINNED_DIGEST = "sha256:2fa31fa343695d35ed30e856ce6ac7e8442727fea47eeec48ddd3a302e5e2ca4"
+
+
+def _digest(runner, *args):
+    return runner.invoke(cli, ["version", "digest", *[str(a) for a in args]])
+
+
+def test_digest_quiet_prints_only_the_digest(runner, solution):
+    (solution / "versions").mkdir()
+    (solution / "versions" / "rel.yaml").write_text(_PINNED, encoding="utf-8")
+
+    result = _digest(runner, "rel", "--path", solution, "--quiet")
+
+    assert result.exit_code == EXIT_SUCCESS
+    assert result.output.strip() == _PINNED_DIGEST
+
+
+def test_digest_json_output_reports_name_path_and_digest(runner, solution):
+    (solution / "versions").mkdir()
+    (solution / "versions" / "rel.yaml").write_text(_PINNED, encoding="utf-8")
+
+    result = _digest(runner, "rel", "--path", solution, "--output", "json")
+
+    assert result.exit_code == EXIT_SUCCESS
+    data = json.loads(result.output)["data"]
+    assert data["name"] == "rel" and data["sha256"] == _PINNED_DIGEST
+    assert Path(data["path"]) == (solution / "versions" / "rel.yaml").resolve()
+
+
+def test_digest_ignores_comments_and_pin_notes(runner, solution):
+    (solution / "versions").mkdir()
+    (solution / "versions" / "rel.yaml").write_text(
+        _PINNED.replace("api: 1.0@sha256:abc", "api: {version: 1.0@sha256:abc, status: held, reason: x}  # note"),
+        encoding="utf-8",
+    )
+
+    result = _digest(runner, "rel", "--path", solution, "--quiet")
+
+    assert result.output.strip() == _PINNED_DIGEST
+
+
+def test_digest_of_an_unknown_document_exits_usage(runner, solution):
+    result = _digest(runner, "nope", "--path", solution)
+
+    assert result.exit_code == EXIT_USAGE
+    assert "No version document named 'nope'" in result.output
+
+
+# ---------------------------------------------------------------------------
 # version set
 # ---------------------------------------------------------------------------
 

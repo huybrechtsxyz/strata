@@ -10,6 +10,10 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ### Added
 
+- **`strata version digest NAME`** prints the digest of a version document: the SHA-256 of its name and pin values
+  in canonical JSON. Comments, formatting and a pin's notes (`status`, `reason`, `available`, `reviewed`) do not
+  change it. `--quiet` prints the digest alone for a pipeline to capture; `--output json` adds the name and path.
+  A build record can state it, so the evidence names exactly which version document a build used.
 - **The audit record keeps the build's version file.** Every deploy and destroy record now holds a copy of the
   build's `version.yaml` (every pin the build applied) beside `_manifest.json`, and the manifest references it by
   hash in the new `version_file` field, so one file says what the deploy ran. A git sink pushes it with the
