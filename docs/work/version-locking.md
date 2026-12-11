@@ -62,14 +62,14 @@ version document is what that build hands to the deploys.
 
 ### 1. Produce: the pipeline writes the document
 
-The pipeline that built and signed off a release writes `releases/datahub/datahub-1.4.2.yaml` (see "Where the files
+The pipeline that built and signed off a release writes `releases/datahub/datahub-1-4-2.yaml` (see "Where the files
 live"). Its pins are the parts the app version lists:
 
 ```yaml
 apiVersion: strata.huybrechts.xyz/v2
 kind: version
 meta:
-  name: datahub-1.4.2
+  name: datahub-1-4-2
 spec:
   pins:
     artifacts:
@@ -86,7 +86,7 @@ This needs very little new: pins already accept `TAG@sha256:...`
 
 - **A command the pipeline can run with no manual step.** `version new` only creates a skeleton today, and
   `version set` edits one pin at a time. Something like
-  `strata version new datahub-1.4.2 --pin artifacts/datahub-api=3.7.0@sha256:... --lock` would do it, or
+  `strata version new datahub-1-4-2 --pin artifacts/datahub-api=3.7.0@sha256:... --lock` would do it, or
   `--from-file` with the build record as input.
 - **A safe retry.** When the file exists with the same content, the command succeeds and changes nothing. With
   different content it fails.
@@ -124,7 +124,7 @@ way strata already pins an image as `TAG@sha256:...`:
 spec:
   version:
     - datahub-qas
-    - name: datahub-1.4.2
+    - name: datahub-1-4-2
       sha256: 3b61...c0        # the release as it was signed off
 ```
 
@@ -163,13 +163,13 @@ spec:
 # deployments/base-datahub-qas.yaml - every qas deployment of the product extends it
 kind: deployment
 spec:
-  version: [datahub-qas, datahub-1.4.2]     # the ring, then the release it runs
+  version: [datahub-qas, datahub-1-4-2]     # the ring, then the release it runs
 ```
 
 - **A deployment's ring is unchanged.** It is still the first tagged document the deployment lists
   ([version-composition.md](../design/version-composition.md), V9). The release document carries no `promotion`:
   one release passes through every ring.
-- **Promoting means changing the reference.** Moving qas to 1.4.3 changes `datahub-1.4.2` to `datahub-1.4.3` in the
+- **Promoting means changing the reference.** Moving qas to 1.4.3 changes `datahub-1-4-2` to `datahub-1-4-3` in the
   qas base deployment, with its digest under design B. No pin value is copied, so the document that ran in dev is
   the same file, with the same digest, that runs in qas. `promote apply` would gain a mode that rewrites that reference instead of copying values.
 - **Waves need nothing new.** `(ring, order, wave)` slots stay as they are, and each wave's base deployment names
@@ -203,12 +203,12 @@ meta:
   annotations:                       # provenance, never read as input
     strata.deployment: datahub-qas
     strata.execution_id: 7f3c...
-    strata.releases: "datahub-1.4.2@sha256:3b61..., datahub-qas"
+    strata.releases: "datahub-1-4-2@sha256:3b61..., datahub-qas"
 spec:
   pins:
     artifacts:
-      datahub-api: 3.7.0@sha256:9f2c...        # from datahub-1.4.2
-      datahub-sci: 5.2.1@sha256:07ab...        # from datahub-1.4.2
+      datahub-api: 3.7.0@sha256:9f2c...        # from datahub-1-4-2
+      datahub-sci: 5.2.1@sha256:07ab...        # from datahub-1-4-2
       token-proxy: 1.2.0                       # declared, no pin
     remotes:
       iac: v2.3.0                              # commit in the manifest's repositories
@@ -258,8 +258,8 @@ env-int/
   strata.yaml
   releases/                              # written by build pipelines only, never edited
     datahub/
-      datahub-20260930.8.yaml
-      datahub-20261014.3.yaml
+      datahub-20260930-8.yaml
+      datahub-20261014-3.yaml
   deploy/…/c0144p01/
     dev/version.yaml                     # ring identity (spec.promotion), plus the customer's own pins
     qas/version.yaml
@@ -303,7 +303,7 @@ section designs them for design B. Today there are `version new NAME [--from VER
 | --- | --- | --- |
 | `version new NAME --pin … [--dir DIR]` | Writes a complete document in one call | `--pin`, `--from-file`, `--dir`, `--description`, the retry rule, `sha256` in the output |
 | `version set NAME …` | Edits pins in a document | Refuses a document a deployment references by digest; `--pin` takes several pins |
-| `version digest NAME` | Prints the digest | The command |
+| `version digest NAME` | Prints the digest | Built (`feat/version-digest`); `--quiet` prints the value alone |
 | `version use NAME --in DEPLOYMENT` | Points a deployment at the document by name and digest | The command |
 | `promote apply WORKSPACE RING` | Moves a release from the previous ring to RING | A reference mode |
 | `validate` | Checks every digest reference | The finding `version_digest_mismatch` |
@@ -335,7 +335,7 @@ strata version new NAME
 - **Output.**
 
   ```json
-  {"name": "datahub-20260930.8", "path": "releases/datahub/datahub-20260930.8.yaml",
+  {"name": "datahub-20260930-8", "path": "releases/datahub/datahub-20260930-8.yaml",
    "sha256": "3b61…c0", "created": true}
   ```
 
@@ -357,7 +357,7 @@ Unchanged for ring documents and anything else nobody references by digest. Two 
 ### `version digest`: print the digest
 
 ```text
-$ strata version digest datahub-20260930.8
+$ strata version digest datahub-20260930-8
 3b61…c0
 ```
 
@@ -423,8 +423,8 @@ One command for each job:
 
 ```text
 # step 4, the approved stage
-strata version new datahub-20260930.8 --dir releases/datahub --from-file pins.json --output json
-strata version use datahub-20260930.8 --in base-c0144p01-dev
+strata version new datahub-20260930-8 --dir releases/datahub --from-file pins.json --output json
+strata version use datahub-20260930-8 --in base-c0144p01-dev
 # step 5, the pull request's pipeline
 strata validate
 # step 7, promotion
@@ -471,20 +471,20 @@ on the pipeline stage that follows. Nothing reaches step 4 without that approval
 The approved stage checks out env-int on a new branch and runs:
 
 ```text
-$ strata version new datahub-20260930.8 --dir releases/datahub \
+$ strata version new datahub-20260930-8 --dir releases/datahub \
     --pin artifacts/datahub-api=env_sbx11006400201_20260930.8@sha256:9f2c… \
     --pin artifacts/datahub-staging-api=env_sbx11006400201_20260930.8@sha256:41d7… \
     --pin artifacts/datahub-admin-app=env_sbx11006400201_20260930.8@sha256:07ab… \
     --output json
-{"name": "datahub-20260930.8", "path": "releases/datahub/datahub-20260930.8.yaml", "sha256": "3b61…c0"}
+{"name": "datahub-20260930-8", "path": "releases/datahub/datahub-20260930-8.yaml", "sha256": "3b61…c0"}
 ```
 
 ```yaml
-# releases/datahub/datahub-20260930.8.yaml
+# releases/datahub/datahub-20260930-8.yaml
 apiVersion: strata.huybrechts.xyz/v2
 kind: version
 meta:
-  name: datahub-20260930.8
+  name: datahub-20260930-8
 spec:
   description: DataHub API build env_sbx11006400201_20260930.8, signed off 2026-10-01
   pins:
@@ -497,11 +497,11 @@ spec:
 The same stage then:
 
 - moves the first ring to the release in `base-c0144p01-dev.yaml`
-  (`{name: datahub-20260930.8, sha256: 3b61…c0}`) with `strata version use datahub-20260930.8 --in
+  (`{name: datahub-20260930-8, sha256: 3b61…c0}`) with `strata version use datahub-20260930-8 --in
   base-c0144p01-dev`, so a signed-off build enters dev without a second pull request;
 - writes the build record where the QA plan keeps it: the tests, the open bugs, who signed off, and the release's
   name and digest;
-- opens one pull request on env-int: "Release datahub-20260930.8 (signed off by …), into c0144p01 dev".
+- opens one pull request on env-int: "Release datahub-20260930-8 (signed off by …), into c0144p01 dev".
 
 Run again with the same pins, `version new` changes nothing and prints the same digest. With different pins under the
 same name it fails, so a retry is safe and a mistake is loud.
@@ -519,7 +519,7 @@ The deploy pipeline runs as it does today:
 ```text
 $ strata build run datahub-c0144p01-dev
 $ strata deploy run datahub-c0144p01-dev
-  ✔ datahub-20260930.8  sha256:3b61…c0 matches
+  ✔ datahub-20260930-8  sha256:3b61…c0 matches
   … image import, apply, verify checks …
   audit: zone01/c0144-001/c0144p01/dev/datahub-c0144p01-dev/20261002-091512/
 ```
@@ -529,7 +529,7 @@ audit record gains `version.yaml` (step 4 of "The flow") and the manifest gains:
 
 ```json
 "artifacts": { "version": { "path": "version.yaml", "sha256": "c4e0…" } },
-"releases":  [ { "name": "datahub-20260930.8", "sha256": "3b61…c0", "matches": true } ]
+"releases":  [ { "name": "datahub-20260930-8", "sha256": "3b61…c0", "matches": true } ]
 ```
 
 ### 7. Promote to qas, then val
@@ -538,7 +538,7 @@ When dev is accepted:
 
 ```text
 $ strata promote apply c0144p01 qas
-  base-c0144p01-qas: datahub-20260816.2 → datahub-20260930.8 (sha256:3b61…c0)
+  base-c0144p01-qas: datahub-20260816-2 → datahub-20260930-8 (sha256:3b61…c0)
   redeploy: datahub-c0144p01-qas
 ```
 
@@ -556,9 +556,9 @@ The Quality Office starts from the audit repository, without strata:
 
 ```text
 audit/…/c0144p01/qas/datahub-c0144p01-qas/
-  README.md                    deployed: datahub-20260930.8, verified, by …, pipeline run …
+  README.md                    deployed: datahub-20260930-8, verified, by …, pipeline run …
   20261009-140301/
-    _manifest.json             releases: datahub-20260930.8 sha256:3b61…c0, matches: true
+    _manifest.json             releases: datahub-20260930-8 sha256:3b61…c0, matches: true
     version.yaml               everything that ran, one file
     resolved.yaml, sbom.json, _metrics.json
 ```
@@ -566,8 +566,8 @@ audit/…/c0144p01/qas/datahub-c0144p01-qas/
 The chain they check:
 
 ```text
-build record (QA lead's sign-off)  ── names ──►  datahub-20260930.8  sha256:3b61…c0
-base-c0144p01-qas (git, reviewed)  ── pins ───►  datahub-20260930.8  sha256:3b61…c0
+build record (QA lead's sign-off)  ── names ──►  datahub-20260930-8  sha256:3b61…c0
+base-c0144p01-qas (git, reviewed)  ── pins ───►  datahub-20260930-8  sha256:3b61…c0
 _manifest.json                     ── seals ──►  version.yaml sha256:c4e0…, releases[].matches: true
 version.yaml                       ── says ───►  exactly what ran in c0144p01 qas
 ```
@@ -576,7 +576,7 @@ For a period, `strata audit changes --since 2026-10-01` lists every deploy with 
 
 ### 9. Roll back
 
-A rollback is the same one-line edit, back: `base-c0144p01-qas` names `datahub-20260816.2` and its digest again. The
+A rollback is the same one-line edit, back: `base-c0144p01-qas` names `datahub-20260816-2` and its digest again. The
 old release file never changed, so its digest still matches. The downgrade check (DataHub's "never lower") has to
 let a deliberate rollback through, for example with a flag the manifest records, so the record shows that it was
 intended.
@@ -584,7 +584,7 @@ intended.
 ### 10. Hotfix
 
 The QA plan's hotfix path (milestone 6) produces a new build and a new sign-off, so it is a new release
-(`datahub-20260930.8-01`) through steps 4 to 7. Whether a hotfix may go into a later ring directly, skipping dev, is
+(`datahub-20260930-8-01`) through steps 4 to 7. Whether a hotfix may go into a later ring directly, skipping dev, is
 the hotfix flow's decision. strata only needs the reference edited in that ring's base.
 
 ## How the DataHub model maps onto strata
@@ -618,7 +618,9 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
 
 - **Per-pin `status` in a release.** `held` and `unverified` describe a ring that holds back a value. A locked
   release has no reason to hold anything back, so its pins are `current`. The fields stay valid but mean less.
-- **Release names.** `datahub-1.4.2` puts the app version in `meta.name`. Each release is a new file, so
+- **Release names.** A name allows only lowercase letters, digits, `-` and `_` (`^[a-z][a-z0-9_-]*$`), so a
+  release is `datahub-20260930-8` or `datahub-1-4-2`, never with a dot. The app version as written (`1.4.2`) goes in
+  `spec.release` (see "Order"). Each release is a new file, so
   `releases/` grows by one file per signed-off build. Old releases can move to an archive folder or be deleted,
   because every audit record keeps its own `version.yaml`. A release no deployment references could be a warning,
   as `promotion_orphan_ring` is for rings.
@@ -709,3 +711,5 @@ the hotfix flow's decision. strata only needs the reference edited in that ring'
   overlap; and the digest check in `validate` instead of a `version verify`.
 - 2026-12-10: Added `promote apply` by reference to "The commands": no new promotion command; `promote apply` copies
   the release reference from ring to ring, and `version use` covers the first ring and a rollback.
+- 2026-12-11: Release names use dashes (`datahub-20260930-8`): a document name allows no dot. `version digest` is
+  built.
