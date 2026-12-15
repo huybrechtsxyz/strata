@@ -127,13 +127,22 @@ integration ([script-provisioner.md](../design/script-provisioner.md)): no orche
    strata cannot introspect, and it closes v1's "every secret in the environment".
 2. **One JSON vars file, never `k=v`, never the environment.** Written at deploy time in a private temporary
    directory, mode 0600, passed as `-e @file`, removed afterwards. JSON keeps types and needs no quoting.
-3. **The inventory is generated** from the provisioner's hosts, which take tokens such as
-   `${output:infrastructure.hearth_public_ip}`. A static inventory is still allowed, never both.
+3. **The inventory is generated from the step's targets.** Every v2 step already names its targets
+   (`topologies`, `resources`); each resource it reaches is a host, in a group named after its topology. The
+   provisioner's `hosts` map only adds what strata does not know: each resource's address and connection
+   variables, which take tokens such as `${output:infrastructure.hearth_public_ip}`. A static inventory is still
+   allowed, never both.
 4. **The playbook source is copied as-is.** Strata's template engine never touches it.
 5. **Output is streamed** through the line callback, like every other integration, and the play recap is read for
    the step summary.
-6. **A playbook can return outputs** through `STRATA_OUTPUT_FILE`, like a script, so a secret such as the Borg
-   repokey goes to the output store as sensitive instead of a log.
+6. **A playbook can return outputs** through `STRATA_OUTPUT_FILE`, like a script. A secret marked `_sensitive`
+   stays out of the log and can feed a later step in the same run, but strata never records a sensitive output,
+   so a secret that has to be kept, such as the Borg repokey, must be written to a secret store by the playbook
+   or a later step.
+7. **Secrets stay out of the log.** Strata masks the secrets it resolved in every streamed line, but not a secret
+   created on the host (the Borg repokey) or a file a task prints. Strata never passes `--diff` unless `check`
+   asks for it, and a playbook must set `no_log` on tasks that handle such secrets and `diff: false` on templates
+   that contain them (`.env`).
 
 ### Schema sketch
 
@@ -149,10 +158,9 @@ provisioners:
     ansible:
       playbook: hearth-config.yml
       requirements: requirements.yml      # optional; collections and roles
-      hosts:                               # generated inventory; or `inventory: FILE`
-        - name: hearth
+      hosts:                               # per target resource; or `inventory: FILE`
+        hearth:                            # the resource name, reached through the step's targets
           address: ${output:infrastructure.hearth_public_ip}
-          groups: [hearth]
           vars:
             ansible_user: root
       ssh:
@@ -165,8 +173,15 @@ provisioners:
       tags: [config]                       # optional --tags
       check: true                          # optional: run --check --diff for a plan preview
       destroy_playbook: hearth-teardown.yml  # optional; without it, destroy is refused
+
+execution:
+  - name: hearth_config
+    provisioner: hearth_config
+    topologies: [hearth]                   # inventory: host `hearth` in group `hearth`
+    depends_on: [infrastructure]
 ```
 
+A step target with no `hosts` entry is an error: strata cannot connect to a resource it has no address for.
 Init, config and deploy stay separate playbooks, so they are separate provisioners and steps, selected with
 `--stage` as today.
 
@@ -175,21 +190,38 @@ Init, config and deploy stay separate playbooks, so they are separate provisione
 | Integration method | Runs                                                                                                                          |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | `default_output()` | Build: nothing beyond the source copy; phase 3 adds the requirements to the SBOM                                             |
-| `init()`           | `ansible-galaxy install -r requirements.yml -p` a cache directory, collections and roles, when `requirements` is set          |
-| `validate()`       | `ansible-playbook --syntax-check` against the generated inventory; no host is contacted                                      |
+| `init()`           | `ansible-galaxy install -r requirements.yml`, collections and roles, when `requirements` is set; `ANSIBLE_ROLES_PATH` and `ANSIBLE_COLLECTIONS_PATH` point at a cache |
+| `validate()`       | `ansible-playbook --syntax-check -i localhost,`; needs no resolved output and contacts no host                                |
 | `plan()`           | "would run: ..." by default; with `check: true` and a preview asked for, `--check --diff` (only as safe as the modules)      |
 | `deploy()`         | `ansible-playbook PLAYBOOK -i INVENTORY -e @VARS [--tags]` with `STRATA_PHASE` and `STRATA_OUTPUT_FILE` set                  |
 | `output()`         | What the playbook wrote to `STRATA_OUTPUT_FILE`, `_sensitive` marker included, read like the script's                       |
 | `destroy()`        | `destroy_playbook` when set; otherwise `supports_destroy` is false and `deploy destroy` refuses the step                      |
 
 The inventory, vars file and private key are written together in one temporary directory per run, removed in a
-`finally`. `ANSIBLE_CONFIG` points at the source's `ansible.cfg` when there is one; strata adds nothing to it.
+`finally`. The key is a file (mode 0600) rather than v1's `ssh-agent`: a file works on every control node and in
+every CI runner without an agent process to start and stop, and it is gone when the directory is.
+
+`ANSIBLE_CONFIG` points at the source's `ansible.cfg` when there is one. Strata overrides only host-key checking,
+through environment variables, which take precedence over the file: haven's `ansible.cfg` sets
+`host_key_checking=false`, which would otherwise cancel the next section.
+
+Each step follows [ADR-0032](../decisions/0032-deploy-time-step-timeout-overrides.md)'s per-step timeouts, like
+every other integration: an init playbook that upgrades packages needs more than the default.
+
+### Outputs from an earlier step
+
+A host address such as `${output:infrastructure.hearth_public_ip}` resolves from the infrastructure step when it
+ran in the same invocation. A step run on its own (`--stage hearth_config`) reads it from the workspace's
+`output_store`, which records every non-sensitive output of the last apply. Without an output store the
+reference cannot resolve and the step fails before contacting anything; this is v1's "run the infrastructure
+stage first", now with a fix. Haven configures no output store today, so P1 needs one.
 
 ### Host keys
 
-v1 and haven both turned host-key checking off. Proposed: `ssh.known_hosts` takes the host's public key (for
-Hetzner, Terraform can output it from cloud-init), written to a `known_hosts` file in the temporary directory with
-`StrictHostKeyChecking=yes`. Without it, `accept-new`, so a changed key on a known host still fails. Off is never
+v1 and haven both turned host-key checking off. Proposed: `ssh.known_hosts` takes the host's public key, written
+to a `known_hosts` file in the temporary directory with `StrictHostKeyChecking=yes`. Terraform cannot read a key
+cloud-init generates; instead it generates the host key (`tls_private_key`), passes it in through cloud-init's
+`ssh_keys`, and outputs the public half. Without it, `accept-new`, so a changed key on a known host still fails. Off is never
 the default.
 
 ### Control node
@@ -200,18 +232,19 @@ says so; strata deploys Ansible steps from Linux or WSL only. Haven's workflows 
 ### What stays outside strata
 
 - **Opening the cloud firewall for the runner.** Haven's temporary Hetzner rule is specific to its CI; a script step
-  before the Ansible step could open it, but nothing would close it on failure (open question 4).
+  before the Ansible step could open it, but nothing would close it on failure (open question 4). Until that is
+  answered the workflow opens the rule, runs `strata deploy run`, and closes it in an `always()` step.
 - **Ansible Vault.** Secrets come from strata's stores; a playbook that also uses Vault manages its own password.
 
 ## Phases
 
 | Phase | Scope                                                                                                                                                                      |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1    | `AnsibleIntegration`: the `ansible:` schema, generated inventory, JSON vars file, SSH key, streaming, recap summary, `validate`/`plan`/`deploy`. Haven's `hearth-config` runs through `strata deploy run` |
+| P1    | `AnsibleIntegration`: the `ansible:` schema, inventory from step targets, JSON vars file, SSH key, streaming, recap summary, timeouts, `validate`/`plan`/`deploy`. Haven's `hearth-config` runs through `strata deploy run`; haven first needs an `output_store`, and its workflow opens and closes the firewall around the call |
 | P2    | `requirements` install with a cache, `STRATA_OUTPUT_FILE` outputs, `destroy_playbook`, host keys                                                                         |
 | P3    | Audit and supply chain: ansible-core and collection versions in the SBOM (the deferred `ansible` collector), recap counts in `_metrics.json`, Checkov's `ansible` framework on the source |
 | P4    | Hearth deploy through strata: deliver the compose step's rendered files and the secrets they reference to an Ansible step (open question 5)                               |
-| P5    | Code review of the whole integration against this doc, before it graduates to `docs/design/`: secret handling (vars file, key, temporary directory, logs), the generated inventory, host keys, streaming and error paths, and the v1 bugs listed above, each checked as not repeated |
+| P5    | Code review of the whole integration against this doc, before it graduates to `docs/design/`: secret handling (vars file, key, temporary directory, logs, `--diff` and host-created secrets never printed), the generated inventory, host keys, streaming and error paths, and the v1 bugs listed above, each checked as not repeated |
 
 ## Related Decisions
 
@@ -225,6 +258,10 @@ says so; strata deploys Ansible steps from Linux or WSL only. Haven's workflows 
   `infrastructure` capability.
 - [ADR-0022](../decisions/0022-strata-build-run.md): adding Ansible needs only an integration class and a `_KNOWN`
   entry.
+- [ADR-0032](../decisions/0032-deploy-time-step-timeout-overrides.md): per-step timeout overrides, which Ansible
+  steps follow.
+- [script-provisioner.md](../design/script-provisioner.md): the integration this one is modelled on
+  (`STRATA_PHASE`, `STRATA_OUTPUT_FILE`, `plan_args`, `destroy_args`).
 - [ADR-0023](../decisions/0023-build-output-rendering.md): the sketched `AnsibleIntegration` contract
   (`extra-vars.json` from `extra_vars` and resolved values); this design replaces "all resolved values" with
   declared `vars`.
@@ -242,7 +279,7 @@ says so; strata deploys Ansible steps from Linux or WSL only. Haven's workflows 
 3. **A whole group of values at once?** Haven's config playbook needs 14 secrets. Listing each is the point of
    principle 1, but a `vars_from: { prefix: SSO_ }` could be added later if lists grow.
 4. **Firewall open and close around a step.** A pair of script steps cannot guarantee the close. Is a step-level
-   "always run after" hook worth designing, or does this stay in the workflow?
+   "always run after" hook worth designing, or does this stay in the workflow? P1 keeps it in the workflow.
 5. **Hearth deploy (P4).** Strata's compose deployer targets Swarm; Hearth runs plain `docker compose` over SSH.
    Either the Ansible step receives another step's build output and referenced secrets, or the compose
    integration gets an SSH/plain-compose target and Ansible is not needed for Hearth at all. The second is
@@ -267,6 +304,11 @@ Bugs in haven's playbooks and workflows, independent of strata. They can be fixe
 
 ## Changelog
 
+- 2026-12-15: Review fixes. Inventory from the step's targets, `hosts` keyed by resource; outputs from an earlier
+  step need an `output_store`; sensitive outputs are not recorded, so kept secrets go to a secret store; new
+  principle 7 (no secret in the log, `--diff` off); `ansible.cfg` host-key override; host key generated by
+  Terraform; Galaxy cache through environment variables; syntax check with `-i localhost,`; why a key file over
+  `ssh-agent`; timeouts; P1 prerequisites; ADR-0032 and the script provisioner in Related Decisions.
 - 2026-12-15: Open question 1 decided (`ansible:` block, `properties` deprecated). Added P5, a code review of the
   whole integration.
 - 2026-12-14: Created. Review of strata v1's Ansible support and haven's playbooks; first design proposal.
