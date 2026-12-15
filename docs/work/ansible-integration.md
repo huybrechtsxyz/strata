@@ -1,6 +1,6 @@
 # Ansible Integration - Work
 
-- Status: draft
+- Status: in-progress
 - Last updated: 2026-12-15
 
 ## Overview
@@ -339,6 +339,10 @@ each team pins the version it tested.
 
 ## Related Decisions
 
+- [ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md): the contract this doc
+  designs: the team's playbook unchanged, the `ansible:` block, declared values, two JSON files, the inventory
+  from the step's targets.
+
 - [ADR-0002](../decisions/0002-requirement-interface-injection-grant-lessons-from-v1.md): `${var:}` tokens over
   Jinja; Ansible values are declared, not introspected.
 - [ADR-0011](../decisions/0011-topology-and-provisioning-decoupling.md): one `ProvisionerType` enum including
@@ -392,8 +396,9 @@ each team pins the version it tested.
 9. **Credentials for API targets.** P1 relies on the pipeline's own sign-in (`az login`, `KUBECONFIG`). Should
    the Integration document's authentication supply them, as it does for other tools, once a team needs two
    subscriptions or clusters in one run?
-10. **Hosts named in a map output.** `addresses` expands a map into hosts named `<resource>_<key>` and a list into
-    `<resource>_<index>`, all in the resource's groups. Is the key alone a better host name when it is unique?
+10. ~~**Hosts named in a map output.**~~ Decided: a map entry is host `<resource>_<key>`, a list entry
+    `<resource>_<index>`; each joins a group named after the resource as well as the topology group, so a playbook
+    can target the resource's hosts as a whole.
 11. **A connection without SSH.** Azure estates that avoid SSH configure VMs through run commands. An Ansible
     connection plugin for that exists outside the core collections; is it worth a documented case, or is SSH
     from an agent inside the network enough?
@@ -413,6 +418,8 @@ Bugs in haven's playbooks and workflows, independent of strata. They can be fixe
 
 ## Changelog
 
+- 2026-12-15: ADR-0070 records the contract. Open question 10 decided (host names and groups from a map
+  output). Status in-progress: P1 can start.
 - 2026-12-15: Overview says outright that strata runs the team's playbooks and never writes them.
 - 2026-12-15: Principle 2: the same split as Terraform, the build-time `strata` payload (ADR-0035) in
   `strata.auto.json` plus the deploy-time file of declared `vars`.
