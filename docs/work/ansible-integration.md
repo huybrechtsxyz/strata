@@ -15,6 +15,10 @@ v2. Haven is the first consumer, not the shape of the design: the integration ha
 configuring a Kubernetes cluster such as AKS through its API as much as for setting up Linux or Windows machines
 (see [Who it has to work for](#who-it-has-to-work-for)). Nothing is built yet.
 
+Strata never writes or changes playbooks. The team's engineers write the playbooks, roles and templates in their
+own repository; strata runs them as they are and supplies what the run needs around them: the inventory, the
+values (the platform model and the declared `vars`) and the credentials.
+
 ## What v1 did
 
 Strata v1 (last tag `v1.11.2`) had an `AnsibleIntegration` (a wrapper around `ansible-playbook` and
@@ -409,6 +413,7 @@ Bugs in haven's playbooks and workflows, independent of strata. They can be fixe
 
 ## Changelog
 
+- 2026-12-15: Overview says outright that strata runs the team's playbooks and never writes them.
 - 2026-12-15: Principle 2: the same split as Terraform, the build-time `strata` payload (ADR-0035) in
   `strata.auto.json` plus the deploy-time file of declared `vars`.
 - 2026-12-15: Checked against cfg-int and iac-int: hosts from a map or list output (`addresses`), non-root user
