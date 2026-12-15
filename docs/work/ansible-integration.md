@@ -153,11 +153,22 @@ Azure run commands rather than SSH. It adds four needs any team can have:
 
 ### Principles
 
-1. **Declared values only.** The provisioner names each variable the playbook gets; nothing else reaches it. This
-   is [ADR-0002](../decisions/0002-requirement-interface-injection-grant-lessons-from-v1.md)'s rule for tools
+1. **Declared values only.** Apart from the platform model (principle 2), the provisioner names each value the
+   playbook gets, secrets included; nothing else reaches it. This is
+   [ADR-0002](../decisions/0002-requirement-interface-injection-grant-lessons-from-v1.md)'s rule for tools
    strata cannot introspect, and it closes v1's "every secret in the environment".
-2. **One JSON vars file, never `k=v`, never the environment.** Written at deploy time in a private temporary
-   directory, mode 0600, passed as `-e @file`, removed afterwards. JSON keeps types and needs no quoting.
+2. **Two JSON files, the same split as Terraform.** Never `k=v`, never the environment:
+   - **At build time, the platform model.** `strata.auto.json` in the build tree holds `{"strata": payload}`,
+     the payload Terraform's `strata.auto.tfvars.json` carries, from the same `build_strata_payload()`
+     ([ADR-0035](../decisions/0035-unified-terraform-projection.md)): workspace, resources, namespaces,
+     variables, flags. No secrets; a secret-backed field stays empty, because Ansible has no equivalent of
+     Terraform's `var.strata_secrets` lookups. Playbooks read `strata.resources.hearth...`, one model across
+     tools, as v1's `strata_*.yml` files gave.
+   - **At deploy time, the declared `vars`.** Written in a private temporary directory, mode 0600, removed
+     afterwards, the only way a secret reaches the playbook.
+
+   Both are passed as `-e @file`, the payload first so a declared `vars` entry wins on a name both have. JSON keeps
+   types and needs no quoting.
 3. **The inventory follows the step's targets.** Every v2 step already names its targets (`topologies`,
    `resources`, `namespaces`). With `target: hosts`, each resource the step reaches is a host, in a group named
    after its topology, and the provisioner's `hosts` map adds what strata does not know: each resource's address
@@ -256,11 +267,11 @@ Init, config and deploy stay separate playbooks, so they are separate provisione
 
 | Integration method | Runs                                                                                                                          |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `default_output()` | Build: nothing beyond the source copy; phase 3 adds the requirements to the SBOM                                             |
+| `default_output()` | Build: `strata.auto.json` = `{"strata": build_strata_payload(graph)}`, no secrets, beside the copied source                  |
 | `init()`           | `ansible-galaxy install -r requirements.yml`, collections and roles, when `requirements` is set; `ANSIBLE_ROLES_PATH` and `ANSIBLE_COLLECTIONS_PATH` point at a cache |
 | `validate()`       | `ansible-playbook --syntax-check -i localhost,`; needs no resolved output and contacts no host                                |
 | `plan()`           | "would run: ..." by default; with `check: true` and a preview asked for, `--check --diff` (only as safe as the modules)      |
-| `deploy()`         | `ansible-playbook PLAYBOOK -i INVENTORY -e @VARS [--tags]` with `STRATA_PHASE` and `STRATA_OUTPUT_FILE` set                  |
+| `deploy()`         | `ansible-playbook PLAYBOOK -i INVENTORY -e @strata.auto.json -e @VARS [--tags]` with `STRATA_PHASE` and `STRATA_OUTPUT_FILE` set                  |
 | `output()`         | What the playbook wrote to `STRATA_OUTPUT_FILE`, `_sensitive` marker included, read like the script's                       |
 | `destroy()`        | `destroy_playbook` when set; otherwise `supports_destroy` is false and `deploy destroy` refuses the step                      |
 
@@ -315,7 +326,7 @@ each team pins the version it tested.
 
 | Phase | Scope                                                                                                                                                                      |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1    | `AnsibleIntegration`: the `ansible:` schema, `target: hosts` and `target: local` (with `kube_context`), inventory from step targets (one address, or a map or list output through `addresses`), JSON vars file, SSH key, streaming, recap summary, timeouts, `validate`/`plan`/`deploy`. Haven's `hearth-config` runs through `strata deploy run`; haven first needs an `output_store`, and its workflow opens and closes the firewall around the call |
+| P1    | `AnsibleIntegration`: the `ansible:` schema, `target: hosts` and `target: local` (with `kube_context`), inventory from step targets (one address, or a map or list output through `addresses`), `strata.auto.json` payload and JSON vars file, SSH key, streaming, recap summary, timeouts, `validate`/`plan`/`deploy`. Haven's `hearth-config` runs through `strata deploy run`; haven first needs an `output_store`, and its workflow opens and closes the firewall around the call |
 | P2    | `requirements` install with a cache, `STRATA_OUTPUT_FILE` outputs, `destroy_playbook`, host keys, `inventory: FILE` with inventory plugins, Windows hosts (WinRM host variables, documented and tested) |
 | P3    | Audit and supply chain: ansible-core and collection versions in the SBOM (the deferred `ansible` collector), recap counts in `_metrics.json`, Checkov's `ansible` framework on the source |
 | P3b   | Docs for other teams: a how-to per case in [Who it has to work for](#who-it-has-to-work-for), each with a tested example under `tests/` |
@@ -338,6 +349,8 @@ each team pins the version it tested.
   steps follow.
 - [script-provisioner.md](../design/script-provisioner.md): the integration this one is modelled on
   (`STRATA_PHASE`, `STRATA_OUTPUT_FILE`, `plan_args`, `destroy_args`).
+- [ADR-0035](../decisions/0035-unified-terraform-projection.md): the `strata` payload, which Ansible's
+  `strata.auto.json` reuses.
 - [ADR-0023](../decisions/0023-build-output-rendering.md): the sketched `AnsibleIntegration` contract
   (`extra-vars.json` from `extra_vars` and resolved values); this design replaces "all resolved values" with
   declared `vars`.
@@ -396,6 +409,8 @@ Bugs in haven's playbooks and workflows, independent of strata. They can be fixe
 
 ## Changelog
 
+- 2026-12-15: Principle 2: the same split as Terraform, the build-time `strata` payload (ADR-0035) in
+  `strata.auto.json` plus the deploy-time file of declared `vars`.
 - 2026-12-15: Checked against cfg-int and iac-int: hosts from a map or list output (`addresses`), non-root user
   with `become`, configuring the agent itself, reach depends on the agent; open questions 10 and 11.
 - 2026-12-15: Made general for any team: the cases it must serve (API targets such as AKS, Linux, private and
