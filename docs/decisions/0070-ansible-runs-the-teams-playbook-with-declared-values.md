@@ -1,6 +1,6 @@
 # Ansible runs the team's playbook with declared values, through an `ansible:` block
 
-- Status: accepted
+- Status: accepted — which target gets `kube_context`, the two JSON files and how host keys are enforced were later changed, see [ADR-0071](0071-ansible-cluster-target-and-untemplated-values.md)
 - Date: 2026-12-15
 - Related: [ADR-0002](0002-requirement-interface-injection-grant-lessons-from-v1.md) (declared, not introspected),
   [ADR-0011](0011-topology-and-provisioning-decoupling.md) (Ansible is a provisioner),

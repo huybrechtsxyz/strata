@@ -362,8 +362,9 @@ The design is in [script-provisioner.md](../design/script-provisioner.md).
 
 `tool: ansible` runs the team's own playbook with `ansible-playbook`. Strata never writes or changes the playbook: it
 supplies the inventory, the values and the credentials, and runs the source's own `ansible.cfg` and
-`requirements.yml`. `ansible` is required for this tool and rejected for any other built-in one. The decision is
-[ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md).
+`requirements.yml`. `ansible` is required for this tool and rejected for any other built-in one. The decisions are
+[ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md) and
+[ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md).
 
 ```yaml
 provisioners:
@@ -393,7 +394,7 @@ provisioners:
 | Field              | What it does                                                                                                   | When unset                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `playbook`         | The playbook, relative to `source.source_path`                                                                 | required                                                       |
-| `target`           | `hosts`: the step's target resources are the inventory. `local`: `localhost` only, for playbooks that use an API | `hosts`                                                        |
+| `target`           | `hosts`: the step's target resources are the inventory. `local`: `localhost` only, for playbooks that use an API. `kube`: `localhost`, against the deployment's `kube_context` | `hosts`                                                        |
 | `hosts`            | Per target resource: `address` (one host) or `addresses` (a JSON map or list), and host `vars`                  | required with `target: hosts`, unless `inventory` is set        |
 | `inventory`        | The source's own inventory file or inventory plugin configuration, instead of `hosts`                          | strata writes the inventory                                    |
 | `ssh.private_key`  | The SSH key, passed as `--private-key`                                                                         | the control node's own SSH setup (agent, `~/.ssh`)             |
@@ -418,8 +419,9 @@ entry for a resource the workspace does not have (`ansible_host_unknown`) or tha
   it to `strata.auto.json` beside the playbook, and `deploy run` rewrites it. A secret-backed field holds the
   placeholder `__strata_secret__:<path>`, never the secret.
 - The declared `vars`, after it, so a declared value wins. A literal keeps its YAML type; a string with value tokens
-  is resolved to a string. `strata` is reserved, and so are `ansible_ssh_args`, `ansible_host_key_checking` and
-  `ansible_ssh_host_key_checking` (here and in host `vars`): they would turn off host-key checking.
+  is resolved to a string. `strata` is reserved, and so are `ansible_ssh_args`, `ansible_host_key_checking`,
+  `ansible_ssh_host_key_checking` and `ansible_paramiko_host_key_checking` (here and in host `vars`): they would
+  turn off host-key checking.
 
 A resolved value is passed as text, never as a template: every string in `strata`, and every string that held a value
 token, is tagged `!unsafe`, so a `{{` in a secret or an output cannot run a lookup on the control node. A literal you
@@ -431,13 +433,17 @@ through the environment or the command line.
 
 **Host keys** are always checked. Strata puts its options first in `ANSIBLE_SSH_ARGS`, before the `ssh_args` of the
 source's `ansible.cfg`; ssh keeps the first value of an option, so neither `host_key_checking = False` nor a host's
-`ansible_ssh_common_args` turns checking off. Connection settings such as a jump host
+`ansible_ssh_common_args` turns checking off. Without `ssh.known_hosts` the known-hosts files are pinned too
+(`~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts`), so `UserKnownHostsFile=/dev/null` cannot make every key new.
+The `paramiko` connection checks against `~/.ssh/known_hosts` only; it does not read `ssh.known_hosts`. Connection settings such as a jump host
 (`ansible_ssh_common_args`), a non-root user with `ansible_become`, or Windows (`ansible_connection: winrm` with
 `ansible_password: ${secret:...}`) are host `vars`.
 
-**API targets.** With `target: local` the playbook runs against `localhost`, for collections that work through an
-API: `kubernetes.core` against a cluster, `azure.azcollection` against Azure. The deployment's `kube_context`
-reaches `kubernetes.core` as `K8S_AUTH_CONTEXT`, and `deploy run` checks the context is in the kubeconfig. Cloud
+**API targets.** With `target: local` or `target: kube` the playbook runs against `localhost`, for collections that
+work through an API. `local` is for a cloud API (`azure.azcollection`): it gets no Kubernetes context and needs no
+kubeconfig. `kube` is for the deployment's cluster (`kubernetes.core`): its `kube_context` reaches the playbook as
+`K8S_AUTH_CONTEXT`, `deploy run` checks the context is in the kubeconfig before any step, and a deployment that
+names no `kube_context` is an error in `strata validate` and `deploy run` (`ansible_kube_context_unset`). Cloud
 credentials come from the pipeline's own sign-in (`az login`, a federated identity), not from strata.
 
 **Outputs.** A playbook passes values to later steps by writing a JSON object to the file named by

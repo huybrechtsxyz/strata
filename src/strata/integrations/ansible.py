@@ -15,12 +15,14 @@ What strata writes, and where:
 The inventory follows the step's targets (`bind_targets()`, called by `deploy run`): with `target: hosts`, one host
 per targeted resource, addressed through `ansible.hosts`, in a group per topology that holds it; an `addresses`
 entry resolving to a JSON map or list becomes one host per entry, also in a group named after the resource. With
-`target: local` the inventory is `localhost` alone. With `inventory` the team's own file is used.
+`target: local` or `kube` the inventory is `localhost` alone; `kube` also binds the deployment's `kube_context`.
+With `inventory` the team's own file is used.
 
 Host keys are always checked: strictly against `ssh.known_hosts`, else `accept-new`. The options go first in
 `ANSIBLE_SSH_ARGS`, ahead of the team's own `ssh_args`; ssh keeps the first value of an option, so neither
 `host_key_checking = False` nor a host's `ansible_ssh_common_args` turns checking off. The model rejects the
-variables that would replace `ssh_args` itself (`ANSIBLE_CONNECTION_OVERRIDES`).
+variables that would replace `ssh_args` itself or turn checking off for the paramiko connection
+(`ANSIBLE_HOST_KEY_OVERRIDES`).
 
 `ansible-playbook` does not run on Windows; `is_available()` is false there.
 """
@@ -262,9 +264,14 @@ class AnsibleIntegration(InfraIntegration):
 
     @property
     def target_context_field(self) -> str | None:
-        """`kube_context` only for `target: local`: a playbook that works on machines never reaches a cluster, so a
+        """`kube_context` only for `target: kube`: any other playbook never reaches the cluster through strata, so a
         deployment's `kube_context` (set for its Helm steps) must not require a kubeconfig on this agent."""
-        return "kube_context" if self._ansible is not None and self._ansible.target == "local" else None
+        return "kube_context" if self.target_context_required else None
+
+    @property
+    def target_context_required(self) -> bool:
+        """`target: kube` must never act on whichever cluster is current: the deployment has to name one."""
+        return self._ansible is not None and self._ansible.target == "kube"
 
     @classmethod
     def target_context_env(cls, context: str) -> dict[str, str]:
@@ -344,12 +351,17 @@ class AnsibleIntegration(InfraIntegration):
             env["ANSIBLE_ROLES_PATH"] = os.pathsep.join(
                 [str(cache / "roles"), "~/.ansible/roles", "/usr/share/ansible/roles", "/etc/ansible/roles"]
             )
-        if ansible.target != "local":
+        if ansible.target == "hosts":
             env["ANSIBLE_HOST_KEY_CHECKING"] = "True"
+            env["ANSIBLE_PARAMIKO_HOST_KEY_CHECKING"] = "True"
             if directory is not None and ansible.ssh is not None and ansible.ssh.known_hosts is not None:
                 checking = f"-o StrictHostKeyChecking=yes -o UserKnownHostsFile={shlex.quote(str(directory / KNOWN_HOSTS_FILE))}"
             else:
-                checking = "-o StrictHostKeyChecking=accept-new"
+                # The files pinned too: a host's `-o UserKnownHostsFile=/dev/null` would make every key new.
+                checking = (
+                    "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=~/.ssh/known_hosts "
+                    "-o GlobalKnownHostsFile=/etc/ssh/ssh_known_hosts"
+                )
             # `ssh_args` come first on the ssh command line and ssh keeps the first value of each option, so a
             # host's `ansible_ssh_common_args` or `host_key_checking = False` cannot undo these. The team's own
             # `ssh_args` follow ours.
@@ -444,7 +456,7 @@ class AnsibleIntegration(InfraIntegration):
     def _inventory(self, tokens: Mapping[str, str] | None) -> dict[str, Any] | None:
         """The inventory strata writes, or `None` when the team's own `inventory` is used."""
         ansible = self._model()
-        if ansible.target == "local":
+        if ansible.target != "hosts":
             return {
                 "all": {
                     "hosts": {

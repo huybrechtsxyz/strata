@@ -19,6 +19,7 @@ and the reasoning for which one won.
 """
 
 import re
+from collections.abc import Collection
 from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
@@ -74,7 +75,12 @@ ANSIBLE_PAYLOAD_VAR = "strata"
 
 #: Connection variables that would replace the SSH options strata sets to check host keys (ADR-0070).
 ANSIBLE_HOST_KEY_OVERRIDES = frozenset(
-    {"ansible_ssh_args", "ansible_host_key_checking", "ansible_ssh_host_key_checking"}
+    {
+        "ansible_ssh_args",
+        "ansible_host_key_checking",
+        "ansible_ssh_host_key_checking",
+        "ansible_paramiko_host_key_checking",
+    }
 )
 
 #: Playbook file extensions `ansible-playbook` reads.
@@ -176,8 +182,9 @@ class ProvisionerAnsibleModel(PlatformBaseModel):
     - `target: hosts` (the default): each resource the step targets is a host, in a group named after its
       topology, and `hosts` gives its address. Every targeted resource needs a `hosts` entry.
     - `target: local`: the inventory is `localhost` alone, for a playbook that reaches its targets through an API
-      (Kubernetes, a cloud). `hosts`, `inventory` and `ssh` are not valid with it. The deployment's `kube_context`
-      reaches `kubernetes.core` as `K8S_AUTH_CONTEXT`.
+      (a cloud). `hosts`, `inventory` and `ssh` are not valid with it.
+    - `target: kube`: the same, against the deployment's cluster: its `kube_context` reaches `kubernetes.core` as
+      `K8S_AUTH_CONTEXT`, and a deployment that names none cannot run the step.
     - `inventory`: the team's own inventory file or inventory plugin configuration, instead of `hosts`.
     - The playbook receives the platform model as `strata` (no secrets) and exactly the `vars` listed here.
     - Without `destroy_playbook` the step cannot be destroyed.
@@ -188,32 +195,34 @@ class ProvisionerAnsibleModel(PlatformBaseModel):
     """
 
     schema_rules: ClassVar[tuple[str, ...]] = (
-        "`target: local` takes no `hosts`, `inventory` or `ssh`.",
+        "`target: local` and `target: kube` take no `hosts`, `inventory` or `ssh`.",
         "With `target: hosts`, set `hosts` or `inventory`, not both.",
         "`playbook` and `destroy_playbook` are `.yml` or `.yaml` files inside the source directory; `inventory` and "
         "`requirements` are files inside it too.",
         "Variable names are Ansible variable names (letters, digits and `_`); `strata` is reserved, and so are "
-        "`ansible_ssh_args`, `ansible_host_key_checking` and `ansible_ssh_host_key_checking`, here and in host `vars`.",
+        "`ansible_ssh_args` and the `host_key_checking` variables (`ansible_`, `ansible_ssh_`, `ansible_paramiko_`), "
+        "here and in host `vars`.",
         "A tag holds no `,`.",
     )
 
     playbook: str = Field(description="Playbook to run, relative to this provisioner's `source` directory.")
-    target: Literal["hosts", "local"] = Field(
+    target: Literal["hosts", "local", "kube"] = Field(
         "hosts",
         description="`hosts`: the step's target resources are the inventory, addressed through `hosts` or "
-        "`inventory`. `local`: the inventory is `localhost`, for playbooks that work through an API.",
+        "`inventory`. `local`: the inventory is `localhost`, for playbooks that work through an API. `kube`: "
+        "`localhost`, against the deployment's `kube_context` (`K8S_AUTH_CONTEXT`), which the deployment must set.",
     )
     hosts: dict[PlatformName, AnsibleHostModel] | None = Field(
         None,
-        description="Per target resource (the resource name as key): its address and host variables. Not valid "
-        "with `inventory` or `target: local`.",
+        description="Per target resource (the resource name as key): its address and host variables. Only with "
+        "`target: hosts`, and not with `inventory`.",
     )
     inventory: str | None = Field(
         None,
         description="The team's own inventory file or inventory plugin configuration (for example `azure_rm.yml`), "
-        "relative to the source directory, used instead of `hosts`. Not valid with `target: local`.",
+        "relative to the source directory, used instead of `hosts`. Only with `target: hosts`.",
     )
-    ssh: AnsibleSshModel | None = Field(None, description="SSH private key and host keys. Not valid with `local`.")
+    ssh: AnsibleSshModel | None = Field(None, description="SSH private key and host keys. Only with `target: hosts`.")
     vars: dict[str, Any] | None = Field(
         None,
         description="The variables the playbook receives, and the only way a secret reaches it. A literal keeps its "
@@ -268,13 +277,21 @@ class ProvisionerAnsibleModel(PlatformBaseModel):
                     raise ValueError(f"tags: '{tag}' must be non-empty, hold no ',' and not start with '-'.")
         return v
 
+    def declared_values(self, resources: Collection[str] | None = None) -> dict[str, Any]:
+        """What strata resolves for a run: `hosts`, `ssh` and `vars`. With `resources`, only those resources'
+        `hosts` entries: a step never resolves the address of a resource it does not target."""
+        values = self.model_dump(mode="json", include={"hosts", "ssh", "vars"})
+        if resources is not None and values.get("hosts"):
+            values["hosts"] = {name: entry for name, entry in values["hosts"].items() if name in resources}
+        return values
+
     @model_validator(mode="after")
     def validate_target(self) -> "ProvisionerAnsibleModel":
-        """One way to say where the playbook runs: `hosts`, `inventory` or `target: local`."""
-        if self.target == "local":
+        """One way to say where the playbook runs: `hosts`, `inventory`, or `target: local` or `kube`."""
+        if self.target != "hosts":
             extra = [name for name in ("hosts", "inventory", "ssh") if getattr(self, name) is not None]
             if extra:
-                raise ValueError(f"target 'local' runs against localhost only; remove {', '.join(extra)}.")
+                raise ValueError(f"target '{self.target}' runs against localhost only; remove {', '.join(extra)}.")
             return self
         if self.hosts is not None and self.inventory is not None:
             raise ValueError("set 'hosts' or 'inventory', not both.")

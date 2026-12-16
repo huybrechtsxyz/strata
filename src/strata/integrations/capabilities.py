@@ -229,9 +229,15 @@ class InfraIntegration(Integration):
     @property
     def target_context_field(self) -> str | None:
         """The deployment field this bound instance deploys to: `TARGET_CONTEXT_FIELD`, unless the provisioner it is
-        bound to decides (an Ansible provisioner reaches a cluster only with `target: local`, ADR-0070). `deploy run`
-        reads this; `strata validate`, which has no instance, reads the class attribute."""
+        bound to decides (an Ansible provisioner reaches a cluster only with `target: kube`). `deploy run` reads
+        this; `strata validate`, which has no instance, reads the class attribute."""
         return self.TARGET_CONTEXT_FIELD
+
+    @property
+    def target_context_required(self) -> bool:
+        """True when a deployment that names no `target_context_field` cannot run this bound instance: it would act
+        on whichever context is current. False for Helm and Compose, which keep their default (a warning)."""
+        return False
 
     @classmethod
     def target_context_env(cls, context: str) -> dict[str, str]:

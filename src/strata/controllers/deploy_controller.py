@@ -571,12 +571,13 @@ def _script_output_values(provisioner: ProvisionerModel, step_names: set[str]) -
     return {key for key in listed or [] if "." in key and key.partition(".")[0] in step_names}
 
 
-def _ansible_referenced_outputs(provisioner: ProvisionerModel) -> set[str]:
-    """The outputs an Ansible step needs: those its hosts, SSH settings and `vars` name (ADR-0070)."""
+def _ansible_referenced_outputs(provisioner: ProvisionerModel, resources: Collection[str]) -> set[str]:
+    """The outputs an Ansible step needs: those its targeted `resources`' hosts, its SSH settings and its `vars` name
+    (ADR-0070). A host the step does not target is never resolved, so its outputs are not needed."""
     ansible = provisioner.ansible
     if ansible is None:
         return set()
-    return referenced_output_keys(ansible.model_dump(mode="json", include={"hosts", "ssh", "vars"}))
+    return referenced_output_keys(ansible.declared_values(resources))
 
 
 def _ansible_targets(
@@ -688,7 +689,7 @@ def _destroy_preflight(
             | referenced_output_keys(step_payload)
             | referenced_output_keys(provisioner.script.destroy_args if provisioner.script is not None else None)
             | _script_output_values(provisioner, {s.name for s in all_steps})
-            | _ansible_referenced_outputs(provisioner)
+            | _ansible_referenced_outputs(provisioner, _ansible_targets(step, resources_by_name, topologies_by_name))
         )
         if not referenced:
             continue
@@ -1692,8 +1693,29 @@ def deploy_run(
     # deployment names (docs/design/deploy-command.md). Checked once per tool, before any step, so a wrong
     # environment stops the run before anything has changed.
     checked_tools: set[tuple[str, str | None]] = set()
-    for _, _, integration in resolved_steps:
+    for context_step, context_provisioner, integration in resolved_steps:
+        if isinstance(integration, AnsibleIntegration) and context_provisioner.ansible is None:
+            # The deprecated `properties` still validates (with a warning), but nothing runs from it. Checked here,
+            # before any step, so the run stops before an earlier step has changed anything.
+            diagnostics.error(
+                f"Step '{context_step.name}': provisioner '{context_provisioner.name}' sets only the deprecated "
+                "`properties`, which strata does not run; move its settings to an `ansible:` block "
+                "(docs/config/workspace.md).",
+                location=context_step.name,
+                code="ansible_block_missing",
+            )
+            return diagnostics
         target_context = _target_context(deployment.spec, integration)
+        if target_context is None and integration.target_context_required:
+            # Ansible's `target: kube` must never act on whichever cluster is current on the agent.
+            field = integration.target_context_field or "context"
+            diagnostics.error(
+                f"Deployment '{deployment.meta.name}' runs {integration.TYPE.capitalize()} step '{context_step.name}' against "
+                f"its cluster, but sets no spec.{field}. Set spec.{field} to the cluster's context.",
+                location=f"spec.{field}",
+                code=f"{integration.TYPE}_{field}_unset",
+            )
+            return diagnostics
         tool_key = (integration.name, integration.command)
         if target_context is None or tool_key in checked_tools:
             continue
@@ -2076,7 +2098,7 @@ def deploy_run(
             referenced_output_keys(backend_configuration)
             | referenced_output_keys(step_payload)
             | _script_referenced_outputs(provisioner, {s.name for s in all_steps}, dry_run)
-            | _ansible_referenced_outputs(provisioner)
+            | _ansible_referenced_outputs(provisioner, _ansible_targets(step, resources_by_name, topologies_by_name))
         )
         missing = sorted(key for key in referenced if key not in tokens)
         if missing:
@@ -2122,15 +2144,6 @@ def deploy_run(
         # Ansible takes the same payload as a file of its own, `-e @strata.auto.json`, its secrets left as
         # sentinels: a secret reaches a playbook only as a declared `ansible.vars` value (ADR-0070).
         takes_payload_file = isinstance(integration, AnsibleIntegration)
-        if takes_payload_file and provisioner.ansible is None:
-            # The deprecated `properties` still validates (with a warning), but nothing runs from it.
-            diagnostics.error(
-                f"Step '{step.name}': provisioner '{provisioner.name}' sets only the deprecated `properties`, which "
-                "strata does not run; move its settings to an `ansible:` block (docs/config/workspace.md).",
-                location=step.name,
-                code="ansible_block_missing",
-            )
-            return diagnostics
         if integration.ENV_VAR_PREFIX is not None or takes_payload_file:
             # `graph` was built here without the build's `resolved_assets`, so `payload["assets"]`
             # is empty; rebuild it from the directories `build run` materialised. Lazy and
@@ -2446,6 +2459,7 @@ def deploy_run(
                 root=context.root,
                 payload=step_payload,
                 auth=auth,
+                resources=_ansible_targets(step, resources_by_name, topologies_by_name),
             )
             _record_report(
                 report_store,

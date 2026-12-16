@@ -1032,6 +1032,11 @@ def build_run(
                 declared=set(declared_secrets),
                 root=context.root,
                 payload=estimate_payload,
+                resources=effective_resources_and_namespaces(
+                    step,
+                    {r.name: r for r in (workspace.spec.resources or []) if r.enabled},
+                    {t.name: t for t in (workspace.spec.topology or [])},
+                )[0],
             )
             uses = secret_uses(used, secret_info)
             _estimate_report_record(report_store, step.name, source_path, diagnostics, _step, uses, all_secrets)

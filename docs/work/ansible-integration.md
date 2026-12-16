@@ -1,7 +1,7 @@
 # Ansible Integration - Work
 
-- Status: draft
-- Last updated: 2026-12-15
+- Status: in-progress
+- Last updated: 2026-12-16
 
 ## Overview
 
@@ -15,21 +15,25 @@ v2. Haven is the first consumer, not the shape of the design: the integration ha
 configuring a Kubernetes cluster such as AKS through its API as much as for setting up Linux or Windows machines
 (see [Who it has to work for](#who-it-has-to-work-for)). Nothing is built yet.
 
+Strata never writes or changes playbooks. The team's engineers write the playbooks, roles and templates in their
+own repository; strata runs them as they are and supplies what the run needs around them: the inventory, the
+values (the platform model and the declared `vars`) and the credentials.
+
 ## What v1 did
 
 Strata v1 (last tag `v1.11.2`) had an `AnsibleIntegration` (a wrapper around `ansible-playbook` and
 `ansible-galaxy`), an `AnsibleDeployer` (the deploy steps) and an `AnsibleBuilder` (the build output). Code paths
 below are in the `v1.11.2` tree.
 
-| Step    | What v1 ran                                                                                                                       |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| build   | Copied the playbook source into the build tree, then wrote `strata_*.yml` variable files (workspace, resources, DNS, networks...) |
-| setup   | `ansible-galaxy collection install -r requirements.yml`                                                                           |
-| check   | `ansible-playbook PLAYBOOK --syntax-check`                                                                                        |
-| plan    | `ansible-playbook PLAYBOOK --check --diff -i INV --private-key KEY -e @strata_*.yml -e k=v ...`                                   |
-| apply   | The same, without `--check --diff`                                                                                                |
-| destroy | A playbook named `destroy.yml` by convention, only with `--force`                                                                 |
-| output  | Nothing: `{}`                                                                                                                     |
+| Step                 | What v1 ran                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| build                | Copied the playbook source into the build tree, then wrote `strata_*.yml` variable files (workspace, resources, DNS, networks...) |
+| setup                | `ansible-galaxy collection install -r requirements.yml`                                                                           |
+| check                | `ansible-playbook PLAYBOOK --syntax-check`                                                                                        |
+| plan                 | `ansible-playbook PLAYBOOK --check --diff -i INV --private-key KEY -e @strata_*.yml -e k=v ...`                                   |
+| apply                | The same, without `--check --diff`                                                                                                |
+| destroy              | A playbook named `destroy.yml` by convention, only with `--force`                                                                 |
+| output               | Nothing: `{}`                                                                                                                     |
 
 Values reached the playbook three ways: the build-time `strata_*.yml` files, literal `extra_vars` passed as `k=v`,
 and every resolved variable, secret, feature and output put into the process environment, read with
@@ -127,17 +131,17 @@ integration ([script-provisioner.md](../design/script-provisioner.md)): no orche
 Haven's case (two Linux hosts with public addresses, SSH as root) is one of several. The design covers these
 cases, and nothing in it is specific to haven: no default user, no default address, no provider:
 
-| Case                          | Example                                                                                 | Inventory                                       | Connection                                                      |
-| ----------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------- |
-| **API targets**               | Configure AKS (`kubernetes.core`), Azure resources (`azure.azcollection`), DNS, buckets | `localhost` only                                | `local`; the collection talks to the API                        |
-| **Linux machines**            | Haven's Hearth and Forge, a VM a team needs beside its cluster                          | One host per target resource                    | SSH, key from a secret or none                                  |
-| **Private machines**          | VMs with no public address                                                              | One host per target resource, private addresses | SSH through a jump host, or a pipeline agent inside the network |
-| **Windows machines**          | A Windows VM                                                                            | One host per target resource                    | WinRM or SSH, set through host variables                        |
-| **Many or changing machines** | A scale set, hosts found by tag                                                         | An inventory plugin file (`azure_rm.yml`)       | Whatever the plugin's hosts need                                |
+| Case                          | Example                                                                  | Inventory                                        | Connection                                                  |
+| ----------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------ | ----------------------------------------------------------- |
+| **API targets**               | Configure AKS (`kubernetes.core`), Azure resources (`azure.azcollection`), DNS, buckets | `localhost` only                                 | `local`; the collection talks to the API                    |
+| **Linux machines**            | Haven's Hearth and Forge, a VM a team needs beside its cluster           | One host per target resource                     | SSH, key from a secret or none                              |
+| **Private machines**          | VMs with no public address                                               | One host per target resource, private addresses  | SSH through a jump host, or a pipeline agent inside the network |
+| **Windows machines**          | A Windows VM                                                             | One host per target resource                     | WinRM or SSH, set through host variables                    |
+| **Many or changing machines** | A scale set, hosts found by tag                                          | An inventory plugin file (`azure_rm.yml`)        | Whatever the plugin's hosts need                            |
 
 The first case needs no hosts at all and is the most likely use outside haven, so P1 builds it alongside SSH.
 
-A check against an Azure estatefound no Ansible today and one kind of VM: the
+A check against an Azure estate found no Ansible today and one kind of VM: the
 pipeline's own self-hosted agent, private address only, signed in as a non-root user, set up by Terraform through
 Azure run commands rather than SSH. It adds four needs any team can have:
 
@@ -153,18 +157,29 @@ Azure run commands rather than SSH. It adds four needs any team can have:
 
 ### Principles
 
-1. **Declared values only.** The provisioner names each variable the playbook gets; nothing else reaches it. This
-   is [ADR-0002](../decisions/0002-requirement-interface-injection-grant-lessons-from-v1.md)'s rule for tools
+1. **Declared values only.** Apart from the platform model (principle 2), the provisioner names each value the
+   playbook gets, secrets included; nothing else reaches it. This is
+   [ADR-0002](../decisions/0002-requirement-interface-injection-grant-lessons-from-v1.md)'s rule for tools
    strata cannot introspect, and it closes v1's "every secret in the environment".
-2. **One JSON vars file, never `k=v`, never the environment.** Written at deploy time in a private temporary
-   directory, mode 0600, passed as `-e @file`, removed afterwards. JSON keeps types and needs no quoting.
+2. **Two JSON files, the same split as Terraform.** Never `k=v`, never the environment:
+   - **At build time, the platform model.** `strata.auto.json` in the build tree holds `{"strata": payload}`,
+     the payload Terraform's `strata.auto.tfvars.json` carries, from the same `build_strata_payload()`
+     ([ADR-0035](../decisions/0035-unified-terraform-projection.md)): workspace, resources, namespaces,
+     variables, flags. No secrets; a secret-backed field stays empty, because Ansible has no equivalent of
+     Terraform's `var.strata_secrets` lookups. Playbooks read `strata.resources.hearth...`, one model across
+     tools, as v1's `strata_*.yml` files gave.
+   - **At deploy time, the declared `vars`.** Written in a private temporary directory, mode 0600, removed
+     afterwards, the only way a secret reaches the playbook.
+
+   Both are passed as `-e @file`, the payload first so a declared `vars` entry wins on a name both have. JSON keeps
+   types and needs no quoting.
 3. **The inventory follows the step's targets.** Every v2 step already names its targets (`topologies`,
    `resources`, `namespaces`). With `target: hosts`, each resource the step reaches is a host, in a group named
    after its topology, and the provisioner's `hosts` map adds what strata does not know: each resource's address
    and connection variables (`ansible_connection: winrm`, a jump host), which take tokens such as
    `${output:infrastructure.hearth_public_ip}`. With `target: local` the inventory is `localhost` alone and the
-   playbook reaches its targets through their APIs. `inventory: FILE` uses the source's own file or inventory
-   plugin instead; never more than one of the three.
+   playbook reaches its targets through their APIs; `target: kube` is the same, against the deployment's cluster.
+   `inventory: FILE` uses the source's own file or inventory plugin instead; never more than one of these.
 4. **The playbook source is copied as-is.** Strata's template engine never touches it.
 5. **Output is streamed** through the line callback, like every other integration, and the play recap is read for
    the step summary.
@@ -191,7 +206,7 @@ provisioners:
     ansible:
       playbook: hearth-config.yml
       requirements: requirements.yml      # optional; collections and roles
-      target: hosts                        # hosts (default) | local; or `inventory: FILE`
+      target: hosts                        # hosts (default) | local | kube; or `inventory: FILE`
       hosts:                               # per target resource
         hearth:                            # the resource name, reached through the step's targets
           address: ${output:infrastructure.hearth_public_ip}
@@ -230,7 +245,7 @@ provisioners:
       source_path: ansible/aks
     ansible:
       playbook: aks-config.yml
-      target: local
+      target: kube                         # localhost, against the deployment's kube_context
       requirements: requirements.yml       # kubernetes.core
       vars:
         cluster_name: ${output:infrastructure.aks_name}
@@ -243,26 +258,28 @@ execution:
     depends_on: [infrastructure]
 ```
 
-The cluster is reached the way Helm reaches it: the deployment's `kube_context`, which `kubernetes.core` reads
-from `K8S_AUTH_CONTEXT` (`TARGET_CONTEXT_FIELD = "kube_context"` and `target_context_env()`, as Helm's
-`HELM_KUBECONTEXT`). It applies only when the deployment sets `kube_context`; an SSH-only deployment sets none
-and nothing is checked. Cloud credentials for
-`azure.azcollection` and similar come from the environment the pipeline already signs in with (`az login`, a
-federated identity), never from strata's vars file.
+With `target: kube` the cluster is reached the way Helm reaches it: the deployment's `kube_context`, which
+`kubernetes.core` reads from `K8S_AUTH_CONTEXT` (as Helm reads `HELM_KUBECONTEXT`). `deploy run` checks the
+context is in the kubeconfig before any step runs, and a deployment that names none is an error in `strata validate`
+and `deploy run` (`ansible_kube_context_unset`): the step must never act on whichever cluster is current on the
+agent. `target: local` gets no context and no check, so a playbook that only calls a cloud API runs on an agent
+without the cluster's kubeconfig (open question 12). Cloud credentials for `azure.azcollection` and similar come
+from the environment the pipeline already signs in with (`az login`, a federated identity), never from strata's
+vars file.
 Init, config and deploy stay separate playbooks, so they are separate provisioners and steps, selected with
 `--stage` as today.
 
 ### Steps
 
-| Integration method | Runs                                                                                                                                                                  |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `default_output()` | Build: nothing beyond the source copy; phase 3 adds the requirements to the SBOM                                                                                      |
+| Integration method | Runs                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `default_output()` | Build: `strata.auto.json` = `{"strata": build_strata_payload(graph)}`, no secrets, beside the copied source                  |
 | `init()`           | `ansible-galaxy install -r requirements.yml`, collections and roles, when `requirements` is set; `ANSIBLE_ROLES_PATH` and `ANSIBLE_COLLECTIONS_PATH` point at a cache |
-| `validate()`       | `ansible-playbook --syntax-check -i localhost,`; needs no resolved output and contacts no host                                                                        |
-| `plan()`           | "would run: ..." by default; with `check: true` and a preview asked for, `--check --diff` (only as safe as the modules)                                               |
-| `deploy()`         | `ansible-playbook PLAYBOOK -i INVENTORY -e @VARS [--tags]` with `STRATA_PHASE` and `STRATA_OUTPUT_FILE` set                                                           |
-| `output()`         | What the playbook wrote to `STRATA_OUTPUT_FILE`, `_sensitive` marker included, read like the script's                                                                 |
-| `destroy()`        | `destroy_playbook` when set; otherwise `supports_destroy` is false and `deploy destroy` refuses the step                                                              |
+| `validate()`       | `ansible-playbook --syntax-check -i localhost,`; needs no resolved output and contacts no host                                |
+| `plan()`           | "would run: ..." by default; with `check: true` and a preview asked for, `--check --diff` (only as safe as the modules)      |
+| `deploy()`         | `ansible-playbook PLAYBOOK -i INVENTORY -e @strata.auto.json -e @VARS [--tags]` with `STRATA_PHASE` and `STRATA_OUTPUT_FILE` set                  |
+| `output()`         | What the playbook wrote to `STRATA_OUTPUT_FILE`, `_sensitive` marker included, read like the script's                       |
+| `destroy()`        | `destroy_playbook` when set; otherwise `supports_destroy` is false and `deploy destroy` refuses the step                      |
 
 The inventory, vars file and private key are written together in one temporary directory per run, removed in a
 `finally`. The key is a file (mode 0600) rather than v1's `ssh-agent`: a file works on every control node and in
@@ -313,16 +330,54 @@ each team pins the version it tested.
 
 ## Phases
 
-| Phase | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| P1    | `AnsibleIntegration`: the `ansible:` schema, `target: hosts` and `target: local` (with `kube_context`), inventory from step targets (one address, or a map or list output through `addresses`), JSON vars file, SSH key, streaming, recap summary, timeouts, `validate`/`plan`/`deploy`. Haven's `hearth-config` runs through `strata deploy run`; haven first needs an `output_store`, and its workflow opens and closes the firewall around the call |
-| P2    | `requirements` install with a cache, `STRATA_OUTPUT_FILE` outputs, `destroy_playbook`, host keys, `inventory: FILE` with inventory plugins, Windows hosts (WinRM host variables, documented and tested)                                                                                                                                                                                                                                                |
-| P3    | Audit and supply chain: ansible-core and collection versions in the SBOM (the deferred `ansible` collector), recap counts in `_metrics.json`, Checkov's `ansible` framework on the source                                                                                                                                                                                                                                                              |
-| P3b   | Docs for other teams: a how-to per case in [Who it has to work for](#who-it-has-to-work-for), each with a tested example under `tests/`                                                                                                                                                                                                                                                                                                                |
-| P4    | Hearth deploy through strata: deliver the compose step's rendered files and the secrets they reference to an Ansible step (open question 5)                                                                                                                                                                                                                                                                                                            |
-| P5    | Code review of the whole integration against this doc, before it graduates to `docs/design/`: secret handling (vars file, key, temporary directory, logs, `--diff` and host-created secrets never printed), the generated inventory, host keys, streaming and error paths, and the v1 bugs listed above, each checked as not repeated; each case in [Who it has to work for](#who-it-has-to-work-for) checked to have no haven-specific default        |
+| Phase | Scope                                                                                                                                                                      |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1    | `AnsibleIntegration`: the `ansible:` schema, `target: hosts` and `target: local` (`target: kube` since question 12), inventory from step targets (one address, or a map or list output through `addresses`), `strata.auto.json` payload and JSON vars file, SSH key, streaming, recap summary, timeouts, `validate`/`plan`/`deploy`. Haven's `hearth-config` runs through `strata deploy run`; haven first needs an `output_store`, and its workflow opens and closes the firewall around the call |
+| P2    | `requirements` install with a cache, `STRATA_OUTPUT_FILE` outputs, `destroy_playbook`, host keys, `inventory: FILE` with inventory plugins, Windows hosts (WinRM host variables, documented and tested) |
+| P3    | Audit and supply chain: ansible-core and collection versions in the SBOM (the deferred `ansible` collector), recap counts in `_metrics.json`, Checkov's `ansible` framework on the source |
+| P3b   | Docs for other teams: a how-to per case in [Who it has to work for](#who-it-has-to-work-for), each with a tested example under `tests/` |
+| P4    | Hearth deploy through strata: deliver the compose step's rendered files and the secrets they reference to an Ansible step (open question 5)                               |
+| P5    | Code review of the whole integration against this doc, before it graduates to `docs/design/`: secret handling (vars file, key, temporary directory, logs, `--diff` and host-created secrets never printed), the generated inventory, host keys, streaming and error paths, and the v1 bugs listed above, each checked as not repeated; each case in [Who it has to work for](#who-it-has-to-work-for) checked to have no haven-specific default |
+
+### Progress
+
+P1, P2, P3, P3b and P5 are built on `feat/ansible`; P4 waits on open question 5.
+
+- **P3:** the `ansible` SBOM collector lists the collections and roles in each provisioner's `requirements` file
+  (`pkg:ansible/<namespace>/<name>@<version>`, roles with `?type=role`, URL sources as `pkg:generic`). Checkov's
+  `ansible` framework already scans Ansible provisioner sources. Recap counts in `_metrics.json` are not built.
+- **P5:** the code review found nine issues; eight were fixed at once:
+  - a provisioner with only `properties` crashed `deploy run`; it is now the step error `ansible_block_missing`;
+  - a host's `ansible_ssh_common_args` replaced strata's host-key options. They now go first in `ANSIBLE_SSH_ARGS`,
+    ahead of the team's own `ssh_args`, and `ansible_ssh_args` and the `host_key_checking` variables are rejected;
+  - Ansible templated resolved values, so a `{{` in a secret broke the play and one in an output could run a lookup
+    on the control node. The run's files are now YAML with every resolved value tagged `!unsafe`;
+  - two hosts with one name (resource `web_0` beside `web`'s first address) silently overwrote each other; a host
+    and a group with one name are refused too;
+  - the effective-images report counted artifact variables an Ansible step receives through `strata` as
+    undelivered;
+  - the known_hosts path was not quoted;
+  - the syntax check ran without the `strata` payload;
+  - line endings of the edited files.
+
+  The ninth, every `target: local` step bound to the deployment's `kube_context`, became question 12, now decided:
+  `target: kube`.
+- **Changes to ADR-0070,** recorded in
+  [ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md):
+  - Forced by the `!unsafe` fix: the run's files are YAML, not JSON, and the playbook gets the payload as a private
+    copy (`<run>/strata.yml`), not `strata.auto.json` itself, which stays beside the playbook as the readable
+    record of what was passed. The same `strata` payload, then the declared `vars`.
+  - Question 12: a third target, `kube`, and the deployment's `kube_context` reaches only it, not every
+    `target: local` step.
+  - Host-key options in `ANSIBLE_SSH_ARGS` instead of the environment alone, with the known-hosts files pinned.
 
 ## Related Decisions
+
+- [ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md): `target: kube`, resolved values
+  as `!unsafe` text, host-key options in `ANSIBLE_SSH_ARGS`.
+- [ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md): the contract this doc
+  designs: the team's playbook unchanged, the `ansible:` block, declared values, two JSON files, the inventory
+  from the step's targets.
 
 - [ADR-0002](../decisions/0002-requirement-interface-injection-grant-lessons-from-v1.md): `${var:}` tokens over
   Jinja; Ansible values are declared, not introspected.
@@ -338,6 +393,8 @@ each team pins the version it tested.
   steps follow.
 - [script-provisioner.md](../design/script-provisioner.md): the integration this one is modelled on
   (`STRATA_PHASE`, `STRATA_OUTPUT_FILE`, `plan_args`, `destroy_args`).
+- [ADR-0035](../decisions/0035-unified-terraform-projection.md): the `strata` payload, which Ansible's
+  `strata.auto.json` reuses.
 - [ADR-0023](../decisions/0023-build-output-rendering.md): the sketched `AnsibleIntegration` contract
   (`extra-vars.json` from `extra_vars` and resolved values); this design replaces "all resolved values" with
   declared `vars`.
@@ -375,11 +432,22 @@ each team pins the version it tested.
 9. **Credentials for API targets.** P1 relies on the pipeline's own sign-in (`az login`, `KUBECONFIG`). Should
    the Integration document's authentication supply them, as it does for other tools, once a team needs two
    subscriptions or clusters in one run?
-10. **Hosts named in a map output.** `addresses` expands a map into hosts named `<resource>_<key>` and a list into
-    `<resource>_<index>`, all in the resource's groups. Is the key alone a better host name when it is unique?
+10. ~~**Hosts named in a map output.**~~ Decided: a map entry is host `<resource>_<key>`, a list entry
+    `<resource>_<index>`; each joins a group named after the resource as well as the topology group, so a playbook
+    can target the resource's hosts as a whole.
 11. **A connection without SSH.** Azure estates that avoid SSH configure VMs through run commands. An Ansible
     connection plugin for that exists outside the core collections; is it worth a documented case, or is SSH
     from an agent inside the network enough?
+
+12. ~~**`kube_context` for every local step?**~~ Decided: `target: kube`. Binding every `target: local` step to
+    the deployment's `kube_context` made a playbook that only calls Azure fail on an agent without the cluster's
+    kubeconfig: a `--stage` run on its own, a run with no Helm step, or an agent whose `K8S_AUTH_CONTEXT` names
+    another cluster. A third `target` value says what the step works on, as `hosts` and `local` do, and allows no
+    invalid combination, where an `ansible.kube_context: true` flag would have needed a rule against
+    `target: hosts`. `kube` runs like `local` (localhost, no `hosts`, `inventory` or `ssh`) and adds
+    `K8S_AUTH_CONTEXT`, the kubeconfig check, and an error when the deployment names no context; Helm's missing
+    context stays a warning. Guessing from `requirements` (does it list `kubernetes.core`?) was rejected: validate
+    cannot read a remote source, and collections can come from the agent.
 
 ## Haven follow-ups
 
@@ -396,7 +464,18 @@ Bugs in haven's playbooks and workflows, independent of strata. They can be fixe
 
 ## Changelog
 
-- 2026-12-15: Checked against cfg-int and iac-int: hosts from a map or list output (`addresses`), non-root user
+- 2026-12-16: Open question 12 decided: `target: kube` binds the deployment's `kube_context`; `target: local` no
+  longer does. ADR-0071 records it with the `!unsafe` files and the host-key options. The review of this change:
+  outputs and secrets counted only for the hosts a step targets, the `properties` check moved before any step,
+  known-hosts files pinned, paramiko's host-key variable rejected.
+- 2026-12-15: P1, P2, P3, P3b built, and P5's code review done with eight of nine findings fixed (see Progress).
+  Resolved values reach Ansible tagged `!unsafe`; host-key options moved to `ANSIBLE_SSH_ARGS`. Open question 12.
+- 2026-12-15: ADR-0070 records the contract. Open question 10 decided (host names and groups from a map
+  output). Status in-progress: P1 can start.
+- 2026-12-15: Overview says outright that strata runs the team's playbooks and never writes them.
+- 2026-12-15: Principle 2: the same split as Terraform, the build-time `strata` payload (ADR-0035) in
+  `strata.auto.json` plus the deploy-time file of declared `vars`.
+- 2026-12-15: Checked against two teams' playbooks: hosts from a map or list output (`addresses`), non-root user
   with `become`, configuring the agent itself, reach depends on the agent; open questions 10 and 11.
 - 2026-12-15: Made general for any team: the cases it must serve (API targets such as AKS, Linux, private and
   Windows machines, inventory plugins), `target: hosts | local`, `kube_context` reuse, an AKS example, the

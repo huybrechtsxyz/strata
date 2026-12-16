@@ -17,6 +17,9 @@ from strata.models.common_models import SourceModel
 from strata.models.provisioning_model import ProvisionerModel
 from strata.utils.transport import CommandResult
 
+#: Strata's host-key options without `ssh.known_hosts`, first in `ANSIBLE_SSH_ARGS`.
+ACCEPT_NEW = "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=~/.ssh/known_hosts -o GlobalKnownHostsFile=/etc/ssh/ssh_known_hosts"
+
 RECAP_FAILED = """
 PLAY RECAP *********************************************************************
 hearth                     : ok=4    changed=1    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0
@@ -56,7 +59,7 @@ class _Calls:
                     files[path.name] = path.read_text(encoding="utf-8")
                     modes[path.name] = path.stat().st_mode & 0o777
         for option in shlex.split((env or {}).get("ANSIBLE_SSH_ARGS", "")):
-            if option.startswith("UserKnownHostsFile="):
+            if option.startswith("UserKnownHostsFile=") and "strata-ansible-" in option:
                 files["known_hosts"] = Path(option.split("=", 1)[1]).read_text(encoding="utf-8")
         if self.write_outputs is not None and env and "STRATA_OUTPUT_FILE" in env:
             Path(env["STRATA_OUTPUT_FILE"]).write_text(self.write_outputs, encoding="utf-8")
@@ -129,14 +132,18 @@ def test_class_declares_its_contract():
     assert AnsibleIntegration.TARGET_CONTEXT_FIELD is None
 
 
-def test_kube_context_only_for_a_local_target():
-    assert _bound(target="local").target_context_field == "kube_context"
-    assert _bound(hosts={"vm": {"address": "x"}}).target_context_field is None
+def test_kube_context_only_for_a_kube_target():
+    kube = _bound(target="kube")
+    assert kube.target_context_field == "kube_context"
+    assert kube.target_context_required is True
+    for other in (_bound(target="local"), _bound(hosts={"vm": {"address": "x"}})):
+        assert other.target_context_field is None
+        assert other.target_context_required is False
     assert AnsibleIntegration.target_context_env("aks-prd") == {KUBE_CONTEXT_ENV: "aks-prd"}
 
 
 def test_kube_context_conflict_and_missing(tmp_path: Path):
-    integration = _bound(target="local")
+    integration = _bound(target="kube")
     kubeconfig = tmp_path / "config"
     kubeconfig.write_text("contexts:\n  - name: aks-prd\n", encoding="utf-8")
     assert integration.target_context_problem("aks-prd", {"KUBECONFIG": str(kubeconfig)}) is None
@@ -253,6 +260,13 @@ def test_a_host_and_a_group_with_one_name_are_an_error(calls: _Calls, source: Pa
     result = integration.deploy(source, resolved_values=TOKENS)
     assert not result.is_successful
     assert "both a host and a group" in result.stderr
+
+
+def test_a_kube_target_runs_against_localhost_without_ssh_settings(calls: _Calls, source: Path):
+    _bound(target="kube").deploy(source, resolved_values=TOKENS)
+    assert list(_load(calls.last["files"]["inventory.yml"])["all"]["hosts"]) == ["localhost"]
+    assert "ANSIBLE_SSH_ARGS" not in calls.last["env"]
+    assert "ANSIBLE_HOST_KEY_CHECKING" not in calls.last["env"]
 
 
 def test_no_secret_reaches_argv_or_the_environment(calls: _Calls, source: Path):
@@ -372,9 +386,7 @@ def test_ssh_key_and_strict_known_hosts(calls: _Calls, source: Path):
 
 def test_without_known_hosts_a_new_key_is_accepted_and_a_changed_one_fails(calls: _Calls, source: Path):
     _bound(hosts={"vm": {"address": "x"}}, targets={"vm": []}).deploy(source, resolved_values=TOKENS)
-    assert calls.last["env"]["ANSIBLE_SSH_ARGS"] == (
-        "-o StrictHostKeyChecking=accept-new -C -o ControlMaster=auto -o ControlPersist=60s"
-    )
+    assert calls.last["env"]["ANSIBLE_SSH_ARGS"] == (f"{ACCEPT_NEW} -C -o ControlMaster=auto -o ControlPersist=60s")
     assert "ANSIBLE_SSH_COMMON_ARGS" not in calls.last["env"]
     assert "--private-key" not in calls.last["args"]
 
@@ -385,8 +397,9 @@ def test_the_teams_ssh_args_follow_the_host_key_options(calls: _Calls, source: P
     )
     _bound(hosts={"vm": {"address": "x"}}, targets={"vm": []}).deploy(source, resolved_values=TOKENS)
     env = calls.last["env"]
-    assert env["ANSIBLE_SSH_ARGS"] == "-o StrictHostKeyChecking=accept-new -o ForwardAgent=yes"
+    assert env["ANSIBLE_SSH_ARGS"] == f"{ACCEPT_NEW} -o ForwardAgent=yes"
     assert env["ANSIBLE_HOST_KEY_CHECKING"] == "True"
+    assert env["ANSIBLE_PARAMIKO_HOST_KEY_CHECKING"] == "True"
 
 
 def test_the_teams_own_inventory_is_used_as_is(calls: _Calls, source: Path):

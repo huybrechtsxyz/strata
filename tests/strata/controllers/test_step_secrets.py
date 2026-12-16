@@ -55,6 +55,28 @@ def test_an_ansible_step_uses_the_secrets_its_vars_hosts_and_ssh_name(tmp_path: 
     assert (keys, every) == ({"A", "B", "C"}, False)
 
 
+def test_an_ansible_step_counts_only_the_hosts_it_targets(tmp_path: Path):
+    provisioner = _provisioner(
+        tool="ansible",
+        ansible={
+            "playbook": "site.yml",
+            "hosts": {
+                "web": {"address": "x", "vars": {"ansible_password": "${secret:A}"}},
+                "db": {"address": "y", "vars": {"ansible_password": "${secret:B}"}},
+            },
+        },
+    )
+    keys, _ = step_secret_keys(
+        provisioner=provisioner,
+        integration=AnsibleIntegration(),
+        path=tmp_path,
+        declared=_DECLARED,
+        root=tmp_path,
+        resources={"web"},
+    )
+    assert keys == {"A"}
+
+
 def test_a_script_without_values_receives_every_secret(tmp_path: Path):
     provisioner = _provisioner(tool="script", script={"file": "run.py"})
     keys, every = step_secret_keys(

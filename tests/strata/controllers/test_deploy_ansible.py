@@ -17,6 +17,7 @@ from strata.controllers.build_controller import build_run
 from strata.controllers.deploy_controller import deploy_run
 from strata.controllers.solution_context import open_solution
 from strata.integrations.ansible import PAYLOAD_FILE, AnsibleIntegration
+from strata.utils.diagnostics import Severity
 from strata.utils.transport import CommandResult
 
 MANIFEST = "apiVersion: strata.huybrechts.xyz/v2\nkind: solution\nmeta:\n  name: test-solution\nspec: {}\n"
@@ -180,14 +181,14 @@ def test_a_dry_run_shows_what_would_run_and_runs_no_playbook(tmp_path: Path, run
     assert run.playbook_runs() == []
 
 
-def test_a_local_target_runs_against_localhost_with_the_kube_context(tmp_path: Path, run, monkeypatch):
+def test_a_kube_target_runs_against_localhost_with_the_kube_context(tmp_path: Path, run, monkeypatch):
     kubeconfig = tmp_path / "kubeconfig"
     kubeconfig.write_text("contexts:\n  - name: aks-prd\n", encoding="utf-8")
     monkeypatch.setenv("KUBECONFIG", str(kubeconfig))
     monkeypatch.delenv("K8S_AUTH_CONTEXT", raising=False)
     root = _solution(
         tmp_path,
-        "target: local\nvars:\n  ingress_ip: ${var:HOST_IP}\n",
+        "target: kube\nvars:\n  ingress_ip: ${var:HOST_IP}\n",
         deployment_extra="  kube_context: aks-prd\n",
     )
     build_path = _built(tmp_path, root)
@@ -198,6 +199,30 @@ def test_a_local_target_runs_against_localhost_with_the_kube_context(tmp_path: P
     [playbook] = run.playbook_runs()
     assert list(_load(playbook["files"]["inventory.yml"])["all"]["hosts"]) == ["localhost"]
     assert playbook["env"]["K8S_AUTH_CONTEXT"] == "aks-prd"
+
+
+def test_a_kube_target_without_the_deployments_kube_context_fails_before_any_step(tmp_path: Path, run):
+    root = _solution(tmp_path, "target: kube\n")
+    build_path = _built(tmp_path, root)
+
+    diagnostics = deploy_run(_context(root), "app", build_path)
+
+    assert [d.code for d in diagnostics.errors] == ["ansible_kube_context_unset"]
+    assert run.calls == []
+
+
+def test_a_local_target_needs_no_kubeconfig_and_gets_no_context(tmp_path: Path, run, monkeypatch):
+    """An Azure-only playbook on an agent without the cluster's kubeconfig, in a deployment that names one."""
+    monkeypatch.setenv("KUBECONFIG", str(tmp_path / "missing"))
+    monkeypatch.delenv("K8S_AUTH_CONTEXT", raising=False)
+    root = _solution(tmp_path, "target: local\n", deployment_extra="  kube_context: aks-prd\n")
+    build_path = _built(tmp_path, root)
+
+    diagnostics = deploy_run(_context(root), "app", build_path)
+
+    assert diagnostics.ok, diagnostics.messages()
+    [playbook] = run.playbook_runs()
+    assert "K8S_AUTH_CONTEXT" not in playbook["env"]
 
 
 def test_an_ssh_step_ignores_the_deployments_kube_context(tmp_path: Path, run, monkeypatch):
@@ -234,3 +259,21 @@ def test_a_provisioner_with_only_the_deprecated_properties_fails_as_a_step_error
 
     assert [d.code for d in diagnostics.errors] == ["ansible_block_missing"]
     assert run.calls == []
+
+
+def _context_findings(root: Path) -> list:
+    context = _context(root)
+    context.resolve()
+    return [d for d in context.diagnostics.items if d.code and d.code.endswith("kube_context_unset")]
+
+
+def test_validate_reports_a_kube_target_whose_deployment_names_no_context_as_an_error(tmp_path: Path):
+    [finding] = _context_findings(_solution(tmp_path, "target: kube\n"))
+    assert finding.code == "ansible_kube_context_unset"
+    assert finding.severity == Severity.ERROR
+    assert "'configure'" in finding.message
+
+
+def test_validate_is_quiet_for_a_kube_target_with_a_context_and_for_a_local_target(tmp_path: Path):
+    assert _context_findings(_solution(tmp_path / "a", "target: kube\n", deployment_extra="  kube_context: x\n")) == []
+    assert _context_findings(_solution(tmp_path / "b", "target: local\n")) == []

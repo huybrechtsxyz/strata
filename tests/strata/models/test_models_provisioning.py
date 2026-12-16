@@ -203,8 +203,15 @@ def test_ansible_hosts_target_with_addresses_and_vars():
         ({"hosts": {"vm": {"address": "x", "vars": {"bad name": 1}}}}, "not an Ansible variable name"),
         ({"target": "local", "vars": {"ansible_ssh_args": "-o X=1"}}, "host-key checking"),
         ({"hosts": {"vm": {"address": "x", "vars": {"ansible_host_key_checking": False}}}}, "host-key checking"),
+        (
+            {"hosts": {"vm": {"address": "x", "vars": {"ansible_paramiko_host_key_checking": False}}}},
+            "host-key checking",
+        ),
         ({"target": "local", "tags": ["a,b"]}, "tags"),
         ({"target": "elsewhere"}, "target"),
+        ({"target": "kube", "hosts": {"vm": {"address": "x"}}}, "localhost only"),
+        ({"target": "kube", "ssh": {"private_key": "k"}}, "localhost only"),
+        ({"target": "kube", "inventory": "inv.yml"}, "localhost only"),
     ],
 )
 def test_ansible_block_rules(ansible: dict, message: str):

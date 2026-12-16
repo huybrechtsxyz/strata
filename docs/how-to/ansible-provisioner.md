@@ -10,8 +10,9 @@ SSH key, and runs `ansible-playbook`. This guide covers the four cases most team
    non-root user with `become`).
 4. [Use your own inventory](#4-use-your-own-inventory) (an inventory plugin, Windows hosts).
 
-The fields are in [workspace.md](../config/workspace.md#ansible-provisioner); the decision is
-[ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md).
+The fields are in [workspace.md](../config/workspace.md#ansible-provisioner); the decisions are
+[ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md) and
+[ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md).
 
 Ansible runs on a Linux control node: a Linux pipeline agent, a container, or WSL. `strata integration check`
 reports it unavailable on Windows.
@@ -35,7 +36,8 @@ repository; that directory is the provisioner's `source.source_path`, and `build
 
 ## 1. Configure a cluster through its API
 
-A playbook that works through an API needs no hosts and no SSH: `target: local` runs it against `localhost`.
+A playbook that works through an API needs no hosts and no SSH: it runs against `localhost`. For the deployment's
+Kubernetes cluster, use `target: kube`.
 
 ```yaml
 provisioners:
@@ -44,7 +46,7 @@ provisioners:
     source: {source_path: ansible/aks}
     ansible:
       playbook: aks-config.yml
-      target: local
+      target: kube
       requirements: requirements.yml        # kubernetes.core
       vars:
         ingress_ip: ${output:infrastructure.ingress_ip}
@@ -54,8 +56,14 @@ execution:
 ```
 
 The deployment's `kube_context` reaches `kubernetes.core` as `K8S_AUTH_CONTEXT`, the same cluster its Helm steps
-use; `deploy run` stops before any step when that context is not in the kubeconfig. The playbook reads its values as
-ordinary variables:
+use. `deploy run` stops before any step when that context is not in the kubeconfig, and `strata validate` and
+`deploy run` refuse a deployment that names no `kube_context`: the step never acts on whichever cluster happens to be
+current on the agent.
+
+A playbook that only calls a cloud API (`azure.azcollection`) uses `target: local` instead. It gets no
+`K8S_AUTH_CONTEXT` and needs no kubeconfig, so it runs on any agent signed in to the cloud.
+
+The playbook reads its values as ordinary variables:
 
 ```yaml
 - hosts: localhost

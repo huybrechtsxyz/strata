@@ -21,7 +21,7 @@ The answer errs towards more, never fewer: a secret a step receives but might no
 document never leaves out a secret the step had.
 """
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,7 @@ def step_secret_keys(
     root: Path,
     payload: Any = None,
     auth: Any = None,
+    resources: Collection[str] | None = None,
 ) -> tuple[set[str], bool]:
     """Return `(keys, all_secrets)`: the declared secret keys a non-container step used, and whether it
     receives every declared secret (then `keys` is all of `declared`).
@@ -56,6 +57,8 @@ def step_secret_keys(
         root: The solution root, for `output.template`.
         payload: The step's own strata payload (Terraform-style tools only).
         auth: The GitOps remote integration's authentication model, when there is one.
+        resources: The resources the step targets: an Ansible step resolves only their `hosts` entries. `None`
+            counts every entry.
     """
     every = False
     keys: set[str] = set()
@@ -65,7 +68,7 @@ def step_secret_keys(
         keys |= referenced_secret_keys(payload)
         keys |= read_declared_variables(path) & declared
     if provisioner.ansible is not None:
-        keys |= referenced_secret_keys(provisioner.ansible.model_dump(mode="json", include={"hosts", "ssh", "vars"}))
+        keys |= referenced_secret_keys(provisioner.ansible.declared_values(resources))
     if provisioner.script is not None:
         keys |= referenced_secret_keys(list(provisioner.script.args or []))
         if provisioner.script.values is None:

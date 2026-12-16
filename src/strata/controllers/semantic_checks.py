@@ -531,7 +531,8 @@ def _check_deployment_target_contexts(index: DocumentIndex, deployment: Deployme
     """A deployment that runs Helm or Compose names the context each deploys to (docs/design/deploy-command.md).
 
     Without it the step deploys to whatever the environment points at: a warning, since it worked that way before
-    the fields existed. A partial base is not deployed, so only the deployments built from it are warned.
+    the fields existed. An Ansible step with `target: kube` without it is an error: that target exists to reach
+    the deployment's cluster. A partial base is not deployed, so only the deployments built from it are checked.
     """
     diagnostics = Diagnostics()
     if deployment.spec.partial:
@@ -550,6 +551,25 @@ def _check_deployment_target_contexts(index: DocumentIndex, deployment: Deployme
             location=f"spec.{field}",
             code=f"{tool}_{field}_unset",
         )
+    if deployment.spec.kube_context is None:
+        provisioners = {provisioner.name: provisioner for provisioner in workspace.spec.provisioners}
+        cluster_steps = [
+            step.name
+            for step in workspace.spec.execution or []
+            if (provisioner := provisioners.get(step.provisioner)) is not None
+            and provisioner.tool == ProvisionerType.ANSIBLE.value
+            and provisioner.ansible is not None
+            and provisioner.ansible.target == "kube"
+        ]
+        if cluster_steps:
+            # Unlike Helm's warning: `target: kube` was chosen to reach the deployment's cluster, never another.
+            diagnostics.error(
+                f"Deployment '{deployment.meta.name}' runs Ansible with `target: kube` in "
+                f"{'step' if len(cluster_steps) == 1 else 'steps'} {_quoted(cluster_steps)}, but sets no "
+                "spec.kube_context. Set spec.kube_context to the cluster's context.",
+                location="spec.kube_context",
+                code="ansible_kube_context_unset",
+            )
     return diagnostics
 
 
@@ -1678,7 +1698,8 @@ def _check_ansible_provisioners(workspace: WorkspaceModel) -> Diagnostics:
             if not resources:
                 diagnostics.error(
                     f"{where}: step '{step.name}' targets no resource, so its inventory would be empty. Target the "
-                    "machines through `resources` or `topologies`, or use `target: local`.",
+                    "machines through `resources` or `topologies`, or use `target: local` (a cloud API) or `target: kube` (the "
+                    "deployment's cluster).",
                     location=f"spec.execution.{step_position}",
                     code="ansible_step_without_hosts",
                 )

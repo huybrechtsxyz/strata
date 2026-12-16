@@ -14,8 +14,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   inventory, the values and the credentials (ADR-0070). The inventory follows the step's targets, one host per
   resource in a group per topology, addressed through `ansible.hosts` (a single address, or a map or list output
   expanded into one host per entry); `target: local` runs against `localhost` for playbooks that work through an
-  API, such as AKS with `kubernetes.core`, using the deployment's `kube_context`; `inventory` uses the team's own
-  inventory file or plugin. The playbook gets the `strata` payload Terraform gets (`strata.auto.json`, no secrets)
+  API; `target: kube` does the same against the deployment's cluster, through its `kube_context` (required);
+  `inventory` uses the team's own inventory file or plugin. The playbook gets the `strata` payload Terraform gets (`strata.auto.json`, no secrets)
   and exactly the `vars` the provisioner declares, written to a private file. A resolved value reaches Ansible
   tagged `!unsafe`, as text, never as a template. SSH keys and `known_hosts` come from secrets or outputs; host keys
   are always checked, whatever the team's `ansible.cfg` or host variables say. `requirements` installs collections
