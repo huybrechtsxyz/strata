@@ -151,6 +151,27 @@ together; the findings are listed under [Findings](#findings). How it works, and
 
   Both need one `git` audit sink; `promote status` without `--deployed` reads nothing.
 - `strata version show NAME` lists a document's pins and the deployments that list it.
+- `strata version digest NAME` prints the document's digest (see "Digest").
+
+### Digest
+
+`strata version digest NAME` prints one value for the pins a document chooses, `sha256:` and 64 hex digits. A
+pipeline captures it with `--quiet`, which prints the digest alone; `--output json` gives the name, the path and
+the digest. A build record can state it, so the evidence names exactly which document a build used.
+
+```text
+$ strata version digest datahub-20260930-8 --quiet
+sha256:7be1cbd71800e44b06a5adc2666ad9a508f771ec59571f76d4f81d2b15d084a3
+```
+
+- **What changes it:** `meta.name`, and each pin's category, target and `version`. Adding, removing or changing a
+  pin changes it.
+- **What does not:** a pin's `status`, `reason`, `available` and `reviewed`, `spec.description`, `spec.promotion`,
+  comments, key order, quoting, line endings, the `target: 1.2` shorthand against `{version: 1.2}`, and an empty
+  category against an absent one. These explain or place a document; they do not choose a value.
+- **How it is computed:** the SHA-256 of `{"name": NAME, "pins": {CATEGORY: {TARGET: VERSION}}}` in the RFC 8785
+  canonical JSON form (keys sorted, no whitespace). The scheme does not change between strata versions: a digest
+  stated today still matches the same document later.
 
 ### No `spec.workspace`
 

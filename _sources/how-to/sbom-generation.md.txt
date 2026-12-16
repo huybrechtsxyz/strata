@@ -24,6 +24,7 @@ what it contains, how strata and other tools use it, and how to add a collector.
 | `helm`      | Chart modules (`chart_name`/`chart_version`, the repository or the remote's URL), every rendered `Chart.yaml` and its `dependencies[]` |
 | `chart-image` | The images each chart deploys, from `helm template`; off with `sbom.render_charts: false`                                        |
 | `terraform` | `required_providers {}` and `module "x" {}` blocks in every rendered `*.tf`, and each root module's `.terraform.lock.hcl`              |
+| `ansible`   | The `collections` and `roles` in each Ansible provisioner's `requirements` file                                                       |
 
 Versions are the deployed ones: `kind: version` pins and `--pin` are applied first. The SBOM is
 validated against the CycloneDX schema before it is written, and is not written in a dry run.
@@ -119,6 +120,12 @@ providers end up without a version (no lock file, or one that does not lock them
 the build. To make it fail, set the workspace's
 [`provisioner_lock_policy`](../config/workspace.md#provisioner-lock-policy).
 
+Ansible collections and roles are listed at the version their `requirements` file pins, e.g.
+`pkg:ansible/community/general@9.0.0` (`version: 9.0.0` or `==9.0.0`); a role's purl ends in
+`?type=role`. A range (`>=9.0.0,<10.0.0`) is listed without a version and kept in
+`strata:version-constraint`. A collection or role taken from a URL or a Git repository is listed as
+`pkg:generic/<name>` with its `download_url`. Pin exact versions to have them scanned.
+
 ## How strata uses it
 
 | Feature                                      | What it does with `sbom.json`                                                                  |
@@ -145,7 +152,6 @@ curl -X POST "$DTRACK_URL/api/v1/bom" -H "X-Api-Key: $DTRACK_API_KEY" \
 ## Not covered
 
 - Application lockfiles (`requirements.txt`, `package-lock.json`, `go.sum`, ...).
-- Ansible collections.
 - The version a Terraform module range resolves to: a registry module whose `version` is a range
   (`~> 5.0`) is listed without a version and with the range in `strata:version-constraint`. Pin
   an exact version (`version = "5.0.0"`) to have it scanned.

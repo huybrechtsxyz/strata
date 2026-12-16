@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Version (kind: version) &mdash; strata 2.18.1 documentation</title>
+  <title>Version (kind: version) &mdash; strata 2.19.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=fba2d065"></script>
+      <script src="../_static/documentation_options.js?v=2e0f1e25"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -54,6 +54,7 @@
 <p class="caption" role="heading"><span class="caption-text">How-To Guides:</span></p>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/aikido-safe-chain.html">How To: Install strata in a pipeline that uses Aikido Safe Chain</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/ansible-provisioner.html">How To: Run an Ansible Playbook as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">ansible</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/azure-certificates.html">How To: Get a TLS Certificate onto an Azure Application Gateway / WAF</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/azure-private-dns-zones.html">How To: Model Azure Private DNS Zones (VNet Links + Externally-Owned Zones)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/catch-secrets-declared-as-variables.html">How To: Catch secrets declared as variables</a></li>
@@ -99,6 +100,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#schema">Schema</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#example">Example</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#several-documents-per-deployment">Several documents per deployment</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#digest">Digest</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#no-spec-workspace">No <code class="docutils literal notranslate"><span class="pre">spec.workspace</span></code></a></li>
 </ul>
 </li>
@@ -300,7 +302,28 @@ deployed, is unknown or destroyed.</p></li>
 <p>Both need one <code class="docutils literal notranslate"><span class="pre">git</span></code> audit sink; <code class="docutils literal notranslate"><span class="pre">promote</span> <span class="pre">status</span></code> without <code class="docutils literal notranslate"><span class="pre">--deployed</span></code> reads nothing.</p>
 </li>
 <li><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span> <span class="pre">show</span> <span class="pre">NAME</span></code> lists a document’s pins and the deployments that list it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span> <span class="pre">digest</span> <span class="pre">NAME</span></code> prints the document’s digest (see “Digest”).</p></li>
 </ul>
+<section id="digest">
+<h3>Digest<a class="headerlink" href="#digest" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span> <span class="pre">digest</span> <span class="pre">NAME</span></code> prints one value for the pins a document chooses, <code class="docutils literal notranslate"><span class="pre">sha256:</span></code> and 64 hex digits. A
+pipeline captures it with <code class="docutils literal notranslate"><span class="pre">--quiet</span></code>, which prints the digest alone; <code class="docutils literal notranslate"><span class="pre">--output</span> <span class="pre">json</span></code> gives the name, the path and
+the digest. A build record can state it, so the evidence names exactly which document a build used.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>$ strata version digest datahub-20260930-8 --quiet
+sha256:7be1cbd71800e44b06a5adc2666ad9a508f771ec59571f76d4f81d2b15d084a3
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>What changes it:</strong> <code class="docutils literal notranslate"><span class="pre">meta.name</span></code>, and each pin’s category, target and <code class="docutils literal notranslate"><span class="pre">version</span></code>. Adding, removing or changing a
+pin changes it.</p></li>
+<li><p><strong>What does not:</strong> a pin’s <code class="docutils literal notranslate"><span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">reason</span></code>, <code class="docutils literal notranslate"><span class="pre">available</span></code> and <code class="docutils literal notranslate"><span class="pre">reviewed</span></code>, <code class="docutils literal notranslate"><span class="pre">spec.description</span></code>, <code class="docutils literal notranslate"><span class="pre">spec.promotion</span></code>,
+comments, key order, quoting, line endings, the <code class="docutils literal notranslate"><span class="pre">target:</span> <span class="pre">1.2</span></code> shorthand against <code class="docutils literal notranslate"><span class="pre">{version:</span> <span class="pre">1.2}</span></code>, and an empty
+category against an absent one. These explain or place a document; they do not choose a value.</p></li>
+<li><p><strong>How it is computed:</strong> the SHA-256 of <code class="docutils literal notranslate"><span class="pre">{&quot;name&quot;:</span> <span class="pre">NAME,</span> <span class="pre">&quot;pins&quot;:</span> <span class="pre">{CATEGORY:</span> <span class="pre">{TARGET:</span> <span class="pre">VERSION}}}</span></code> in the RFC 8785
+canonical JSON form (keys sorted, no whitespace). The scheme does not change between strata versions: a digest
+stated today still matches the same document later.</p></li>
+</ul>
+</section>
 <section id="no-spec-workspace">
 <span id="no-specworkspace"></span><h3>No <code class="docutils literal notranslate"><span class="pre">spec.workspace</span></code><a class="headerlink" href="#no-spec-workspace" title="Link to this heading"></a></h3>
 <p>A version document names no workspace: the deployments that list it decide where it applies, so one document can

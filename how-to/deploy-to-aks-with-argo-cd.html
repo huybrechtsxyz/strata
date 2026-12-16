@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How To: Deploy to AKS with Argo CD &mdash; strata 2.18.1 documentation</title>
+  <title>How To: Deploy to AKS with Argo CD &mdash; strata 2.19.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=fba2d065"></script>
+      <script src="../_static/documentation_options.js?v=2e0f1e25"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -54,6 +54,7 @@
 <p class="caption" role="heading"><span class="caption-text">How-To Guides:</span></p>
 <ul class="current">
 <li class="toctree-l1"><a class="reference internal" href="aikido-safe-chain.html">How To: Install strata in a pipeline that uses Aikido Safe Chain</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ansible-provisioner.html">How To: Run an Ansible Playbook as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">ansible</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="azure-certificates.html">How To: Get a TLS Certificate onto an Azure Application Gateway / WAF</a></li>
 <li class="toctree-l1"><a class="reference internal" href="azure-private-dns-zones.html">How To: Model Azure Private DNS Zones (VNet Links + Externally-Owned Zones)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="catch-secrets-declared-as-variables.html">How To: Catch secrets declared as variables</a></li>
@@ -383,6 +384,11 @@ deployment, at the place that mirrors the deployment’s own:</p>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">config</span>
 <span class="w">      </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ansible</span>
 <span class="w">      </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">source_path</span><span class="p">:</span><span class="w"> </span><span class="nv">ansible</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">ansible</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">playbook</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">site.yml</span>
+<span class="w">        </span><span class="nt">hosts</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">vm</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="s">"${output:infra.vm_private_ip}"</span><span class="p p-Indicator">,</span><span class="nt"> vars</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">ansible_user</span><span class="p">:</span><span class="w"> </span><span class="nv">azureuser</span><span class="p p-Indicator">,</span><span class="nt"> ansible_become</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}}</span>
+<span class="w">        </span><span class="nt">ssh</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">private_key</span><span class="p">:</span><span class="w"> </span><span class="s">"${secret:VM_SSH_KEY}"</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="nt">execution</span><span class="p">:</span>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="nv">infra</span><span class="p p-Indicator">,</span><span class="nt"> provisioner</span><span class="p">:</span><span class="w"> </span><span class="nv">infra</span><span class="p p-Indicator">,</span><span class="nt"> scope</span><span class="p">:</span><span class="w"> </span><span class="nv">infra</span><span class="p p-Indicator">,</span><span class="nt"> resources</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">keyvault</span><span class="p p-Indicator">]}</span>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="nv">apps</span><span class="p p-Indicator">,</span><span class="nt"> provisioner</span><span class="p">:</span><span class="w"> </span><span class="nv">apps</span><span class="p p-Indicator">,</span><span class="nt"> depends_on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">infra</span><span class="p p-Indicator">],</span><span class="nt"> namespaces</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">api</span><span class="p p-Indicator">]}</span>

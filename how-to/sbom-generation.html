@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How To: Use the SBOM (CycloneDX) &mdash; strata 2.18.1 documentation</title>
+  <title>How To: Use the SBOM (CycloneDX) &mdash; strata 2.19.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=fba2d065"></script>
+      <script src="../_static/documentation_options.js?v=2e0f1e25"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -54,6 +54,7 @@
 <p class="caption" role="heading"><span class="caption-text">How-To Guides:</span></p>
 <ul class="current">
 <li class="toctree-l1"><a class="reference internal" href="aikido-safe-chain.html">How To: Install strata in a pipeline that uses Aikido Safe Chain</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ansible-provisioner.html">How To: Run an Ansible Playbook as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">ansible</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="azure-certificates.html">How To: Get a TLS Certificate onto an Azure Application Gateway / WAF</a></li>
 <li class="toctree-l1"><a class="reference internal" href="azure-private-dns-zones.html">How To: Model Azure Private DNS Zones (VNet Links + Externally-Owned Zones)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="catch-secrets-declared-as-variables.html">How To: Catch secrets declared as variables</a></li>
@@ -187,6 +188,9 @@ the same deployment can be diffed component by component:</p></li>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">terraform</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">required_providers</span> <span class="pre">{}</span></code> and <code class="docutils literal notranslate"><span class="pre">module</span> <span class="pre">&quot;x&quot;</span> <span class="pre">{}</span></code> blocks in every rendered <code class="docutils literal notranslate"><span class="pre">*.tf</span></code>, and each root module’s <code class="docutils literal notranslate"><span class="pre">.terraform.lock.hcl</span></code></p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ansible</span></code></p></td>
+<td><p>The <code class="docutils literal notranslate"><span class="pre">collections</span></code> and <code class="docutils literal notranslate"><span class="pre">roles</span></code> in each Ansible provisioner’s <code class="docutils literal notranslate"><span class="pre">requirements</span></code> file</p></td>
+</tr>
 </tbody>
 </table>
 <p>Versions are the deployed ones: <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">version</span></code> pins and <code class="docutils literal notranslate"><span class="pre">--pin</span></code> are applied first. The SBOM is
@@ -281,6 +285,11 @@ cannot check it. The <code class="docutils literal notranslate"><span class="pre
 providers end up without a version (no lock file, or one that does not lock them); it never fails
 the build. To make it fail, set the workspace’s
 <a class="reference internal" href="../config/workspace.html#provisioner-lock-policy"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">provisioner_lock_policy</span></code></span></a>.</p>
+<p>Ansible collections and roles are listed at the version their <code class="docutils literal notranslate"><span class="pre">requirements</span></code> file pins, e.g.
+<code class="docutils literal notranslate"><span class="pre">pkg:ansible/community/general&#64;9.0.0</span></code> (<code class="docutils literal notranslate"><span class="pre">version:</span> <span class="pre">9.0.0</span></code> or <code class="docutils literal notranslate"><span class="pre">==9.0.0</span></code>); a role’s purl ends in
+<code class="docutils literal notranslate"><span class="pre">?type=role</span></code>. A range (<code class="docutils literal notranslate"><span class="pre">&gt;=9.0.0,&lt;10.0.0</span></code>) is listed without a version and kept in
+<code class="docutils literal notranslate"><span class="pre">strata:version-constraint</span></code>. A collection or role taken from a URL or a Git repository is listed as
+<code class="docutils literal notranslate"><span class="pre">pkg:generic/&lt;name&gt;</span></code> with its <code class="docutils literal notranslate"><span class="pre">download_url</span></code>. Pin exact versions to have them scanned.</p>
 </section>
 <section id="how-strata-uses-it">
 <h2>How strata uses it<a class="headerlink" href="#how-strata-uses-it" title="Link to this heading"></a></h2>
@@ -322,7 +331,6 @@ curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </spa
 <h2>Not covered<a class="headerlink" href="#not-covered" title="Link to this heading"></a></h2>
 <ul class="simple">
 <li><p>Application lockfiles (<code class="docutils literal notranslate"><span class="pre">requirements.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">package-lock.json</span></code>, <code class="docutils literal notranslate"><span class="pre">go.sum</span></code>, …).</p></li>
-<li><p>Ansible collections.</p></li>
 <li><p>The version a Terraform module range resolves to: a registry module whose <code class="docutils literal notranslate"><span class="pre">version</span></code> is a range
 (<code class="docutils literal notranslate"><span class="pre">~&gt;</span> <span class="pre">5.0</span></code>) is listed without a version and with the range in <code class="docutils literal notranslate"><span class="pre">strata:version-constraint</span></code>. Pin
 an exact version (<code class="docutils literal notranslate"><span class="pre">version</span> <span class="pre">=</span> <span class="pre">&quot;5.0.0&quot;</span></code>) to have it scanned.</p></li>

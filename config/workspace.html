@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Workspace (kind: workspace) &mdash; strata 2.18.1 documentation</title>
+  <title>Workspace (kind: workspace) &mdash; strata 2.19.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=fba2d065"></script>
+      <script src="../_static/documentation_options.js?v=2e0f1e25"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -54,6 +54,7 @@
 <p class="caption" role="heading"><span class="caption-text">How-To Guides:</span></p>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/aikido-safe-chain.html">How To: Install strata in a pipeline that uses Aikido Safe Chain</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/ansible-provisioner.html">How To: Run an Ansible Playbook as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">ansible</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/azure-certificates.html">How To: Get a TLS Certificate onto an Azure Application Gateway / WAF</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/azure-private-dns-zones.html">How To: Model Azure Private DNS Zones (VNet Links + Externally-Owned Zones)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/catch-secrets-declared-as-variables.html">How To: Catch secrets declared as variables</a></li>
@@ -99,6 +100,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#output-template">Output template</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#script-provisioner">Script provisioner</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#ansible-provisioner">Ansible provisioner</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#output-store">Output store</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#image-tag-policy">Image tag policy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#provisioner-lock-policy">Provisioner lock policy</a></li>
@@ -193,8 +195,9 @@ provisioner code or an IPAM chooses the address at deploy), and optional <code c
 “Topology grouping” below. Inline since ADR-0028 (reverted from a standalone <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">topology</span></code>
 document, ADR-0011) — not a list of names.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">spec.provisioners[]</span></code> — tool definitions (<code class="docutils literal notranslate"><span class="pre">ProvisionerModel</span></code>): <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">tool</span></code> (terraform, opentofu,
-helm, compose, script, …; see “OpenTofu” below), <code class="docutils literal notranslate"><span class="pre">source</span></code>, <code class="docutils literal notranslate"><span class="pre">backend</span></code> (terraform and opentofu only),
-<code class="docutils literal notranslate"><span class="pre">properties</span></code> (ansible only),
+helm, compose, script, ansible, …; see “OpenTofu” below), <code class="docutils literal notranslate"><span class="pre">source</span></code>, <code class="docutils literal notranslate"><span class="pre">backend</span></code> (terraform and opentofu only),
+<code class="docutils literal notranslate"><span class="pre">ansible</span></code> (ansible only, see “Ansible provisioner” below; <code class="docutils literal notranslate"><span class="pre">properties</span></code> is its deprecated predecessor:
+it validates with a warning, but <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> refuses a step whose provisioner sets only it),
 <code class="docutils literal notranslate"><span class="pre">script</span></code> (script only, see “Script provisioner” below),
 <code class="docutils literal notranslate"><span class="pre">integration</span></code> (which <a class="reference internal" href="integration.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">integration</span></code></span></a> document supplies version/auth), <code class="docutils literal notranslate"><span class="pre">output</span></code>
 (Jinja2 template escape hatch)</p></li>
@@ -560,6 +563,140 @@ appended to <code class="docutils literal notranslate"><span class="pre">args</s
 </ul>
 <p>A worked example, with the script, is in <a class="reference internal" href="../how-to/script-provisioner.html"><span class="std std-doc">how-to/script-provisioner.md</span></a>.
 The design is in <span class="xref myst">script-provisioner.md</span>.</p>
+</section>
+<section id="ansible-provisioner">
+<h2>Ansible provisioner<a class="headerlink" href="#ansible-provisioner" title="Link to this heading"></a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">ansible</span></code> runs the team’s own playbook with <code class="docutils literal notranslate"><span class="pre">ansible-playbook</span></code>. Strata never writes or changes the playbook: it
+supplies the inventory, the values and the credentials, and runs the source’s own <code class="docutils literal notranslate"><span class="pre">ansible.cfg</span></code> and
+<code class="docutils literal notranslate"><span class="pre">requirements.yml</span></code>. <code class="docutils literal notranslate"><span class="pre">ansible</span></code> is required for this tool and rejected for any other built-in one. The decisions are
+<span class="xref myst">ADR-0070</span> and
+<span class="xref myst">ADR-0071</span>; the design is
+<span class="xref myst">ansible-integration.md</span>.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">provisioners</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">hearth_config</span>
+<span class="w">    </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ansible</span>
+<span class="w">    </span><span class="nt">source</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">source_path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deploy/ansible-hearth</span>
+<span class="w">    </span><span class="nt">ansible</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">playbook</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">hearth-config.yml</span>
+<span class="w">      </span><span class="nt">requirements</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">requirements.yml</span>
+<span class="w">      </span><span class="nt">hosts</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">hearth</span><span class="p">:</span><span class="w">                                  </span><span class="c1"># a resource the step targets</span>
+<span class="w">          </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${output:infrastructure.hearth_public_ip}</span>
+<span class="w">          </span><span class="nt">vars</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">ansible_user</span><span class="p">:</span><span class="w"> </span><span class="nv">root</span><span class="p p-Indicator">}</span>
+<span class="w">        </span><span class="nt">agents</span><span class="p">:</span><span class="w">                                  </span><span class="c1"># a map or list output: one host per entry</span>
+<span class="w">          </span><span class="nt">addresses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${output:infrastructure.agent_ips}</span>
+<span class="w">          </span><span class="nt">vars</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">ansible_user</span><span class="p">:</span><span class="w"> </span><span class="nv">adoagent</span><span class="p p-Indicator">,</span><span class="nt"> ansible_become</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">ssh</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">private_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${secret:HETZNER_PRIVATE_KEY}</span>
+<span class="w">        </span><span class="nt">known_hosts</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${output:infrastructure.known_hosts}</span>
+<span class="w">      </span><span class="nt">vars</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">borg_passphrase</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${secret:BORG_PASSPHRASE}</span>
+<span class="w">        </span><span class="nt">retention_days</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">14</span>
+<span class="w">      </span><span class="nt">tags</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">config</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>What it does</p></th>
+<th class="head"><p>When unset</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">playbook</span></code></p></td>
+<td><p>The playbook, relative to <code class="docutils literal notranslate"><span class="pre">source.source_path</span></code></p></td>
+<td><p>required</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">target</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">hosts</span></code>: the step’s target resources are the inventory. <code class="docutils literal notranslate"><span class="pre">local</span></code>: <code class="docutils literal notranslate"><span class="pre">localhost</span></code> only, for playbooks that use an API. <code class="docutils literal notranslate"><span class="pre">kube</span></code>: <code class="docutils literal notranslate"><span class="pre">localhost</span></code>, against the deployment’s <code class="docutils literal notranslate"><span class="pre">kube_context</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">hosts</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">hosts</span></code></p></td>
+<td><p>Per target resource: <code class="docutils literal notranslate"><span class="pre">address</span></code> (one host) or <code class="docutils literal notranslate"><span class="pre">addresses</span></code> (a JSON map or list), and host <code class="docutils literal notranslate"><span class="pre">vars</span></code></p></td>
+<td><p>required with <code class="docutils literal notranslate"><span class="pre">target:</span> <span class="pre">hosts</span></code>, unless <code class="docutils literal notranslate"><span class="pre">inventory</span></code> is set</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">inventory</span></code></p></td>
+<td><p>The source’s own inventory file or inventory plugin configuration, instead of <code class="docutils literal notranslate"><span class="pre">hosts</span></code></p></td>
+<td><p>strata writes the inventory</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ssh.private_key</span></code></p></td>
+<td><p>The SSH key, passed as <code class="docutils literal notranslate"><span class="pre">--private-key</span></code></p></td>
+<td><p>the control node’s own SSH setup (agent, <code class="docutils literal notranslate"><span class="pre">~/.ssh</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ssh.known_hosts</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">known_hosts</span></code> lines; host keys are checked strictly against them</p></td>
+<td><p>a new host’s key is accepted once, a changed key fails</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vars</span></code></p></td>
+<td><p>The variables the playbook receives, and the only way a secret reaches it</p></td>
+<td><p>the playbook gets only the <code class="docutils literal notranslate"><span class="pre">strata</span></code> payload</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">requirements</span></code></p></td>
+<td><p>Collections and roles installed into a cache in the build directory before the run</p></td>
+<td><p>nothing is installed</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tags</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">--tags</span></code></p></td>
+<td><p>every task runs</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">check</span></code></p></td>
+<td><p>A preview (<code class="docutils literal notranslate"><span class="pre">--dry-run</span></code>, <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">plan</span></code>) runs <code class="docutils literal notranslate"><span class="pre">--check</span> <span class="pre">--diff</span></code></p></td>
+<td><p>a preview prints <code class="docutils literal notranslate"><span class="pre">would</span> <span class="pre">run:</span> <span class="pre">...</span></code> and executes nothing</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">destroy_playbook</span></code></p></td>
+<td><p>The playbook <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">destroy</span> <span class="pre">--force</span></code> runs</p></td>
+<td><p>the step cannot be destroyed</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Inventory.</strong> With <code class="docutils literal notranslate"><span class="pre">target:</span> <span class="pre">hosts</span></code>, each resource the step targets (<code class="docutils literal notranslate"><span class="pre">resources</span></code>, or through <code class="docutils literal notranslate"><span class="pre">topologies</span></code>) is a host
+named after the resource, in a group per topology that holds it (<code class="docutils literal notranslate"><span class="pre">-</span></code> becomes <code class="docutils literal notranslate"><span class="pre">_</span></code> in group names). <code class="docutils literal notranslate"><span class="pre">addresses</span></code>
+expands into hosts named <code class="docutils literal notranslate"><span class="pre">&lt;resource&gt;_&lt;key&gt;</span></code> (a list: <code class="docutils literal notranslate"><span class="pre">&lt;resource&gt;_&lt;index&gt;</span></code>), also in a group named after the
+resource. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> reports a targeted resource with no <code class="docutils literal notranslate"><span class="pre">hosts</span></code> entry (<code class="docutils literal notranslate"><span class="pre">ansible_host_missing</span></code>), a <code class="docutils literal notranslate"><span class="pre">hosts</span></code>
+entry for a resource the workspace does not have (<code class="docutils literal notranslate"><span class="pre">ansible_host_unknown</span></code>) or that no step targets
+(<code class="docutils literal notranslate"><span class="pre">ansible_host_unused</span></code>), and a step that targets no resource (<code class="docutils literal notranslate"><span class="pre">ansible_step_without_hosts</span></code>). Two hosts with one name
+(resource <code class="docutils literal notranslate"><span class="pre">web_0</span></code> beside <code class="docutils literal notranslate"><span class="pre">web</span></code>’s first address), or a host and a group with one name, fail the step before it runs.</p>
+<p><strong>Values.</strong> The playbook gets two sets of variables with <code class="docutils literal notranslate"><span class="pre">-e</span></code>:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">strata</span></code>, the same platform model Terraform gets, with the step’s non-secret values resolved: <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> writes
+it to <code class="docutils literal notranslate"><span class="pre">strata.auto.json</span></code> beside the playbook, and <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> rewrites it. A secret-backed field holds the
+placeholder <code class="docutils literal notranslate"><span class="pre">__strata_secret__:&lt;path&gt;</span></code>, never the secret.</p></li>
+<li><p>The declared <code class="docutils literal notranslate"><span class="pre">vars</span></code>, after it, so a declared value wins. A literal keeps its YAML type; a string with value tokens
+is resolved to a string. <code class="docutils literal notranslate"><span class="pre">strata</span></code> is reserved, and so are <code class="docutils literal notranslate"><span class="pre">ansible_ssh_args</span></code>, <code class="docutils literal notranslate"><span class="pre">ansible_host_key_checking</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ansible_ssh_host_key_checking</span></code> and <code class="docutils literal notranslate"><span class="pre">ansible_paramiko_host_key_checking</span></code> (here and in host <code class="docutils literal notranslate"><span class="pre">vars</span></code>): they would
+turn off host-key checking.</p></li>
+</ul>
+<p>A resolved value is passed as text, never as a template: every string in <code class="docutils literal notranslate"><span class="pre">strata</span></code>, and every string that held a value
+token, is tagged <code class="docutils literal notranslate"><span class="pre">!unsafe</span></code>, so a <code class="docutils literal notranslate"><span class="pre">{{</span></code> in a secret or an output cannot run a lookup on the control node. A literal you
+write in <code class="docutils literal notranslate"><span class="pre">vars</span></code> keeps its Jinja (<code class="docutils literal notranslate"><span class="pre">&quot;{{</span> <span class="pre">inventory_hostname</span> <span class="pre">}}&quot;</span></code>); a string that mixes a token with Jinja does not.</p>
+<p>The inventory, the <code class="docutils literal notranslate"><span class="pre">vars</span></code>, the platform model, the key and the <code class="docutils literal notranslate"><span class="pre">known_hosts</span></code> lines are written as private files to a
+directory only the deploying user can read, outside the build tree, and removed after the run. No value goes
+through the environment or the command line.</p>
+<p><strong>Host keys</strong> are always checked. Strata puts its options first in <code class="docutils literal notranslate"><span class="pre">ANSIBLE_SSH_ARGS</span></code>, before the <code class="docutils literal notranslate"><span class="pre">ssh_args</span></code> of the
+source’s <code class="docutils literal notranslate"><span class="pre">ansible.cfg</span></code>; ssh keeps the first value of an option, so neither <code class="docutils literal notranslate"><span class="pre">host_key_checking</span> <span class="pre">=</span> <span class="pre">False</span></code> nor a host’s
+<code class="docutils literal notranslate"><span class="pre">ansible_ssh_common_args</span></code> turns checking off. Without <code class="docutils literal notranslate"><span class="pre">ssh.known_hosts</span></code> the known-hosts files are pinned too
+(<code class="docutils literal notranslate"><span class="pre">~/.ssh/known_hosts</span></code> and <code class="docutils literal notranslate"><span class="pre">/etc/ssh/ssh_known_hosts</span></code>), so <code class="docutils literal notranslate"><span class="pre">UserKnownHostsFile=/dev/null</span></code> cannot make every key new.
+The <code class="docutils literal notranslate"><span class="pre">paramiko</span></code> connection checks against <code class="docutils literal notranslate"><span class="pre">~/.ssh/known_hosts</span></code> only; it does not read <code class="docutils literal notranslate"><span class="pre">ssh.known_hosts</span></code>. Connection settings such as a jump host
+(<code class="docutils literal notranslate"><span class="pre">ansible_ssh_common_args</span></code>), a non-root user with <code class="docutils literal notranslate"><span class="pre">ansible_become</span></code>, or Windows (<code class="docutils literal notranslate"><span class="pre">ansible_connection:</span> <span class="pre">winrm</span></code> with
+<code class="docutils literal notranslate"><span class="pre">ansible_password:</span> <span class="pre">${secret:...}</span></code>) are host <code class="docutils literal notranslate"><span class="pre">vars</span></code>.</p>
+<p><strong>API targets.</strong> With <code class="docutils literal notranslate"><span class="pre">target:</span> <span class="pre">local</span></code> or <code class="docutils literal notranslate"><span class="pre">target:</span> <span class="pre">kube</span></code> the playbook runs against <code class="docutils literal notranslate"><span class="pre">localhost</span></code>, for collections that
+work through an API. <code class="docutils literal notranslate"><span class="pre">local</span></code> is for a cloud API (<code class="docutils literal notranslate"><span class="pre">azure.azcollection</span></code>): it gets no Kubernetes context and needs no
+kubeconfig. <code class="docutils literal notranslate"><span class="pre">kube</span></code> is for the deployment’s cluster (<code class="docutils literal notranslate"><span class="pre">kubernetes.core</span></code>): its <code class="docutils literal notranslate"><span class="pre">kube_context</span></code> reaches the playbook as
+<code class="docutils literal notranslate"><span class="pre">K8S_AUTH_CONTEXT</span></code>, <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> checks the context is in the kubeconfig before any step, and a deployment that
+names no <code class="docutils literal notranslate"><span class="pre">kube_context</span></code> is an error in <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> and <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> (<code class="docutils literal notranslate"><span class="pre">ansible_kube_context_unset</span></code>). Cloud
+credentials come from the pipeline’s own sign-in (<code class="docutils literal notranslate"><span class="pre">az</span> <span class="pre">login</span></code>, a federated identity), not from strata.</p>
+<p><strong>Outputs.</strong> A playbook passes values to later steps by writing a JSON object to the file named by
+<code class="docutils literal notranslate"><span class="pre">STRATA_OUTPUT_FILE</span></code>, as a script does; <code class="docutils literal notranslate"><span class="pre">_sensitive</span></code> lists the keys never recorded. <code class="docutils literal notranslate"><span class="pre">STRATA_PHASE</span></code> is <code class="docutils literal notranslate"><span class="pre">plan</span></code>, <code class="docutils literal notranslate"><span class="pre">apply</span></code>
+or <code class="docutils literal notranslate"><span class="pre">destroy</span></code>. A sensitive output is not kept: a secret the playbook creates and that must be kept goes to a secret
+store. Mark tasks that handle such secrets <code class="docutils literal notranslate"><span class="pre">no_log</span></code>, and templates that contain them <code class="docutils literal notranslate"><span class="pre">diff:</span> <span class="pre">false</span></code>: strata masks the
+secrets it resolved in the log, not secrets created on the host.</p>
+<p><strong>Where it runs.</strong> <code class="docutils literal notranslate"><span class="pre">ansible-playbook</span></code> does not run on Windows; the integration is unavailable there. The control node
+must reach the hosts: run the step from an agent inside their network, or set a jump host. A step run on its own
+(<code class="docutils literal notranslate"><span class="pre">--stage</span></code>) reads host addresses from the workspace’s <code class="docutils literal notranslate"><span class="pre">output_store</span></code>. The default timeouts are an hour per run and
+15 minutes for <code class="docutils literal notranslate"><span class="pre">requirements</span></code>; a stage’s <code class="docutils literal notranslate"><span class="pre">timeouts</span></code> override them.</p>
+<p><code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">apply</span></code> refuses an Ansible step: it writes no saved plan. Use <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code>. A worked example is in
+<a class="reference internal" href="../how-to/ansible-provisioner.html"><span class="std std-doc">how-to/ansible-provisioner.md</span></a>.</p>
 </section>
 <section id="output-store">
 <h2>Output store<a class="headerlink" href="#output-store" title="Link to this heading"></a></h2>
