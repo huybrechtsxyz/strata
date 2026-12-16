@@ -364,7 +364,8 @@ The design is in [script-provisioner.md](../design/script-provisioner.md).
 supplies the inventory, the values and the credentials, and runs the source's own `ansible.cfg` and
 `requirements.yml`. `ansible` is required for this tool and rejected for any other built-in one. The decisions are
 [ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md) and
-[ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md).
+[ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md); the design is
+[ansible-integration.md](../design/ansible-integration.md).
 
 ```yaml
 provisioners:

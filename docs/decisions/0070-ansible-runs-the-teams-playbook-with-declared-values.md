@@ -9,7 +9,7 @@
   [ADR-0023](0023-build-output-rendering.md) (the sketched contract this replaces),
   [ADR-0035](0035-unified-terraform-projection.md) (the `strata` payload),
   [script-provisioner.md](../design/script-provisioner.md) (the integration this one follows),
-  `ansible-integration.md` (work doc)
+  [ansible-integration.md](../design/ansible-integration.md) (design)
 
 ## Context and Problem Statement
 

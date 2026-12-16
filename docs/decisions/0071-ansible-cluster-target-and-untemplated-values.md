@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-16
 - Related: [ADR-0070](0070-ansible-runs-the-teams-playbook-with-declared-values.md) (the contract this changes),
-  `ansible-integration.md` (work doc, open question 12 and the P5 review)
+  [ansible-integration.md](../design/ansible-integration.md) (design)
 
 ## Context and Problem Statement
 

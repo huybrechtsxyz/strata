@@ -12,7 +12,8 @@ SSH key, and runs `ansible-playbook`. This guide covers the four cases most team
 
 The fields are in [workspace.md](../config/workspace.md#ansible-provisioner); the decisions are
 [ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md) and
-[ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md).
+[ADR-0071](../decisions/0071-ansible-cluster-target-and-untemplated-values.md); the design is
+[ansible-integration.md](../design/ansible-integration.md).
 
 Ansible runs on a Linux control node: a Linux pipeline agent, a container, or WSL. `strata integration check`
 reports it unavailable on Windows.
