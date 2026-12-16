@@ -23,7 +23,8 @@ from strata.models.workspace_model import WorkspaceMetaModel, WorkspaceModel, Wo
 
 
 def _provisioner(name: str, *, tool: str = "terraform") -> ProvisionerModel:
-    return ProvisionerModel(name=name, tool=tool, source=SourceModel(source_path=name))
+    ansible = {"playbook": "site.yml", "target": "local"} if tool == "ansible" else None
+    return ProvisionerModel(name=name, tool=tool, source=SourceModel(source_path=name), ansible=ansible)
 
 
 def _step(name: str, provisioner: str, *, targets: list[str] | None = None) -> ProvisioningStepModel:

@@ -31,7 +31,12 @@ def _root(path: Path, *files: str, lock: str | None = None) -> Path:
 
 def _workspace(policy: dict | None = None, *, tools: dict[str, str] | None = None) -> WorkspaceModel:
     provisioners = [
-        {"name": name, "tool": tool, "source": {"source_path": f"src/{name}"}}
+        {
+            "name": name,
+            "tool": tool,
+            "source": {"source_path": f"src/{name}"},
+            **({"ansible": {"playbook": "site.yml", "target": "local"}} if tool == "ansible" else {}),
+        }
         for name, tool in (tools or {"infra": "terraform"}).items()
     ]
     spec: dict = {"providers": ["p"], "provisioners": provisioners}

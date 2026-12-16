@@ -850,11 +850,16 @@ def test_every_infra_integration_declares_a_resolved_value_delivery_mechanism():
     #: specific mechanisms applies.
     script_exception = {"ScriptIntegration"}
 
+    #: AnsibleIntegration (ADR-0070): its declared `ansible.vars` go into a private JSON file passed with
+    #: `-e @file`, and the strata payload into `strata.auto.json`. Neither a native per-key env var nor a
+    #: container render: a third mechanism, like script's, and permanent.
+    ansible_exception = {"AnsibleIntegration"}
+
     checked = _all_infra_integration_types()
     assert checked, "No real InfraIntegration subclasses found — the walk itself is broken."
 
     for cls in checked:
-        if cls.__name__ in gitops_exception or cls.__name__ in script_exception:
+        if cls.__name__ in gitops_exception | script_exception | ansible_exception:
             continue
         has_env_var_delivery = cls.ENV_VAR_PREFIX is not None
         has_container_delivery = Capability.CONTAINER in cls.CAPABILITIES
@@ -881,6 +886,7 @@ def test_every_infra_integration_type_is_a_known_real_integration():
         "HelmIntegration",
         "ComposeIntegration",
         "ScriptIntegration",
+        "AnsibleIntegration",
         "BaseGitOpsIntegration",
         "ArgoCDIntegration",
         "FluxIntegration",
@@ -983,7 +989,8 @@ def test_destroy_namespace_base_default_raises():
         _Bare().destroy_namespace(namespace, [], dry_run=False)
 
 
-def test_only_the_script_integration_cannot_destroy():
+def test_only_the_script_and_ansible_integrations_cannot_destroy_by_default():
+    """Both destroy only when the provisioner says how (`destroy_args`, `destroy_playbook`)."""
     from strata.integrations.registry import _KNOWN, get
 
     cannot = {
@@ -991,7 +998,7 @@ def test_only_the_script_integration_cannot_destroy():
         for integration_type in _KNOWN
         if isinstance(get(integration_type), InfraIntegration) and not get(integration_type).SUPPORTS_DESTROY
     }
-    assert cannot == {"script"}
+    assert cannot == {"script", "ansible"}
 
 
 def test_every_registered_class_is_compliant():

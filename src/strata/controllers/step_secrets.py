@@ -7,6 +7,8 @@ Worked out from the step's real input at deploy time, not from the YAML afterwar
 - A tool that takes the strata payload (`ENV_VAR_PREFIX`, Terraform and OpenTofu): tokens in the step's own
   payload, plus every secret whose key is a `variable` the root module declares. `deploy run` sets
   `TF_VAR_<key>` for every resolved value, and Terraform reads one only for a declared variable.
+- An Ansible step: tokens in `ansible.vars`, its hosts and its SSH settings. The payload file it also gets holds
+  sentinels, never a secret (ADR-0070).
 - A script: tokens in `script.args`, plus the keys `script.values` lists. Without `script.values`, `STRATA_VALUES`
   holds every resolved value, so the step counts as using every secret.
 - A GitOps step: tokens in the remote integration's authentication.
@@ -62,6 +64,8 @@ def step_secret_keys(
     if integration.ENV_VAR_PREFIX is not None:
         keys |= referenced_secret_keys(payload)
         keys |= read_declared_variables(path) & declared
+    if provisioner.ansible is not None:
+        keys |= referenced_secret_keys(provisioner.ansible.model_dump(mode="json", include={"hosts", "ssh", "vars"}))
     if provisioner.script is not None:
         keys |= referenced_secret_keys(list(provisioner.script.args or []))
         if provisioner.script.values is None:

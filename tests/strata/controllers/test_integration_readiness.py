@@ -55,7 +55,7 @@ def test_a_disabled_credential_holder_is_reported_disabled_not_as_a_holder():
 
 
 def test_an_unregistered_document_with_other_capabilities_is_a_problem():
-    readiness = assess_document(_doc("old", "ansible", ["infrastructure"])).readiness
+    readiness = assess_document(_doc("old", "bicep", ["infrastructure"])).readiness
     assert [p.code for p in readiness.problems] == ["integration_type_unregistered"]
     assert not readiness.registered
 

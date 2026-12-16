@@ -45,6 +45,7 @@ _KNOWN: dict[str, tuple[str, str]] = {
     "compose": ("strata.integrations.compose", "ComposeIntegration"),
     "helm": ("strata.integrations.helm", "HelmIntegration"),
     "script": ("strata.integrations.script", "ScriptIntegration"),
+    "ansible": ("strata.integrations.ansible", "AnsibleIntegration"),
     "argocd": ("strata.integrations.gitops", "ArgoCDIntegration"),
     "flux": ("strata.integrations.gitops", "FluxIntegration"),
     "webhook": ("strata.integrations.webhook", "WebhookIntegration"),
@@ -57,7 +58,7 @@ _KNOWN: dict[str, tuple[str, str]] = {
     "trivy": ("strata.integrations.cve_scanner", "TrivyIntegration"),
     "grype": ("strata.integrations.cve_scanner", "GrypeIntegration"),
     "checkov": ("strata.integrations.checkov", "CheckovIntegration"),
-    # ansible/git/bicep/vault/consul/etcd/bitwarden/flagsmith/cost/
+    # bicep/vault/consul/etcd/bitwarden/flagsmith/cost/
     # cve/splunk/syslog/identity as each gets a real v2 consumer (ADR-0021
     # Phase 7+).
 }
@@ -66,7 +67,6 @@ _KNOWN: dict[str, tuple[str, str]] = {
 #: type) reads differently from "not real" (a typo) in `get()`'s error.
 _KNOWN_V1_TYPES = frozenset(
     {
-        "ansible",
         "bicep",
         "vault",
         "consul",

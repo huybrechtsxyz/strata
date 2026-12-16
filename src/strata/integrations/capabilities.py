@@ -226,6 +226,13 @@ class InfraIntegration(Integration):
     #: (docs/design/deploy-command.md).
     TARGET_CONTEXT_FIELD: ClassVar[str | None] = None
 
+    @property
+    def target_context_field(self) -> str | None:
+        """The deployment field this bound instance deploys to: `TARGET_CONTEXT_FIELD`, unless the provisioner it is
+        bound to decides (an Ansible provisioner reaches a cluster only with `target: local`, ADR-0070). `deploy run`
+        reads this; `strata validate`, which has no instance, reads the class attribute."""
+        return self.TARGET_CONTEXT_FIELD
+
     @classmethod
     def target_context_env(cls, context: str) -> dict[str, str]:
         """The environment that makes every call of this tool use `context`; empty when the tool is never pinned."""

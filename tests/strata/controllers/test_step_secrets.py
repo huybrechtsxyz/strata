@@ -5,6 +5,7 @@ non-container step used, per delivery path."""
 from pathlib import Path
 
 from strata.controllers.step_secrets import step_secret_keys
+from strata.integrations.ansible import AnsibleIntegration
 from strata.integrations.script import ScriptIntegration
 from strata.integrations.terraform import TerraformIntegration
 from strata.models.provisioning_model import ProvisionerModel
@@ -29,6 +30,28 @@ def test_terraform_counts_payload_and_backend_tokens_and_declared_variables(tmp_
         payload={"resources": {"r1": {"tags": {"x": "${secret:A}"}}}},
     )
 
+    assert (keys, every) == ({"A", "B", "C"}, False)
+
+
+def test_an_ansible_step_uses_the_secrets_its_vars_hosts_and_ssh_name(tmp_path: Path):
+    """ADR-0070: declared values only; the payload file holds sentinels, never a secret."""
+    provisioner = _provisioner(
+        tool="ansible",
+        ansible={
+            "playbook": "site.yml",
+            "hosts": {"vm": {"address": "x", "vars": {"ansible_password": "${secret:B}"}}},
+            "ssh": {"private_key": "${secret:C}"},
+            "vars": {"passphrase": "${secret:A}", "plain": "x"},
+        },
+    )
+    keys, every = step_secret_keys(
+        provisioner=provisioner,
+        integration=AnsibleIntegration(),
+        path=tmp_path,
+        declared=_DECLARED,
+        root=tmp_path,
+        payload={"resources": {"r1": {"tags": {"x": "${secret:D}"}}}},
+    )
     assert (keys, every) == ({"A", "B", "C"}, False)
 
 

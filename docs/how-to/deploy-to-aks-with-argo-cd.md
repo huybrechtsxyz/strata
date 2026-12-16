@@ -250,6 +250,11 @@ spec:
     - name: config
       tool: ansible
       source: {source_path: ansible}
+      ansible:
+        playbook: site.yml
+        hosts:
+          vm: {address: "${output:infra.vm_private_ip}", vars: {ansible_user: azureuser, ansible_become: true}}
+        ssh: {private_key: "${secret:VM_SSH_KEY}"}
   execution:
     - {name: infra, provisioner: infra, scope: infra, resources: [keyvault]}
     - {name: apps, provisioner: apps, depends_on: [infra], namespaces: [api]}

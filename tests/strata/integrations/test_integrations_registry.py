@@ -32,7 +32,8 @@ def test_known_types_lists_built_ins_and_installed_plugins_sorted(monkeypatch):
     monkeypatch.setattr(registry, "entry_points", lambda group: [plugin])
     types = registry.known_types()
     assert types == sorted(types)
-    assert {"terraform", "aikido", "zz-plugin"} <= set(types) and "ansible" not in types
+    assert {"terraform", "aikido", "zz-plugin"} <= set(types) and "bicep" not in types
+    assert "ansible" in types
 
 
 def test_get_returns_an_instance_of_the_registered_class():

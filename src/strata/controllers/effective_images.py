@@ -58,6 +58,7 @@ from strata.models.version_model import VersionModel, pin_owner
 from strata.models.workspace_model import WorkspaceModel
 from strata.services.environment_service import merge_environment_models
 from strata.services.version_service import VersionService
+from strata.utils.builtin_types import ProvisionerType
 from strata.utils.sbom_file import component_properties
 from strata.utils.sbom_utils import (
     FOUND_IN_PROPERTY,
@@ -266,6 +267,7 @@ def _received_variable_keys(context: SolutionContext, workspace: WorkspaceModel 
     - a tool that takes the strata payload (`ENV_VAR_PREFIX`: Terraform and OpenTofu): every variable,
       through `strata.variables` and `TF_VAR_<key>`. The root module is not read, so a variable it does not declare
       still counts;
+    - Ansible: every variable, through `strata.variables` in the payload it gets as `-e` (ADR-0070);
     - a script without `script.values`: every variable (`STRATA_VALUES`); with it, the keys it lists;
     - an `output.template`: the `variables` keys it reads, or every variable when it reads them dynamically or
       cannot be read;
@@ -285,7 +287,7 @@ def _received_variable_keys(context: SolutionContext, workspace: WorkspaceModel 
             integration_class = get_integration_class(str(provisioner.tool))
         except IntegrationNotFoundError:
             return set(keys)
-        if integration_class.ENV_VAR_PREFIX is not None:
+        if integration_class.ENV_VAR_PREFIX is not None or provisioner.tool == ProvisionerType.ANSIBLE.value:
             return set(keys)
         if provisioner.script is not None:
             if provisioner.script.values is None:

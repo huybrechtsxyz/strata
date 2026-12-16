@@ -35,8 +35,9 @@ parameters.
   "Topology grouping" below. Inline since ADR-0028 (reverted from a standalone `kind: topology`
   document, ADR-0011) — not a list of names.
 - `spec.provisioners[]` — tool definitions (`ProvisionerModel`): `name`, `tool` (terraform, opentofu,
-  helm, compose, script, ...; see "OpenTofu" below), `source`, `backend` (terraform and opentofu only),
-  `properties` (ansible only),
+  helm, compose, script, ansible, ...; see "OpenTofu" below), `source`, `backend` (terraform and opentofu only),
+  `ansible` (ansible only, see "Ansible provisioner" below; `properties` is its deprecated predecessor:
+  it validates with a warning, but `deploy run` refuses a step whose provisioner sets only it),
   `script` (script only, see "Script provisioner" below),
   `integration` (which [`integration`](integration.md) document supplies version/auth), `output`
   (Jinja2 template escape hatch)
@@ -356,6 +357,102 @@ provisioners:
 
 A worked example, with the script, is in [how-to/script-provisioner.md](../how-to/script-provisioner.md).
 The design is in [script-provisioner.md](../design/script-provisioner.md).
+
+## Ansible provisioner
+
+`tool: ansible` runs the team's own playbook with `ansible-playbook`. Strata never writes or changes the playbook: it
+supplies the inventory, the values and the credentials, and runs the source's own `ansible.cfg` and
+`requirements.yml`. `ansible` is required for this tool and rejected for any other built-in one. The decision is
+[ADR-0070](../decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md).
+
+```yaml
+provisioners:
+  - name: hearth_config
+    tool: ansible
+    source:
+      source_path: deploy/ansible-hearth
+    ansible:
+      playbook: hearth-config.yml
+      requirements: requirements.yml
+      hosts:
+        hearth:                                  # a resource the step targets
+          address: ${output:infrastructure.hearth_public_ip}
+          vars: {ansible_user: root}
+        agents:                                  # a map or list output: one host per entry
+          addresses: ${output:infrastructure.agent_ips}
+          vars: {ansible_user: adoagent, ansible_become: true}
+      ssh:
+        private_key: ${secret:HETZNER_PRIVATE_KEY}
+        known_hosts: ${output:infrastructure.known_hosts}
+      vars:
+        borg_passphrase: ${secret:BORG_PASSPHRASE}
+        retention_days: 14
+      tags: [config]
+```
+
+| Field              | What it does                                                                                                   | When unset                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `playbook`         | The playbook, relative to `source.source_path`                                                                 | required                                                       |
+| `target`           | `hosts`: the step's target resources are the inventory. `local`: `localhost` only, for playbooks that use an API | `hosts`                                                        |
+| `hosts`            | Per target resource: `address` (one host) or `addresses` (a JSON map or list), and host `vars`                  | required with `target: hosts`, unless `inventory` is set        |
+| `inventory`        | The source's own inventory file or inventory plugin configuration, instead of `hosts`                          | strata writes the inventory                                    |
+| `ssh.private_key`  | The SSH key, passed as `--private-key`                                                                         | the control node's own SSH setup (agent, `~/.ssh`)             |
+| `ssh.known_hosts`  | `known_hosts` lines; host keys are checked strictly against them                                               | a new host's key is accepted once, a changed key fails          |
+| `vars`             | The variables the playbook receives, and the only way a secret reaches it                                      | the playbook gets only the `strata` payload                    |
+| `requirements`     | Collections and roles installed into a cache in the build directory before the run                             | nothing is installed                                           |
+| `tags`             | `--tags`                                                                                                       | every task runs                                                |
+| `check`            | A preview (`--dry-run`, `deploy plan`) runs `--check --diff`                                                   | a preview prints `would run: ...` and executes nothing          |
+| `destroy_playbook` | The playbook `deploy destroy --force` runs                                                                     | the step cannot be destroyed                                   |
+
+**Inventory.** With `target: hosts`, each resource the step targets (`resources`, or through `topologies`) is a host
+named after the resource, in a group per topology that holds it (`-` becomes `_` in group names). `addresses`
+expands into hosts named `<resource>_<key>` (a list: `<resource>_<index>`), also in a group named after the
+resource. `strata validate` reports a targeted resource with no `hosts` entry (`ansible_host_missing`), a `hosts`
+entry for a resource the workspace does not have (`ansible_host_unknown`) or that no step targets
+(`ansible_host_unused`), and a step that targets no resource (`ansible_step_without_hosts`). Two hosts with one name
+(resource `web_0` beside `web`'s first address), or a host and a group with one name, fail the step before it runs.
+
+**Values.** The playbook gets two sets of variables with `-e`:
+
+- `strata`, the same platform model Terraform gets, with the step's non-secret values resolved: `build run` writes
+  it to `strata.auto.json` beside the playbook, and `deploy run` rewrites it. A secret-backed field holds the
+  placeholder `__strata_secret__:<path>`, never the secret.
+- The declared `vars`, after it, so a declared value wins. A literal keeps its YAML type; a string with value tokens
+  is resolved to a string. `strata` is reserved, and so are `ansible_ssh_args`, `ansible_host_key_checking` and
+  `ansible_ssh_host_key_checking` (here and in host `vars`): they would turn off host-key checking.
+
+A resolved value is passed as text, never as a template: every string in `strata`, and every string that held a value
+token, is tagged `!unsafe`, so a `{{` in a secret or an output cannot run a lookup on the control node. A literal you
+write in `vars` keeps its Jinja (`"{{ inventory_hostname }}"`); a string that mixes a token with Jinja does not.
+
+The inventory, the `vars`, the platform model, the key and the `known_hosts` lines are written as private files to a
+directory only the deploying user can read, outside the build tree, and removed after the run. No value goes
+through the environment or the command line.
+
+**Host keys** are always checked. Strata puts its options first in `ANSIBLE_SSH_ARGS`, before the `ssh_args` of the
+source's `ansible.cfg`; ssh keeps the first value of an option, so neither `host_key_checking = False` nor a host's
+`ansible_ssh_common_args` turns checking off. Connection settings such as a jump host
+(`ansible_ssh_common_args`), a non-root user with `ansible_become`, or Windows (`ansible_connection: winrm` with
+`ansible_password: ${secret:...}`) are host `vars`.
+
+**API targets.** With `target: local` the playbook runs against `localhost`, for collections that work through an
+API: `kubernetes.core` against a cluster, `azure.azcollection` against Azure. The deployment's `kube_context`
+reaches `kubernetes.core` as `K8S_AUTH_CONTEXT`, and `deploy run` checks the context is in the kubeconfig. Cloud
+credentials come from the pipeline's own sign-in (`az login`, a federated identity), not from strata.
+
+**Outputs.** A playbook passes values to later steps by writing a JSON object to the file named by
+`STRATA_OUTPUT_FILE`, as a script does; `_sensitive` lists the keys never recorded. `STRATA_PHASE` is `plan`, `apply`
+or `destroy`. A sensitive output is not kept: a secret the playbook creates and that must be kept goes to a secret
+store. Mark tasks that handle such secrets `no_log`, and templates that contain them `diff: false`: strata masks the
+secrets it resolved in the log, not secrets created on the host.
+
+**Where it runs.** `ansible-playbook` does not run on Windows; the integration is unavailable there. The control node
+must reach the hosts: run the step from an agent inside their network, or set a jump host. A step run on its own
+(`--stage`) reads host addresses from the workspace's `output_store`. The default timeouts are an hour per run and
+15 minutes for `requirements`; a stage's `timeouts` override them.
+
+`deploy apply` refuses an Ansible step: it writes no saved plan. Use `deploy run`. A worked example is in
+[how-to/ansible-provisioner.md](../how-to/ansible-provisioner.md).
 
 ## Output store
 

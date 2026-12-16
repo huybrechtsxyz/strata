@@ -82,7 +82,7 @@ from strata.models.solution_model import RemoteFetch, RemoteType, SolutionModel,
 from strata.models.template_model import DocumentTemplateModel
 from strata.models.tenant_model import TenantModel
 from strata.models.topology_config_model import TopologyConfigModel
-from strata.models.workspace_model import WorkspaceModel
+from strata.models.workspace_model import WorkspaceModel, effective_resources_and_namespaces
 from strata.services.artifact_service import ArtifactService
 from strata.services.attributeconfig_evaluator import (
     ATTRIBUTECONFIG_INVALID_CODE,
@@ -1441,6 +1441,7 @@ def _check_workspaces(index: DocumentIndex, root: Path | None = None) -> Diagnos
         diagnostics.extend(_check_workspace_security_gates(index, workspace), source=str(entry.source))
         diagnostics.extend(_check_provisioner_integrations(index, workspace), source=str(entry.source))
         diagnostics.extend(_check_provisioner_tool_types(index, workspace), source=str(entry.source))
+        diagnostics.extend(_check_ansible_provisioners(workspace), source=str(entry.source))
         diagnostics.extend(_check_workspace_helm_releases(index, workspace), source=str(entry.source))
         diagnostics.extend(_check_workspace_review_instructions(workspace, root), source=str(entry.source))
         if security is not None:
@@ -1634,6 +1635,67 @@ def _check_provisioner_integrations(index: DocumentIndex, workspace: WorkspaceMo
             location=f"spec.provisioners.{position}.integration",
             code="provisioner_integration_disabled",
         )
+    return diagnostics
+
+
+def _check_ansible_provisioners(workspace: WorkspaceModel) -> Diagnostics:
+    """An Ansible provisioner can reach every resource its steps target, and does not use `properties` (ADR-0070).
+
+    - `properties` is deprecated: nothing reads it, so a provisioner that still sets it fails at deploy.
+    - With `target: hosts` and `hosts`, each resource a step of the provisioner targets (directly or through a
+      topology) needs a `hosts` entry, and a step must target at least one resource. A `hosts` entry for a resource
+      the workspace does not have is an error, one that no step targets a warning.
+    """
+    diagnostics = Diagnostics()
+    resources_by_name = {r.name: r for r in (workspace.spec.resources or []) if r.enabled}
+    topologies_by_name = {t.name: t for t in (workspace.spec.topology or [])}
+    declared_resources = {r.name for r in (workspace.spec.resources or [])}
+    for position, provisioner in enumerate(workspace.spec.provisioners):
+        where = f"Workspace '{workspace.meta.name}': provisioner '{provisioner.name}'"
+        if provisioner.properties is not None:
+            fix = "Remove it" if provisioner.ansible is not None else "Move its settings to `ansible`"
+            diagnostics.warning(
+                f"{where} sets `properties`, which is deprecated and not read: an Ansible step uses `ansible` "
+                f"(ADR-0070). {fix}; `properties` will be removed in a later release.",
+                location=f"spec.provisioners.{position}.properties",
+                code="ansible_properties_deprecated",
+            )
+        ansible = provisioner.ansible
+        if ansible is None or ansible.target != "hosts" or ansible.hosts is None:
+            continue
+        for name in sorted(set(ansible.hosts) - declared_resources):
+            diagnostics.error(
+                f"{where}: `ansible.hosts` names '{name}', which is not a resource of this workspace.",
+                location=f"spec.provisioners.{position}.ansible.hosts.{name}",
+                code="ansible_host_unknown",
+            )
+        targeted: set[str] = set()
+        for step_position, step in enumerate(workspace.spec.execution or []):
+            if step.provisioner != provisioner.name:
+                continue
+            resources, _ = effective_resources_and_namespaces(step, resources_by_name, topologies_by_name)
+            targeted |= resources
+            if not resources:
+                diagnostics.error(
+                    f"{where}: step '{step.name}' targets no resource, so its inventory would be empty. Target the "
+                    "machines through `resources` or `topologies`, or use `target: local`.",
+                    location=f"spec.execution.{step_position}",
+                    code="ansible_step_without_hosts",
+                )
+            for name in sorted(resources - set(ansible.hosts)):
+                diagnostics.error(
+                    f"{where}: step '{step.name}' targets resource '{name}', which has no `ansible.hosts` entry, so "
+                    "Ansible has no address for it. Add one.",
+                    location=f"spec.provisioners.{position}.ansible.hosts",
+                    code="ansible_host_missing",
+                )
+        for name in sorted((set(ansible.hosts) & declared_resources) - targeted):
+            diagnostics.warning(
+                f"{where}: `ansible.hosts` has an entry for '{name}', which no step of this provisioner targets, so "
+                "it is never used.",
+                location=f"spec.provisioners.{position}.ansible.hosts.{name}",
+                code="ansible_host_unused",
+            )
     return diagnostics
 
 

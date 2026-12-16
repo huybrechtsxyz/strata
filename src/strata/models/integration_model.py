@@ -180,6 +180,7 @@ class IntegrationSpecModel(PlatformBaseModel):
         "- `compose`: container. Docker Compose.\n"
         "- `helm`: container. Helm charts.\n"
         "- `script`: infrastructure. Runs a script.\n"
+        "- `ansible`: infrastructure. Runs an Ansible playbook (`ansible-playbook`).\n"
         "- `argocd`: infrastructure. Pushes rendered configuration to the git "
         "repository Argo CD watches.\n"
         "- `flux`: infrastructure. Pushes rendered configuration to the git repository "

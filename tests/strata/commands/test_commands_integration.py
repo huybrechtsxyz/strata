@@ -258,8 +258,8 @@ def test_a_failed_connection_keeps_the_readiness_report(tmp_path, http, monkeypa
 
 def test_a_document_of_an_unregistered_type_is_three(tmp_path, http):
     root = _solution(tmp_path)
-    _write(root, "ansible.yaml", "integration", "ansible-old", "  type: ansible\n  capabilities: [infrastructure]\n")
-    result = _check(root, "ansible-old")
+    _write(root, "bicep.yaml", "integration", "bicep-old", "  type: bicep\n  capabilities: [infrastructure]\n")
+    result = _check(root, "bicep-old")
     assert result.exit_code == EXIT_VALIDATION, result.output
     assert "integration_type_unregistered" in result.output and "not yet ported" in result.output
 
@@ -433,8 +433,8 @@ def test_unknown_name_is_two_and_lists_declared_names_and_known_types(tmp_path, 
 
 
 def test_an_undeclared_v1_type_says_it_is_not_ported_yet(tmp_path, http):
-    """`ansible` is real, not a typo: the same hint a declared `type: ansible` document gets."""
-    result = _check(_solution(tmp_path), "ansible")
+    """`bicep` is real, not a typo: the same hint a declared `type: bicep` document gets."""
+    result = _check(_solution(tmp_path), "bicep")
     assert result.exit_code == EXIT_USAGE, result.output
-    assert "'ansible' is not declared and is not a known integration type" in result.output
+    assert "'bicep' is not declared and is not a known integration type" in result.output
     assert "It is a v1 integration type not yet ported to v2." in result.output
