@@ -220,8 +220,8 @@ class SolutionRemoteModel(PlatformBaseModel):
         None,
         min_length=1,
         description="Where a pipeline or developer already checked this git repository out. Relative to the "
-        "solution root (the folder holding `strata.yaml`), for example `repos/iac-int-deployment` or, for a "
-        "checkout beside the solution, `../iac-int-deployment`; or an absolute path. Strata reads it there "
+        "solution root (the folder holding `strata.yaml`), for example `repos/infra-deployment` or, for a "
+        "checkout beside the solution, `../infra-deployment`; or an absolute path. Strata reads it there "
         "and never clones it. Use instead of `reference` when the pipeline owns the ref; implies "
         "`fetch: external`.\n\n"
         "Design notes: docs/design/remotes.md. Without it, a `fetch: external` "
