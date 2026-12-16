@@ -82,7 +82,7 @@ def _scratch_output_file() -> Iterator[Path]:
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def _read_outputs(output_file: Path) -> CommandResult:
+def read_output_file(output_file: Path) -> CommandResult:
     """What `output()` reports for the file a script wrote: Terraform's `output -json` shape, or a failure.
 
     Fails closed: a file that cannot be read in full yields no outputs at all, because a half-read file could lose the
@@ -419,7 +419,7 @@ class ScriptIntegration(InfraIntegration):
                 line_callback=line_callback,
             )
             if result.is_successful:
-                self._outputs = _read_outputs(output_file)
+                self._outputs = read_output_file(output_file)
         return result
         # self.run() prepends self.command - argv[0] already equals that by construction
 

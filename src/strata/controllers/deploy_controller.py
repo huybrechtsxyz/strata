@@ -83,6 +83,8 @@ from strata.controllers.verification import (
 )
 from strata.controllers.version_composition import deployment_version
 from strata.controllers.workload_controller import apply_version_pins, resolve_namespace_modules
+from strata.integrations.ansible import PAYLOAD_FILE as ANSIBLE_PAYLOAD_FILE
+from strata.integrations.ansible import AnsibleIntegration
 from strata.integrations.capabilities import InfraIntegration
 from strata.integrations.compose import ComposeIntegration
 from strata.integrations.errors import CheckPhaseUnsupportedError, IntegrationError, RegistryAuthError
@@ -442,13 +444,13 @@ def _record_report(
 
 def _target_context(spec: DeploymentSpecModel, integration: InfraIntegration) -> str | None:
     """The context the deployment pins `integration` to (`kube_context`, `docker_context`), or `None`."""
-    field = integration.TARGET_CONTEXT_FIELD
+    field = integration.target_context_field
     return cast(str | None, getattr(spec, field)) if field else None
 
 
 def _target_context_label(integration: InfraIntegration) -> str:
     """`kube context`, `docker context`: the deployment field, as the messages name it."""
-    return (integration.TARGET_CONTEXT_FIELD or "context").replace("_", " ")
+    return (integration.target_context_field or "context").replace("_", " ")
 
 
 def _upstream_step_names(step_name: str, steps: list[ProvisioningStepModel]) -> set[str]:
@@ -569,6 +571,33 @@ def _script_output_values(provisioner: ProvisionerModel, step_names: set[str]) -
     return {key for key in listed or [] if "." in key and key.partition(".")[0] in step_names}
 
 
+def _ansible_referenced_outputs(provisioner: ProvisionerModel, resources: Collection[str]) -> set[str]:
+    """The outputs an Ansible step needs: those its targeted `resources`' hosts, its SSH settings and its `vars` name
+    (ADR-0070). A host the step does not target is never resolved, so its outputs are not needed."""
+    ansible = provisioner.ansible
+    if ansible is None:
+        return set()
+    return referenced_output_keys(ansible.declared_values(resources))
+
+
+def _ansible_targets(
+    step: ProvisioningStepModel,
+    resources_by_name: dict[str, WorkspaceResourceModel],
+    topologies_by_name: dict[str, TopologySpecModel],
+) -> dict[str, list[str]]:
+    """The resources an Ansible step targets, each with every topology that holds it: the inventory's hosts and
+    groups (ADR-0070)."""
+    resources, _ = effective_resources_and_namespaces(step, resources_by_name, topologies_by_name)
+    return {
+        name: sorted(
+            topology.name
+            for topology in topologies_by_name.values()
+            if any(component.resource == name for component in topology.components)
+        )
+        for name in sorted(resources)
+    }
+
+
 def _script_referenced_outputs(provisioner: ProvisionerModel, step_names: set[str], dry_run: bool) -> set[str]:
     """The outputs a script step needs to run its next phase: the arguments of that phase, and its listed values."""
     script = provisioner.script
@@ -660,6 +689,7 @@ def _destroy_preflight(
             | referenced_output_keys(step_payload)
             | referenced_output_keys(provisioner.script.destroy_args if provisioner.script is not None else None)
             | _script_output_values(provisioner, {s.name for s in all_steps})
+            | _ansible_referenced_outputs(provisioner, _ansible_targets(step, resources_by_name, topologies_by_name))
         )
         if not referenced:
             continue
@@ -1663,8 +1693,29 @@ def deploy_run(
     # deployment names (docs/design/deploy-command.md). Checked once per tool, before any step, so a wrong
     # environment stops the run before anything has changed.
     checked_tools: set[tuple[str, str | None]] = set()
-    for _, _, integration in resolved_steps:
+    for context_step, context_provisioner, integration in resolved_steps:
+        if isinstance(integration, AnsibleIntegration) and context_provisioner.ansible is None:
+            # The deprecated `properties` still validates (with a warning), but nothing runs from it. Checked here,
+            # before any step, so the run stops before an earlier step has changed anything.
+            diagnostics.error(
+                f"Step '{context_step.name}': provisioner '{context_provisioner.name}' sets only the deprecated "
+                "`properties`, which strata does not run; move its settings to an `ansible:` block "
+                "(docs/config/workspace.md).",
+                location=context_step.name,
+                code="ansible_block_missing",
+            )
+            return diagnostics
         target_context = _target_context(deployment.spec, integration)
+        if target_context is None and integration.target_context_required:
+            # Ansible's `target: kube` must never act on whichever cluster is current on the agent.
+            field = integration.target_context_field or "context"
+            diagnostics.error(
+                f"Deployment '{deployment.meta.name}' runs {integration.TYPE.capitalize()} step '{context_step.name}' against "
+                f"its cluster, but sets no spec.{field}. Set spec.{field} to the cluster's context.",
+                location=f"spec.{field}",
+                code=f"{integration.TYPE}_{field}_unset",
+            )
+            return diagnostics
         tool_key = (integration.name, integration.command)
         if target_context is None or tool_key in checked_tools:
             continue
@@ -2047,6 +2098,7 @@ def deploy_run(
             referenced_output_keys(backend_configuration)
             | referenced_output_keys(step_payload)
             | _script_referenced_outputs(provisioner, {s.name for s in all_steps}, dry_run)
+            | _ansible_referenced_outputs(provisioner, _ansible_targets(step, resources_by_name, topologies_by_name))
         )
         missing = sorted(key for key in referenced if key not in tokens)
         if missing:
@@ -2089,7 +2141,10 @@ def deploy_run(
         # own docstring); this whole block is then correctly a no-op for
         # it, rather than injecting a meaningless `"NoneD ns"`-shaped env
         # var.
-        if integration.ENV_VAR_PREFIX is not None:
+        # Ansible takes the same payload as a file of its own, `-e @strata.auto.json`, its secrets left as
+        # sentinels: a secret reaches a playbook only as a declared `ansible.vars` value (ADR-0070).
+        takes_payload_file = isinstance(integration, AnsibleIntegration)
+        if integration.ENV_VAR_PREFIX is not None or takes_payload_file:
             # `graph` was built here without the build's `resolved_assets`, so `payload["assets"]`
             # is empty; rebuild it from the directories `build run` materialised. Lazy and
             # inside this block on purpose: only a step that writes the tfvars file needs them.
@@ -2116,8 +2171,11 @@ def deploy_run(
             except ValueError as exc:
                 diagnostics.error(f"Step '{step.name}': {exc}", location=step.name)
                 return diagnostics
-            (path / "strata.auto.tfvars.json").write_text(json.dumps({"strata": resolved_payload}))
-            env[f"{integration.ENV_VAR_PREFIX}strata_secrets"] = json.dumps(strata_secrets)
+            if integration.ENV_VAR_PREFIX is not None:
+                (path / "strata.auto.tfvars.json").write_text(json.dumps({"strata": resolved_payload}))
+                env[f"{integration.ENV_VAR_PREFIX}strata_secrets"] = json.dumps(strata_secrets)
+            else:
+                (path / ANSIBLE_PAYLOAD_FILE).write_text(json.dumps({"strata": resolved_payload}))
 
         if provisioner.output and provisioner.output.template and not destroy:
             template_path = context.root / provisioner.output.template
@@ -2212,6 +2270,11 @@ def deploy_run(
                 integration_entry = index.get(PlatformKind.INTEGRATION, gitops_remote.integration)
                 if integration_entry is not None:
                     auth = cast(IntegrationModel, integration_entry.model).spec.authentication
+        elif isinstance(integration, AnsibleIntegration):
+            # Its declared `vars`, hosts and SSH settings resolve against everything this step can see, upstream
+            # outputs included; the inventory follows the step's targets (ADR-0070).
+            integration.bind_targets(_ansible_targets(step, resources_by_name, topologies_by_name))
+            step_resolved_values = tokens
         elif provisioner.tool == ProvisionerType.SCRIPT.value:
             # Unlike GitOps above, script wants upstream step outputs too
             # (`tokens`, not bare `resolved.values`) — its `args`/`STRATA_
@@ -2396,6 +2459,7 @@ def deploy_run(
                 root=context.root,
                 payload=step_payload,
                 auth=auth,
+                resources=_ansible_targets(step, resources_by_name, topologies_by_name),
             )
             _record_report(
                 report_store,

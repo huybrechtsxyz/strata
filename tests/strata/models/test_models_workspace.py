@@ -502,6 +502,7 @@ def test_workspace_rejects_ambiguous_execution_order():
             "name": "ansible-init",
             "tool": "ansible",
             "source": {"remote": "infra-repo", "source_path": "ansible/init"},
+            "ansible": {"playbook": "site.yml", "hosts": {"aks_cluster": {"address": "x"}}},
         }
     )
     data["spec"]["resources"] = [{"name": "aks_cluster", "resource": "aks-class"}]
@@ -521,6 +522,7 @@ def test_workspace_accepts_ordered_execution_steps():
             "name": "ansible-init",
             "tool": "ansible",
             "source": {"remote": "infra-repo", "source_path": "ansible/init"},
+            "ansible": {"playbook": "site.yml", "hosts": {"aks_cluster": {"address": "x"}}},
         }
     )
     data["spec"]["resources"] = [{"name": "aks_cluster", "resource": "aks-class"}]

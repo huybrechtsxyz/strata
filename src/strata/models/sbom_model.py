@@ -45,7 +45,7 @@ class SbomComponentModel(PlatformBaseModel):
         description="Content hashes keyed by CycloneDX algorithm name (e.g. {'SHA-256': '9f86...'}): an image's digest",
     )
     source_collector: str = Field(
-        description="Short name of the collector that produced this component (image | compose | helm | terraform)"
+        description="Short name of the collector that produced this component (image | compose | helm | chart-image | terraform | ansible)"
     )
 
 

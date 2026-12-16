@@ -31,8 +31,8 @@ _KNOWN: dict[str, tuple[str, str]] = {
     "helm": ("strata.integrations.sbom_collectors.helm_collector", "HelmCollector"),
     "chart-image": ("strata.integrations.sbom_collectors.chart_image_collector", "ChartImageCollector"),
     "terraform": ("strata.integrations.sbom_collectors.terraform_collector", "TerraformCollector"),
-    # ansible/deps(lockfiles) as each gets a real v2 consumer/trigger
-    # (docs/design/sbom-generation.md, Out of scope).
+    "ansible": ("strata.integrations.sbom_collectors.ansible_collector", "AnsibleCollector"),
+    # deps (lockfiles) as it gets a real v2 consumer/trigger (docs/design/sbom-generation.md, Out of scope).
 }
 
 

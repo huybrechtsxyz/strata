@@ -10,6 +10,19 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ### Added
 
+- **Ansible provisioner (`tool: ansible`).** Runs the team's own playbook, unchanged, as a step: strata supplies the
+  inventory, the values and the credentials (ADR-0070). The inventory follows the step's targets, one host per
+  resource in a group per topology, addressed through `ansible.hosts` (a single address, or a map or list output
+  expanded into one host per entry); `target: local` runs against `localhost` for playbooks that work through an
+  API; `target: kube` does the same against the deployment's cluster, through its `kube_context` (required);
+  `inventory` uses the team's own inventory file or plugin. The playbook gets the `strata` payload Terraform gets (`strata.auto.json`, no secrets)
+  and exactly the `vars` the provisioner declares, written to a private file. A resolved value reaches Ansible
+  tagged `!unsafe`, as text, never as a template. SSH keys and `known_hosts` come from secrets or outputs; host keys
+  are always checked, whatever the team's `ansible.cfg` or host variables say. `requirements` installs collections
+  and roles into a cache, and the SBOM lists them (the new `ansible` collector); `STRATA_OUTPUT_FILE` returns
+  outputs; `destroy_playbook` makes the step destroyable; `check` makes a preview run `--check --diff`.
+  `strata validate` reports a targeted resource with no address. Linux control nodes only.
+
 - **`strata version digest NAME`** prints the digest of a version document: the SHA-256 of its name and pin values
   in canonical JSON. Comments, formatting and a pin's notes (`status`, `reason`, `available`, `reviewed`) do not
   change it. `--quiet` prints the digest alone for a pipeline to capture; `--output json` adds the name and path.
@@ -19,6 +32,12 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   hash in the new `version_file` field, so one file says what the deploy ran. A git sink pushes it with the
   manifest. A build without a version keeps none. A file that cannot be read is left out with the warning
   `audit_version_unreadable`.
+
+### Deprecated
+
+- **An Ansible provisioner's `properties`.** Nothing has ever read it; use `ansible` instead. It still validates, with
+  the warning `ansible_properties_deprecated`, and will be removed in a later release. A provisioner that sets only
+  `properties` fails at deploy.
 
 ## [2.18.1] - 2026-12-09
 

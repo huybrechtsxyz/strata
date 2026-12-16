@@ -15,6 +15,7 @@ strata-v2
    :caption: How-To Guides:
 
    how-to/aikido-safe-chain
+   how-to/ansible-provisioner
    how-to/azure-certificates
    how-to/azure-private-dns-zones
    how-to/catch-secrets-declared-as-variables

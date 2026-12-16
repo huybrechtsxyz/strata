@@ -113,6 +113,7 @@ def test_provisioner_output_template_accepted_for_ansible():
         "name": "ansible-init",
         "tool": "ansible",
         "source": {"remote": "infra-repo", "source_path": "ansible/init"},
+        "ansible": {"playbook": "site.yml", "target": "local"},
         "output": {"template": "extra-vars.json.j2"},
     }
     model = ProvisionerModel.model_validate(data)
@@ -140,6 +141,106 @@ def test_provisioner_properties_accepted_for_ansible():
     }
     model = ProvisionerModel.model_validate(data)
     assert model.properties.playbook == "site.yml"
+
+
+def _ansible(**ansible: object) -> dict:
+    return {
+        "name": "config",
+        "tool": "ansible",
+        "source": {"remote": "infra-repo", "source_path": "ansible"},
+        "ansible": {"playbook": "site.yml", **ansible},
+    }
+
+
+def test_ansible_block_is_required_for_tool_ansible():
+    """ADR-0070: an Ansible provisioner says what it runs, unless it still sets the deprecated `properties`."""
+    with pytest.raises(ValidationError, match="'ansible' is required"):
+        ProvisionerModel.model_validate(
+            {"name": "config", "tool": "ansible", "source": {"remote": "infra-repo", "source_path": "ansible"}}
+        )
+
+
+def test_ansible_block_rejected_for_another_known_tool():
+    data = _minimal_provisioner()
+    data["ansible"] = {"playbook": "site.yml", "target": "local"}
+    with pytest.raises(ValidationError, match="'ansible' is only valid for tool 'ansible'"):
+        ProvisionerModel.model_validate(data)
+
+
+def test_ansible_block_allowed_for_an_unknown_tool():
+    data = _ansible(target="local")
+    data["tool"] = "custom-ansible"
+    assert ProvisionerModel.model_validate(data).ansible is not None
+
+
+def test_ansible_hosts_target_with_addresses_and_vars():
+    model = ProvisionerModel.model_validate(
+        _ansible(
+            hosts={
+                "hearth": {"address": "${output:infra.ip}", "vars": {"ansible_user": "root"}},
+                "agents": {"addresses": "${output:infra.agent_ips}"},
+            },
+            ssh={"private_key": "${secret:SSH_KEY}"},
+            vars={"timezone": "Europe/Brussels", "replicas": 3},
+            tags=["config"],
+        )
+    )
+    assert model.ansible.target == "hosts"
+    assert model.ansible.vars == {"timezone": "Europe/Brussels", "replicas": 3}
+
+
+@pytest.mark.parametrize(
+    ("ansible", "message"),
+    [
+        ({}, "needs 'hosts'"),
+        ({"target": "local", "hosts": {"vm": {"address": "x"}}}, "remove hosts"),
+        ({"target": "local", "ssh": {"private_key": "x"}}, "remove ssh"),
+        ({"hosts": {"vm": {"address": "x"}}, "inventory": "hosts.yml"}, "not both"),
+        ({"hosts": {"vm": {}}}, "exactly one of 'address' and 'addresses'"),
+        ({"hosts": {"vm": {"address": "a", "addresses": "b"}}}, "exactly one of 'address' and 'addresses'"),
+        ({"target": "local", "vars": {"strata": 1}}, "reserved"),
+        ({"target": "local", "vars": {"my-var": 1}}, "not an Ansible variable name"),
+        ({"hosts": {"vm": {"address": "x", "vars": {"bad name": 1}}}}, "not an Ansible variable name"),
+        ({"target": "local", "vars": {"ansible_ssh_args": "-o X=1"}}, "host-key checking"),
+        ({"hosts": {"vm": {"address": "x", "vars": {"ansible_host_key_checking": False}}}}, "host-key checking"),
+        (
+            {"hosts": {"vm": {"address": "x", "vars": {"ansible_paramiko_host_key_checking": False}}}},
+            "host-key checking",
+        ),
+        ({"target": "local", "tags": ["a,b"]}, "tags"),
+        ({"target": "elsewhere"}, "target"),
+        ({"target": "kube", "hosts": {"vm": {"address": "x"}}}, "localhost only"),
+        ({"target": "kube", "ssh": {"private_key": "k"}}, "localhost only"),
+        ({"target": "kube", "inventory": "inv.yml"}, "localhost only"),
+    ],
+)
+def test_ansible_block_rules(ansible: dict, message: str):
+    with pytest.raises(ValidationError, match=message):
+        ProvisionerModel.model_validate(_ansible(**ansible))
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("playbook", "../site.yml"),
+        ("playbook", "/etc/site.yml"),
+        ("playbook", "site.txt"),
+        ("playbook", "-site.yml"),
+        ("destroy_playbook", "teardown.sh"),
+        ("inventory", "../hosts.yml"),
+        ("requirements", "../requirements.yml"),
+    ],
+)
+def test_ansible_paths_stay_in_the_source(field: str, value: str):
+    data = _ansible(target="local") if field != "inventory" else _ansible()
+    data["ansible"][field] = value
+    with pytest.raises(ValidationError):
+        ProvisionerModel.model_validate(data)
+
+
+def test_ansible_paths_are_normalised():
+    model = ProvisionerModel.model_validate(_ansible(target="local", playbook="plays\\site.yaml"))
+    assert model.ansible.playbook == "plays/site.yaml"
 
 
 def test_provisioner_properties_rejected_for_non_ansible():

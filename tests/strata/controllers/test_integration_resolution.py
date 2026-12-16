@@ -125,10 +125,10 @@ def test_unregistered_tool_type_raises_usage_error_not_a_bare_integration_error(
     a StrataError) for a real, documented-but-not-yet-ported v1 type - left
     unguarded this would escape command_run()'s `except StrataError` as a
     raw traceback instead of a clean exit code."""
-    provisioner = _provisioner(tool="ansible")
+    provisioner = _provisioner(tool="bicep")
     index = _index()
 
-    with pytest.raises(UsageError, match="ansible"):
+    with pytest.raises(UsageError, match="bicep"):
         resolve_integration(index, provisioner)
 
 
@@ -209,8 +209,8 @@ def test_module_integration_store_type_raises_a_clear_error():
 
 
 def test_module_integration_unregistered_type_raises_usage_error():
-    with pytest.raises(UsageError, match="ansible"):
-        resolve_module_integration(_index(), "ansible")
+    with pytest.raises(UsageError, match="bicep"):
+        resolve_module_integration(_index(), "bicep")
 
 
 # ---------------------------------------------------------------------------

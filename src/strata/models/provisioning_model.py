@@ -19,9 +19,10 @@ and the reasoning for which one won.
 """
 
 import re
+from collections.abc import Collection
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from strata.models.common_models import (
     PlatformBaseModel,
@@ -53,18 +54,250 @@ class ProvisionerBackendModel(PlatformBaseModel):
 
 
 class ProvisionerAnsiblePropertiesModel(PlatformBaseModel):
-    """Typed Ansible properties. Only valid when a Provisioner's `tool` is 'ansible'."""
+    """Deprecated: use `ansible` instead. Nothing reads these properties; they still validate, with a warning, for
+    one minor release.
 
-    playbook: str | None = Field(
-        None, description="Playbook file to run, relative to the playbook directory (default: site.yml)"
+    Design notes:
+    Deprecated by ADR-0070.
+    """
+
+    playbook: str | None = Field(None, description="Deprecated: use `ansible.playbook`.")
+    inventory: str | None = Field(None, description="Deprecated: use `ansible.inventory`.")
+    ssh_private_key_secret: str | None = Field(None, description="Deprecated: use `ansible.ssh.private_key`.")
+    extra_vars: dict[str, str] | None = Field(None, description="Deprecated: use `ansible.vars`.")
+
+
+#: An Ansible variable name: what `-e` accepts as a top-level key (Ansible's own `isidentifier()` rule, ASCII only).
+_ANSIBLE_VAR_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+#: The variable the build-time payload file sets (ADR-0070); a declared variable may not shadow it.
+ANSIBLE_PAYLOAD_VAR = "strata"
+
+#: Connection variables that would replace the SSH options strata sets to check host keys (ADR-0070).
+ANSIBLE_HOST_KEY_OVERRIDES = frozenset(
+    {
+        "ansible_ssh_args",
+        "ansible_host_key_checking",
+        "ansible_ssh_host_key_checking",
+        "ansible_paramiko_host_key_checking",
+    }
+)
+
+#: Playbook file extensions `ansible-playbook` reads.
+_PLAYBOOK_EXTENSIONS = (".yml", ".yaml")
+
+
+def _validate_ansible_var_names(names: list[str], where: str) -> None:
+    """Raise when a name is not a valid Ansible variable name, is the reserved payload variable, or would turn off
+    host-key checking."""
+    for name in names:
+        if not _ANSIBLE_VAR_NAME.fullmatch(name):
+            raise ValueError(f"{where}: '{name}' is not an Ansible variable name (letters, digits and '_').")
+        if name == ANSIBLE_PAYLOAD_VAR:
+            raise ValueError(f"{where}: '{ANSIBLE_PAYLOAD_VAR}' is reserved for the platform model strata passes.")
+        if name in ANSIBLE_HOST_KEY_OVERRIDES:
+            raise ValueError(f"{where}: '{name}' would turn off the host-key checking strata always does.")
+
+
+def _validate_source_file(value: str, field: str, extensions: tuple[str, ...] | None = None) -> str:
+    """A path relative to the provisioner's source: no traversal, not read as an option, with an allowed suffix."""
+    validate_not_option_like(value, field)
+    path = validate_relative_path(value)
+    if not path:
+        raise ValueError(f"'{field}' must name a file.")
+    if extensions is not None and not path.endswith(extensions):
+        raise ValueError(f"'{field}' must be a {' or '.join(extensions)} file: '{value}'.")
+    return path
+
+
+class AnsibleHostModel(PlatformBaseModel):
+    """How Ansible reaches one target resource: its address, or a map or list output of addresses, and its
+    connection variables.
+
+    Rules:
+    - `address` resolves to one host, named after the resource.
+    - `addresses` must resolve to a JSON map or list (a Terraform map or list output): one host per entry, named
+      `<resource>_<key>` or `<resource>_<index>`, each also in a group named after the resource.
+    """
+
+    schema_rules: ClassVar[tuple[str, ...]] = ("Set exactly one of `address` and `addresses`.",)
+
+    address: str | None = Field(
+        None,
+        description="The host's address or DNS name. Value tokens are resolved, for example "
+        "`${output:infrastructure.vm_ip}`.",
     )
-    inventory: str | None = Field(None, description="Static inventory file path, relative to the playbook directory")
-    ssh_private_key_secret: str | None = Field(
-        None, description="Name of the secret holding the SSH private key (default: ssh_private_key)"
+    addresses: str | None = Field(
+        None,
+        description="A token that resolves to a JSON map or list of addresses, for example a Terraform map output "
+        "`${output:infrastructure.vm_ips}`. Each entry becomes one host named `<resource>_<key>` (a list: "
+        "`<resource>_<index>`), in a group named after the resource.",
     )
-    extra_vars: dict[str, str] | None = Field(
-        None, description="Extra variables passed to ansible-playbook via --extra-vars"
+    vars: dict[str, Any] | None = Field(
+        None,
+        description="Host variables, for example `ansible_user`, `ansible_become`, `ansible_connection: winrm` or "
+        "`ansible_ssh_common_args` for a jump host. String values may hold value tokens, secrets included; the "
+        "inventory is written to a private directory and removed after the run.",
     )
+
+    @model_validator(mode="after")
+    def validate_one_address(self) -> "AnsibleHostModel":
+        """Exactly one of `address` and `addresses`."""
+        if (self.address is None) == (self.addresses is None):
+            raise ValueError("set exactly one of 'address' and 'addresses'.")
+        return self
+
+    @field_validator("vars")
+    @classmethod
+    def validate_var_names(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Host variables are Ansible variables."""
+        if v is not None:
+            _validate_ansible_var_names(list(v), "vars")
+        return v
+
+
+class AnsibleSshModel(PlatformBaseModel):
+    """The SSH credentials and host keys an Ansible run uses. Without this block the control node's own SSH setup
+    (an agent, `~/.ssh`) is used."""
+
+    private_key: str | None = Field(
+        None,
+        description="The SSH private key, as a token such as `${secret:VM_SSH_KEY}`. Written to a file only this "
+        "run can read, passed as `--private-key`, and removed afterwards.",
+    )
+    known_hosts: str | None = Field(
+        None,
+        description="Lines in OpenSSH `known_hosts` format (`address keytype key`), usually a token such as "
+        "`${output:infrastructure.known_hosts}`. When set, host keys are checked strictly against these lines; "
+        "when unset, a new host's key is accepted on first contact and a changed key fails "
+        "(`StrictHostKeyChecking=accept-new`). Checking is never turned off.",
+    )
+
+
+class ProvisionerAnsibleModel(PlatformBaseModel):
+    """What an `ansible` provisioner runs: the team's own playbook, unchanged, with the inventory, values and
+    credentials strata supplies.
+
+    Rules:
+    - `target: hosts` (the default): each resource the step targets is a host, in a group named after its
+      topology, and `hosts` gives its address. Every targeted resource needs a `hosts` entry.
+    - `target: local`: the inventory is `localhost` alone, for a playbook that reaches its targets through an API
+      (a cloud). `hosts`, `inventory` and `ssh` are not valid with it.
+    - `target: kube`: the same, against the deployment's cluster: its `kube_context` reaches `kubernetes.core` as
+      `K8S_AUTH_CONTEXT`, and a deployment that names none cannot run the step.
+    - `inventory`: the team's own inventory file or inventory plugin configuration, instead of `hosts`.
+    - The playbook receives the platform model as `strata` (no secrets) and exactly the `vars` listed here.
+    - Without `destroy_playbook` the step cannot be destroyed.
+
+    Design notes:
+    Only valid when a Provisioner's `tool` is 'ansible'
+    (docs/decisions/0070-ansible-runs-the-teams-playbook-with-declared-values.md).
+    """
+
+    schema_rules: ClassVar[tuple[str, ...]] = (
+        "`target: local` and `target: kube` take no `hosts`, `inventory` or `ssh`.",
+        "With `target: hosts`, set `hosts` or `inventory`, not both.",
+        "`playbook` and `destroy_playbook` are `.yml` or `.yaml` files inside the source directory; `inventory` and "
+        "`requirements` are files inside it too.",
+        "Variable names are Ansible variable names (letters, digits and `_`); `strata` is reserved, and so are "
+        "`ansible_ssh_args` and the `host_key_checking` variables (`ansible_`, `ansible_ssh_`, `ansible_paramiko_`), "
+        "here and in host `vars`.",
+        "A tag holds no `,`.",
+    )
+
+    playbook: str = Field(description="Playbook to run, relative to this provisioner's `source` directory.")
+    target: Literal["hosts", "local", "kube"] = Field(
+        "hosts",
+        description="`hosts`: the step's target resources are the inventory, addressed through `hosts` or "
+        "`inventory`. `local`: the inventory is `localhost`, for playbooks that work through an API. `kube`: "
+        "`localhost`, against the deployment's `kube_context` (`K8S_AUTH_CONTEXT`), which the deployment must set.",
+    )
+    hosts: dict[PlatformName, AnsibleHostModel] | None = Field(
+        None,
+        description="Per target resource (the resource name as key): its address and host variables. Only with "
+        "`target: hosts`, and not with `inventory`.",
+    )
+    inventory: str | None = Field(
+        None,
+        description="The team's own inventory file or inventory plugin configuration (for example `azure_rm.yml`), "
+        "relative to the source directory, used instead of `hosts`. Only with `target: hosts`.",
+    )
+    ssh: AnsibleSshModel | None = Field(None, description="SSH private key and host keys. Only with `target: hosts`.")
+    vars: dict[str, Any] | None = Field(
+        None,
+        description="The variables the playbook receives, and the only way a secret reaches it. A literal keeps its "
+        "YAML type; a string with value tokens (`${var:}`, `${secret:}`, `${output:}`) is resolved to a string. "
+        "Written to a file only this run can read, passed with `-e`, and removed afterwards. `strata` is reserved.",
+    )
+    requirements: str | None = Field(
+        None,
+        description="A `requirements.yml` relative to the source directory: its collections and roles are installed "
+        "into a cache before the playbook runs.",
+    )
+    tags: list[str] | None = Field(None, description="Run only the tasks with these tags (`--tags`).")
+    check: bool = Field(
+        False,
+        description="When true, a preview (`--dry-run`, `deploy plan`) runs the playbook with `--check --diff`. Only as "
+        "safe as the playbook's modules: `command` and `shell` tasks are skipped or run, depending on the task. When "
+        "false, a preview only prints what would run.",
+    )
+    destroy_playbook: str | None = Field(
+        None,
+        description="Playbook `deploy destroy --force` runs, relative to the source directory. When unset, the step "
+        "cannot be destroyed.",
+    )
+
+    @field_validator("playbook", "destroy_playbook")
+    @classmethod
+    def validate_playbook(cls, v: str | None, info: ValidationInfo) -> str | None:
+        """A `.yml` or `.yaml` file inside the source directory."""
+        return None if v is None else _validate_source_file(v, str(info.field_name), _PLAYBOOK_EXTENSIONS)
+
+    @field_validator("inventory", "requirements")
+    @classmethod
+    def validate_source_paths(cls, v: str | None, info: ValidationInfo) -> str | None:
+        """A file inside the source directory."""
+        return None if v is None else _validate_source_file(v, str(info.field_name))
+
+    @field_validator("vars")
+    @classmethod
+    def validate_var_names(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Variables are Ansible variables, and `strata` is the payload's."""
+        if v is not None:
+            _validate_ansible_var_names(list(v), "vars")
+        return v
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, v: list[str] | None) -> list[str] | None:
+        """Tags are joined into one `--tags` argument, so none may hold a comma or be empty."""
+        if v is not None:
+            for tag in v:
+                if not tag or "," in tag or tag.startswith("-"):
+                    raise ValueError(f"tags: '{tag}' must be non-empty, hold no ',' and not start with '-'.")
+        return v
+
+    def declared_values(self, resources: Collection[str] | None = None) -> dict[str, Any]:
+        """What strata resolves for a run: `hosts`, `ssh` and `vars`. With `resources`, only those resources'
+        `hosts` entries: a step never resolves the address of a resource it does not target."""
+        values = self.model_dump(mode="json", include={"hosts", "ssh", "vars"})
+        if resources is not None and values.get("hosts"):
+            values["hosts"] = {name: entry for name, entry in values["hosts"].items() if name in resources}
+        return values
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "ProvisionerAnsibleModel":
+        """One way to say where the playbook runs: `hosts`, `inventory`, or `target: local` or `kube`."""
+        if self.target != "hosts":
+            extra = [name for name in ("hosts", "inventory", "ssh") if getattr(self, name) is not None]
+            if extra:
+                raise ValueError(f"target '{self.target}' runs against localhost only; remove {', '.join(extra)}.")
+            return self
+        if self.hosts is not None and self.inventory is not None:
+            raise ValueError("set 'hosts' or 'inventory', not both.")
+        if not self.hosts and self.inventory is None:
+            raise ValueError("target 'hosts' needs 'hosts' (an address per target resource) or 'inventory'.")
+        return self
 
 
 class ProvisionerGitOpsModel(PlatformBaseModel):
@@ -262,7 +495,7 @@ class ProvisionerModel(PlatformBaseModel):
     custom tool name must remain schema-valid (same reasoning as
     `Module.spec.type`, ADR-0009 Decision 9). Fields below that are only
     meaningful for a specific known tool (`backend` for terraform,
-    `properties` for ansible, `script` for script) are only rejected when
+    `ansible` and the deprecated `properties` for ansible, `script` for script) are only rejected when
     `tool` is a *recognized* built-in that's known to be wrong — an
     unrecognized `tool` (a possible custom plugin) is never rejected by
     these checks.
@@ -271,9 +504,10 @@ class ProvisionerModel(PlatformBaseModel):
     schema_rules: ClassVar[tuple[str, ...]] = (
         "`source` is required unless `tool` is `argocd` or `flux`, which render from the platform artifact.",
         "Tool-specific blocks are rejected for other known tools: `backend` only for terraform and "
-        "opentofu, `properties` only for ansible, `gitops` only for argocd and flux, `script` only "
+        "opentofu, `ansible` and `properties` only for ansible, `gitops` only for argocd and flux, `script` only "
         "for script. A custom tool name is never rejected.",
         "`script` is required when `tool` is `script`.",
+        "`ansible` is required when `tool` is `ansible`, unless the deprecated `properties` is set.",
         "A provisioner cannot depend on itself.",
     )
 
@@ -294,7 +528,10 @@ class ProvisionerModel(PlatformBaseModel):
         None, description="State backend configuration. Only valid when tool is 'terraform' or 'opentofu'."
     )
     properties: ProvisionerAnsiblePropertiesModel | None = Field(
-        None, description="Typed Ansible properties. Only valid when tool is 'ansible'."
+        None, description="Deprecated: use `ansible`. Nothing reads it; it validates with a warning."
+    )
+    ansible: ProvisionerAnsibleModel | None = Field(
+        None, description="The playbook to run and what it receives. Required when tool is 'ansible'."
     )
     gitops: ProvisionerGitOpsModel | None = Field(
         None, description="GitOps push destination. Only valid when tool is a sync type ('argocd', 'flux')."
@@ -413,6 +650,22 @@ class ProvisionerModel(PlatformBaseModel):
                 return self
             if known != ProvisionerType.ANSIBLE:
                 raise ValueError(f"Provisioner '{self.name}': 'properties' is only valid for tool 'ansible'.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_ansible_required_and_scoped(self) -> "ProvisionerModel":
+        """`ansible` is required for tool 'ansible' and rejected for every other *recognized* built-in, as
+        `script` is. A provisioner that still sets only the deprecated `properties` validates (with a warning from
+        `strata validate`) and fails at deploy, since nothing reads `properties` (ADR-0070).
+        """
+        try:
+            known = ProvisionerType(self.tool)
+        except ValueError:
+            return self  # unrecognized — plugin's own code decides
+        if known == ProvisionerType.ANSIBLE and self.ansible is None and self.properties is None:
+            raise ValueError(f"Provisioner '{self.name}': 'ansible' is required for tool 'ansible'.")
+        if known != ProvisionerType.ANSIBLE and self.ansible is not None:
+            raise ValueError(f"Provisioner '{self.name}': 'ansible' is only valid for tool 'ansible'.")
         return self
 
     @model_validator(mode="after")
