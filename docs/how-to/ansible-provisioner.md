@@ -131,7 +131,7 @@ must be opened for the run is opened by the pipeline around `strata deploy run`.
 
 When Terraform creates machines with `for_each`, it outputs their addresses as a map. `addresses` expands it:
 
-```hcl
+```text
 output "agent_private_ips" {
   value = { for key, vm in azurerm_linux_virtual_machine.agent : key => vm.private_ip_address }
 }

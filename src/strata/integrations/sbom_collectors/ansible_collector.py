@@ -12,7 +12,6 @@ from urllib.parse import quote
 
 import yaml
 
-from strata.controllers.source_sync import source_destination
 from strata.integrations.resolved_context import ResolvedWorkspaceGraph
 from strata.integrations.sbom_collectors.base import CollectorResult, SbomCollector
 from strata.models.module_model import ModuleModel
@@ -62,16 +61,20 @@ def ansible_to_purl(name: str, version: str | None, kind: str, source: str | Non
 def _requirement_files(graph: ResolvedWorkspaceGraph, build_path: Path) -> list[tuple[str, Path]]:
     """Each Ansible provisioner's `requirements` file in the build output, once per file.
 
-    An Ansible provisioner always has a `source` (`ProvisionerModel` requires it), copied to `source_destination()`.
+    An Ansible provisioner always has a `source` (`ProvisionerModel` requires it). `build run` copies it to
+    `target_path`, else `source_path`, under the build output (`source_destination()` in
+    `strata.controllers.source_sync`, which this layer may not import).
     """
     found: dict[Path, str] = {}
     for provisioner in graph.workspace.spec.provisioners or []:
         ansible = provisioner.ansible
         if ansible is None or ansible.requirements is None or provisioner.source is None:
             continue
-        if provisioner.source.source_path is None:
+        source = provisioner.source
+        if source.source_path is None:
             continue
-        found.setdefault(source_destination(build_path, provisioner.source) / ansible.requirements, provisioner.name)
+        folder = build_path / (source.target_path or source.source_path)
+        found.setdefault(folder / ansible.requirements, provisioner.name)
     return [(name, path) for path, name in sorted(found.items())]
 
 
