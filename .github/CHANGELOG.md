@@ -8,6 +8,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-16
+
 ### Added
 
 - **Ansible provisioner (`tool: ansible`).** Runs the team's own playbook, unchanged, as a step: strata supplies the
@@ -15,8 +17,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   resource in a group per topology, addressed through `ansible.hosts` (a single address, or a map or list output
   expanded into one host per entry); `target: local` runs against `localhost` for playbooks that work through an
   API; `target: kube` does the same against the deployment's cluster, through its `kube_context` (required);
-  `inventory` uses the team's own inventory file or plugin. The playbook gets the `strata` payload Terraform gets (`strata.auto.json`, no secrets)
-  and exactly the `vars` the provisioner declares, written to a private file. A resolved value reaches Ansible
+  `inventory` uses the team's own inventory file or plugin. The playbook gets the `strata` payload Terraform gets
+  (`strata.auto.json`, no secrets) and exactly the `vars` the provisioner declares, written to a private file. A resolved value reaches Ansible
   tagged `!unsafe`, as text, never as a template. SSH keys and `known_hosts` come from secrets or outputs; host keys
   are always checked, whatever the team's `ansible.cfg` or host variables say. `requirements` installs collections
   and roles into a cache, and the SBOM lists them (the new `ansible` collector); `STRATA_OUTPUT_FILE` returns
@@ -37,7 +39,7 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 - **An Ansible provisioner's `properties`.** Nothing has ever read it; use `ansible` instead. It still validates, with
   the warning `ansible_properties_deprecated`, and will be removed in a later release. A provisioner that sets only
-  `properties` fails at deploy.
+  `properties` fails `deploy run` before any step runs.
 
 ## [2.18.1] - 2026-12-09
 
@@ -1246,7 +1248,8 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.18.1...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.19.0...HEAD
+[2.19.0]: https://github.com/huybrechtsxyz/strata/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/huybrechtsxyz/strata/compare/v2.18.0...v2.18.1
 [2.18.0]: https://github.com/huybrechtsxyz/strata/compare/v2.17.0...v2.18.0
 [2.17.0]: https://github.com/huybrechtsxyz/strata/compare/v2.16.0...v2.17.0
