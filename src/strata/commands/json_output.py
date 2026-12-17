@@ -24,6 +24,7 @@ here.
 """
 
 import json
+import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -31,6 +32,10 @@ from typing import Any, TextIO
 
 from strata.utils.diagnostics import Diagnostics, Severity
 from strata.utils.layout import display_path
+from strata.utils.yaml_spans import Span, YamlSpans
+
+#: The loader's name for the second and later documents of a file (`solution_controller._index_document()`).
+_DOCUMENT_SUFFIX = re.compile(r" \(document (\d+)\)$")
 
 
 def build_envelope(
@@ -42,6 +47,7 @@ def build_envelope(
     context: Mapping[str, str] | None = None,
     document_count: int | None = None,
     data: Mapping[str, Any] | None = None,
+    spans: bool = False,
 ) -> dict[str, Any]:
     """Assemble the result document.
 
@@ -55,6 +61,8 @@ def build_envelope(
         document_count: How many documents were examined, if known.
         data: Command-specific payload. `values get` fills this; `validate`
             has none.
+        spans: Give each finding `span`, where in its file it belongs
+            (`strata validate --spans`), or `None` where that is not known.
 
     Returns:
         A JSON-serialisable mapping.
@@ -72,10 +80,14 @@ def build_envelope(
         summary["documents"] = document_count
 
     findings = []
+    files: dict[Path, YamlSpans | None] = {}
     for item in diagnostics:
         entry = item.to_dict()
         if item.source is not None:
             entry["source"] = display_path(item.source, root)
+        if spans:
+            place = _finding_span(item.source, item.document, item.location, root, files)
+            entry["span"] = place.as_dict() if place is not None else None
         findings.append(entry)
 
     return {
@@ -87,6 +99,32 @@ def build_envelope(
         "diagnostics": findings,
         "data": dict(data or {}),
     }
+
+
+def _finding_span(
+    source: str | None,
+    document: str | None,
+    location: str | None,
+    root: Path | None,
+    files: dict[Path, YamlSpans | None],
+) -> Span | None:
+    """Where a finding belongs in its file (`YamlSpans.finding_span()`); `None` without a YAML file and a location.
+    The loader names the second and later documents of a file `path (document N)`: that position is exact."""
+    if not source or not location:
+        return None
+    suffix = _DOCUMENT_SUFFIX.search(source)
+    position = int(suffix.group(1)) - 1 if suffix else None
+    file = source[: suffix.start()] if suffix else source
+    if not file.endswith((".yaml", ".yml")):
+        return None
+    path = Path(file) if Path(file).is_absolute() or root is None else root / file
+    if path not in files:
+        try:
+            files[path] = YamlSpans(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            files[path] = None
+    spans = files[path]
+    return spans.finding_span(document, location, position=position) if spans is not None else None
 
 
 def format_json(envelope: Mapping[str, Any], *, indent: int | None = 2) -> str:
@@ -124,6 +162,8 @@ class JsonReporter:
         self._root: Path | None = None
         self._document_count: int | None = None
         self.data: dict[str, Any] = {}
+        self.spans = False
+        """Give each finding its `span` (`strata validate --spans`)."""
 
     def header(self, context: Mapping[str, str] | None = None) -> None:
         """Record run context. Prints nothing — stdout must stay parseable."""
@@ -163,5 +203,6 @@ class JsonReporter:
             context=self._context,
             document_count=self._document_count,
             data=self.data,
+            spans=self.spans,
         )
         print(format_json(envelope, indent=self.indent), file=self.stream or sys.stdout)

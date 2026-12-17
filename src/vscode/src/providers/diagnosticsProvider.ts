@@ -14,7 +14,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { findFieldRange } from '../fieldLocation';
-import { StrataCLIError, StrataCLINotFoundError, StrataClient } from '../strataClient';
+import { Diagnostic as StrataDiagnostic, StrataCLIError, StrataCLINotFoundError, StrataClient } from '../strataClient';
 
 const SOURCE = 'strata';
 
@@ -107,11 +107,13 @@ export class DiagnosticsProvider implements vscode.Disposable {
 
     private _resolveUri(source: string | undefined, root: string | undefined): string | undefined {
         if (!source) return undefined;
-        return root ? path.resolve(root, source) : source;
+        // The loader names the second and later documents of a file `path (document N)`: the file is `path`.
+        const file = source.replace(/ \(document \d+\)$/, '');
+        return root ? path.resolve(root, file) : file;
     }
 
     private async _toDiagnostic(
-        item: { severity: string; message: string; location?: string; code?: string; hint?: string },
+        item: StrataDiagnostic,
         uriString: string,
     ): Promise<vscode.Diagnostic> {
         const severity =
@@ -122,7 +124,12 @@ export class DiagnosticsProvider implements vscode.Disposable {
                     : vscode.DiagnosticSeverity.Information;
 
         let range = new vscode.Range(0, 0, 0, 0);
-        if (item.location) {
+        if (item.span) {
+            // Placed by the CLI (`validate --spans`): the field itself, in the right document of the file.
+            const { line, column, end_line, end_column } = item.span;
+            range = new vscode.Range(line - 1, column - 1, end_line - 1, end_column - 1);
+        } else if (item.location) {
+            // An older CLI, or a finding the CLI could not place: the best-effort search for the key.
             try {
                 const document = await vscode.workspace.openTextDocument(uriString);
                 range = findFieldRange(item.location, document);

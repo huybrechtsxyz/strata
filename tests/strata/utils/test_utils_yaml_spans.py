@@ -129,3 +129,60 @@ def test_a_file_that_does_not_parse_has_no_documents():
 
 def test_as_dict_is_the_json_form():
     assert Span(1, 2, 3, 4).as_dict() == {"line": 1, "column": 2, "end_line": 3, "end_column": 4}
+
+
+# ---------------------------------------------------------------------------
+# finding_span: where a validate finding belongs
+# ---------------------------------------------------------------------------
+
+RESOURCES = """kind: resource
+meta:
+  name: vault
+spec:
+  sku: standard
+---
+kind: resource
+meta:
+  name: gateway
+spec:
+  sku: premium
+  tiers:
+    - a
+"""
+
+
+def test_a_finding_lands_in_the_document_it_names():
+    spans = YamlSpans(RESOURCES)
+    assert _text(RESOURCES, spans.finding_span("resource/gateway", "spec.sku")) == "premium"
+    assert _text(RESOURCES, spans.finding_span("resource/vault", "meta.name")) == "vault"
+
+
+def test_without_a_document_the_one_where_the_whole_location_exists():
+    spans = YamlSpans(RESOURCES)
+    assert spans.finding_span(None, "spec.tiers.0") == Span(13, 7, 13, 8)
+    assert spans.finding_span(None, "spec.sku") is None, "both documents have it: no guess"
+
+
+def test_a_single_document_file_needs_no_document():
+    text = "kind: module\nmeta:\n  name: api\nspec:\n  image: x\n"
+    assert _text(text, YamlSpans(text).finding_span(None, "spec.image")) == "x"
+
+
+def test_a_section_lands_on_its_key_and_a_missing_field_on_its_nearest_parent():
+    spans = YamlSpans(RESOURCES)
+    assert _text(RESOURCES, spans.finding_span("resource/gateway", "spec.tiers")) == "tiers"
+    assert _text(RESOURCES, spans.finding_span("resource/gateway", "spec.region")) == "spec"
+    assert _text(RESOURCES, spans.finding_span("resource/gateway", "spec.tiers.4.name")) == "tiers"
+    assert spans.finding_span("resource/gateway", "status.ready") is None, "not even the first key is there"
+
+
+def test_a_document_not_in_the_file_falls_back_like_none():
+    text = "kind: module\nmeta:\n  name: api\nspec:\n  image: x\n"
+    spans = YamlSpans(text)
+    assert _text(text, spans.finding_span("module/other", "spec.image")) == "x"
+    assert _text(text, spans.finding_span("@infra/module/api", "spec.image")) == "x"
+
+
+def test_a_short_form_value_is_the_place_itself():
+    text = "kind: workspace\nmeta:\n  name: main\nspec:\n  providers:\n    - azure-main\n"
+    assert _text(text, YamlSpans(text).finding_span(None, "spec.providers.0.provider")) == "azure-main"

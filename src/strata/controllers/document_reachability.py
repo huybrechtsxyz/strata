@@ -226,6 +226,7 @@ def check_unused_bases(index: DocumentIndex) -> Diagnostics:
         diagnostics.info(
             f"{kind.capitalize()} '{entry.ref.name}' is a partial base that no {kind} extends.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.partial",
             code="base_unused",
             hint=f"Nothing to do if leaves are still to come; otherwise set 'extends: {entry.ref.name}' on the "
@@ -270,6 +271,7 @@ def check_unreferenced_documents(index: DocumentIndex, resolved: dict[str, Deplo
         diagnostics.info(
             f"{entry.ref.kind.value.capitalize()} '{entry.ref.name}' is reached by no deployment.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="meta.name",
             code="document_unreferenced",
             hint="Nothing to do if it is staged for a deployment still to come; otherwise check the name where it "

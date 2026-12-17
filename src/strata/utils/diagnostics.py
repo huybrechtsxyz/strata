@@ -81,6 +81,11 @@ class Diagnostic:
     judges the finding by this file instead of `source` (docs/design/scoped-validation.md). Not rendered: the message
     says `(for name)`."""
 
+    document: str | None = None
+    """The document in `source` the finding is about, `kind/name`, when the code that found it knows: a file may hold
+    several documents, and `location` is a path within one of them. Lets an editor place the finding exactly
+    (`strata validate --spans`)."""
+
     def __str__(self) -> str:
         """Render as `source: location: message [code]`, omitting empty parts."""
         parts = [part for part in (self.source, self.location) if part]
@@ -91,7 +96,7 @@ class Diagnostic:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable mapping, omitting absent fields."""
         result: dict[str, Any] = {"severity": self.severity.value, "message": self.message}
-        for name in ("source", "location", "code", "hint"):
+        for name in ("source", "document", "location", "code", "hint"):
             value = getattr(self, name)
             if value is not None:
                 result[name] = value
@@ -122,6 +127,7 @@ class Diagnostics:
         hint: str | None = None,
         related: tuple[str, ...] = (),
         subject: str | None = None,
+        document: str | None = None,
     ) -> None:
         """Record one finding."""
         self.items.append(
@@ -129,6 +135,7 @@ class Diagnostics:
                 severity=severity,
                 message=message,
                 source=source,
+                document=document,
                 location=location,
                 code=code,
                 hint=hint,
@@ -149,7 +156,14 @@ class Diagnostics:
         """Record an informational finding — never a failure."""
         self.add(Severity.INFO, message, **kwargs)
 
-    def extend(self, other: "Diagnostics", *, source: str | None = None, subject: str | None = None) -> None:
+    def extend(
+        self,
+        other: "Diagnostics",
+        *,
+        source: str | None = None,
+        subject: str | None = None,
+        document: str | None = None,
+    ) -> None:
         """Merge another bag into this one — the bottom-up push.
 
         Args:
@@ -160,11 +174,13 @@ class Diagnostics:
             subject: Attributed the same way to `Diagnostic.subject`: the file of
                 the document the findings were computed for, when a check judges
                 a shared document once per deployment.
+            document: Attributed to a finding that names no document, with
+                `source`: the `kind/name` of the document in that file.
         """
         for item in other.items:
             # `replace()` keeps every other field, `hint` included: rebuilding the finding by hand once dropped it.
             if source is not None and item.source is None:
-                item = replace(item, source=source)
+                item = replace(item, source=source, document=item.document or document)
             if subject is not None and item.subject is None:
                 item = replace(item, subject=subject)
             self.items.append(item)

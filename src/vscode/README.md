@@ -35,7 +35,8 @@ This extension brings those checks into the editor, so you see a mistake while y
 Save any YAML file and the extension runs `strata validate` across the **entire** solution, since
 a rename in one document can break references in five others. Schema errors, references to
 documents that don't exist, variables nothing provides and dangling version pins appear in the
-**Problems** panel, on the field that caused them.
+**Problems** panel, on the field that caused them, in the right document of a file that holds several. A missing
+field is underlined on its parent.
 
 ### See how your documents connect
 

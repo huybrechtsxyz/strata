@@ -31,6 +31,8 @@ command in v2 and the reference shape every future command (`build`,
   not ship a stale pin).
 - **`--deployment NAME`** (repeatable): check only what those deployments
   need, as `build run` and `deploy` do. See "Scoped to deployments" below.
+- **`--spans`**: in JSON, each finding also has `span`, where in its file it
+  belongs, for an editor to underline it. See "Where a finding belongs" below.
 - Exit codes: `0` valid, `1` system failure, `2` not inside a solution/bad
   arguments, `3` validation errors found.
 
@@ -127,6 +129,33 @@ whose DEPLOYMENT names records. A passing command reports the scope's
 notices through `CommandRun.carry()`. `validate --deployment` skips the
 unused-artifact lint, which judges every deployment. The design and the
 audits behind it are in [scoped-validation.md](scoped-validation.md).
+
+### Where a finding belongs
+
+A finding names its file (`source`) and a dotted path in a document
+(`location`). A file may hold several documents, so a finding the code
+computed for one names it too: `document`, `kind/name`, set wherever a check
+reports on an `IndexEntry` (`source=str(entry.source), document=str(entry.ref)`),
+by the loader from the raw `kind` and `meta.name`, and by
+`Diagnostics.extend(..., document=)` for findings a service made without
+one. The loader also names the second and later documents of a file
+`path (document N)` in `source`.
+
+With `--spans`, `JsonReporter` places each finding (`YamlSpans.finding_span()`):
+
+- **The document:** the position from a `(document N)` suffix; else
+  `document` when the file holds it; else the file's only document; else the
+  one document where the whole location exists. Otherwise `span` is `null`.
+- **The text:** a scalar's value (a short form the model reads into a longer
+  one, `- azure-main` for `- provider: azure-main`, is placed on that value);
+  a section's key; for a location the file does not write, such as a missing
+  required field, the key of its deepest parent that it does.
+- **Coordinates** as `graph --spans` gives them
+  ([graph-command.md](graph-command.md#spans)): 1-based, end exclusive,
+  columns in UTF-16 units.
+
+The VS Code extension asks for spans and uses them; a finding without one
+(an older CLI, or `null`) falls back to the extension's search for the key.
 
 ## Related Decisions
 

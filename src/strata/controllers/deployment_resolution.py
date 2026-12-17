@@ -364,7 +364,9 @@ def resolve_deployments(
         try:
             merged_model = DeploymentModel.model_validate({"meta": deployment.meta.model_dump(), "spec": merged_dict})
         except ValidationError as exc:
-            diagnostics.extend(diagnostics_from_validation_error(exc), source=str(entry.source))
+            diagnostics.extend(
+                diagnostics_from_validation_error(exc), source=str(entry.source), document=str(entry.ref)
+            )
             continue
 
         diagnostics.extend(check_name_rules(index, entry, chain, params, param_sets))
@@ -552,6 +554,7 @@ def _unused_values(index: DocumentIndex, chains: Mapping[str, tuple[str, ...] | 
                 f"Parameter set '{name}' is named in no document's meta.params and read by no "
                 "${value:parameterset...} token, so none of its values is read.",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location="meta.name",
                 code="param_unused",
             )
@@ -565,6 +568,7 @@ def _unused_values(index: DocumentIndex, chains: Mapping[str, tuple[str, ...] | 
                     f"a chain that names this set under that role, and no ${{value:parameterset.{name}.spec.values."
                     f"{key}}}).",
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location=f"spec.values.{key}",
                     code="param_unused",
                 )

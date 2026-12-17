@@ -222,6 +222,7 @@ def build_promotion_view(
                     f"Version '{slot.entry.ref.name}' duplicates the slot (ring='{ring}', order={order}, "
                     f"wave={wave!r}) already claimed by another document in workspace '{workspace}'.",
                     source=str(slot.entry.source),
+                    document=str(slot.entry.ref),
                     location="spec.promotion",
                     code="promotion_slot_duplicate",
                 )
@@ -273,6 +274,7 @@ def _orphan(entry: IndexEntry) -> Diagnostics:
         f"Version '{entry.ref.name}' is tagged (ring='{promotion.ring}', order={promotion.order}"
         f"{wave_part}) but no Deployment references it via 'spec.version'.",
         source=str(entry.source),
+        document=str(entry.ref),
         location="spec.promotion",
         code="promotion_orphan_ring",
     )

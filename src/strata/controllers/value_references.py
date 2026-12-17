@@ -213,6 +213,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         f"'${{value:{full_key}}}' uses unknown kind '{kind_str}' — expected one of "
                         f"{sorted(k.value for k in PlatformKind)}.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_unknown_kind",
                     )
@@ -222,6 +223,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         f"'${{value:{full_key}}}' is missing a document name and field path — expected "
                         "'${value:kind.name.path.to.field}'.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_invalid_path",
                     )
@@ -232,6 +234,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                     diagnostics.error(
                         f"'${{value:{full_key}}}' references '{target_kind.value}/{name}', which does not exist.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_unknown_document",
                     )
@@ -242,6 +245,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         f"base for other {target_kind.value}s' extends, whose values are only complete in a "
                         f"{target_kind.value} built on it. Read that {target_kind.value} instead.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_to_base",
                     )
@@ -253,6 +257,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         f"'${{value:{full_key}}}' has no field at path '{'.'.join(path_segments)}' on "
                         f"'{target_kind.value}/{name}'.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_invalid_path",
                     )
@@ -264,6 +269,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         "the deployment's version pin ('pins.artifacts') and hides from 'deploy images', the SBOM "
                         f"and image_tag_policy. Use '${{artifact:{name}.{artifact_field}}}' instead.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_pinnable_field",
                     )
@@ -274,6 +280,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         f"'${{value:{full_key}}}' reads a field that a kind: version pin "
                         f"('pins.{pin_category}') overrides per deployment, and '${{value:}}' cannot see the pin.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_pinnable_field",
                     )
@@ -284,6 +291,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         "prefix_length instead of a cidr: its address is chosen at deploy, so it has none in the "
                         "configuration. Reference the subnet in your provisioner code instead.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_no_address",
                     )
@@ -293,6 +301,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         f"'${{value:{full_key}}}' reads a field that is not set in that document, so there is "
                         "no value to insert.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_not_scalar",
                     )
@@ -302,6 +311,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         f"'${{value:{full_key}}}' resolves to a {type(resolved).__name__}, not a single "
                         "value — referencing a whole sub-object is not supported.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_not_scalar",
                     )
@@ -312,6 +322,7 @@ def resolve_document_value_references(index: DocumentIndex) -> tuple[dict[str, s
                         "which itself contains an unresolved Value token — referencing another token's own "
                         "target (chained/transitive resolution) is not supported.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="value_reference_target_not_literal",
                     )

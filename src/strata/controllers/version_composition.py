@@ -83,7 +83,7 @@ def _slot(promotion: VersionPromotionModel) -> str:
 
 
 def compose_versions(
-    index: DocumentIndex, names: list[str], *, label: str, source: str | None = None
+    index: DocumentIndex, names: list[str], *, label: str, source: str | None = None, document_ref: str | None = None
 ) -> tuple[VersionModel | None, Diagnostics]:
     """The union of the pins of the version documents `names` (V3), for the deployment `label`.
 
@@ -115,6 +115,7 @@ def compose_versions(
                     f"Deployment '{label}': {key} is pinned by both '{owner}' and '{document.meta.name}' ({same}). "
                     "Each pin has one owning document per deployment.",
                     source=source,
+                    document=document_ref,
                     location="spec.version",
                     code="version_pin_conflict",
                     hint=f"Remove {key} from one of the two documents; a pin several products share belongs in a "
@@ -242,7 +243,9 @@ class VersionMatrix:
             if deployment is None or deployment.spec.partial or deployment.spec.workspace is None:
                 continue
             names = deployment.spec.version_names()
-            version, findings = compose_versions(index, names, label=deployment.meta.name, source=str(entry.source))
+            version, findings = compose_versions(
+                index, names, label=deployment.meta.name, source=str(entry.source), document_ref=str(entry.ref)
+            )
             found.append(
                 DeploymentPins(
                     entry=entry,
@@ -300,6 +303,7 @@ def check_version_composition(
                 diagnostics.warning(
                     f"Deployment '{entry.ref.name}' lists version document '{name}' more than once; it counts once.",
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location="spec.version",
                     code="version_listed_twice",
                     hint=f"Remove the second '{name}' from the list.",
@@ -330,6 +334,7 @@ def _unlisted_documents(index: DocumentIndex, resolved: dict[str, DeploymentMode
         diagnostics.info(
             f"Version '{entry.ref.name}' is listed by no deployment.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="meta.name",
             code="version_document_unlisted",
             hint=f"Nothing to do if CI uses it through --pin {entry.ref.name}; otherwise list it in a deployment's "
@@ -370,6 +375,7 @@ def _unused_documents(index: DocumentIndex, item: DeploymentPins, used_anywhere:
                 f"deployment uses ({', '.join(sorted(pin_key(*pin) for pin in pins))}), while other deployments do: "
                 "it looks like another product's document.",
                 source=str(item.entry.source),
+                document=str(item.entry.ref),
                 location="spec.version",
                 code="version_document_unused",
                 hint=f"List the version document for workspace '{item.deployment.spec.workspace}' instead "
@@ -395,6 +401,7 @@ def _unused_pins(index: DocumentIndex, listed: list[DeploymentPins]) -> Diagnost
                     f"Version '{name}': {pin_key(category, target)} is pinned, but no deployment listing this "
                     "document uses it.",
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location=f"spec.pins.{category}.{target}",
                     code="version_pin_unused",
                     hint="Nothing to do for a pin staged ahead of its first use; otherwise remove it, or move it to "
@@ -421,6 +428,7 @@ def _ring_none(listed: list[DeploymentPins]) -> Diagnostics:
                 f"({', '.join(item.deployment.spec.version_names())}) has 'spec.promotion', while other deployments "
                 f"of workspace '{item.deployment.spec.workspace}' are in a rollout. 'promote status' leaves it out.",
                 source=str(item.entry.source),
+                document=str(item.entry.ref),
                 location="spec.version",
                 code="version_ring_none",
                 hint="List this ring's tagged product document too, or leave it out of the rollout on purpose.",

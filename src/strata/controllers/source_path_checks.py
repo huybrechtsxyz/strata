@@ -106,7 +106,9 @@ def check_source_paths(
     for entry in index.all_of(PlatformKind.WORKSPACE):
         workspace = cast(WorkspaceModel, entry.model)
         built = context.is_built(PlatformKind.WORKSPACE, workspace.meta.name)
-        diagnostics.extend(_check_workspace(context, workspace, built), source=str(entry.source))
+        diagnostics.extend(
+            _check_workspace(context, workspace, built), source=str(entry.source), document=str(entry.ref)
+        )
     for entry in index.all_of(PlatformKind.MODULE):
         module = cast(ModuleModel, entry.model)
         found = Diagnostics()
@@ -121,7 +123,7 @@ def check_source_paths(
                 location="spec.source.source_path",
                 built=context.is_built(PlatformKind.MODULE, module.meta.name),
             )
-        diagnostics.extend(found, source=str(entry.source))
+        diagnostics.extend(found, source=str(entry.source), document=str(entry.ref))
     for entry in index.all_of(PlatformKind.ASSET):
         asset = cast(AssetModel, entry.model)
         found = Diagnostics()
@@ -137,7 +139,7 @@ def check_source_paths(
                     location="spec.source_path",
                     built=context.is_built(PlatformKind.ASSET, asset.meta.name),
                 )
-        diagnostics.extend(found, source=str(entry.source))
+        diagnostics.extend(found, source=str(entry.source), document=str(entry.ref))
     return diagnostics
 
 

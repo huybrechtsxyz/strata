@@ -90,6 +90,43 @@ class YamlSpans:
         segments = location.split(".") if location else []
         return _walk(document, None, segments)
 
+    def finding_span(self, document: str | None, location: str, *, position: int | None = None) -> Span | None:
+        """Where a finding about `location` belongs: the value of a scalar, the key of a mapping or list, and for a
+        location the file does not write (a missing field), the key of its deepest parent that it does. A value the
+        walk cannot enter (a short form, `- azure-main` for `- provider: azure-main`) is the place itself.
+
+        The document is the `position`th of the file (0-based) when given, as the loader counts them; else `document`
+        (`kind/name`) when given and found; else the file's only document; else the one document of the file where
+        the whole location exists. `None` when none of those settles it, or when not even the location's first key is
+        in the document.
+        """
+        if position is not None:
+            at = self._documents[position] if 0 <= position < len(self._documents) else None
+            candidate = at if isinstance(at, MappingNode) else None
+        else:
+            candidate = self._finding_document(document, location)
+        if candidate is None:
+            return None
+        node, key, _complete = _nearest(candidate, location.split(".") if location else [])
+        if isinstance(node, ScalarNode):
+            return self.span_of(node)
+        return self.span_of(key) if key is not None else None
+
+    def _finding_document(self, document: str | None, location: str) -> MappingNode | None:
+        if document:
+            # `kind/name`, or `@remote/kind/name` for a remote document (never in a file of the solution).
+            local = document.partition("/")[2] if document.startswith("@") else document
+            kind, _slash, name = local.partition("/")
+            found = self.document(kind, name)
+            if found is not None:
+                return found
+        mappings = [node for node in self._documents if isinstance(node, MappingNode)]
+        if len(mappings) == 1:
+            return mappings[0]
+        segments = location.split(".") if location else []
+        complete = [node for node in mappings if _nearest(node, segments)[2]]
+        return complete[0] if len(complete) == 1 else None
+
     # ------------------------------------------------------------------
     # spans
     # ------------------------------------------------------------------
@@ -167,4 +204,37 @@ def _walk(node: Node, key: Node | None, segments: list[str]) -> Located | None:
                     found = _walk(value_node, key_node, segments[length:])
                     if found is not None:
                         return found
+    return None
+
+
+def _nearest(node: Node, segments: list[str]) -> tuple[Node, Node | None, bool]:
+    """Follow `segments` as far as the file goes: the node reached, the last mapping key passed on the way (`None`
+    before the first), and whether every segment was found. The longest key first at each mapping, as `_walk()`."""
+    key: Node | None = None
+    position = 0
+    while position < len(segments):
+        if isinstance(node, SequenceNode):
+            head = segments[position]
+            if not head.isdigit() or int(head) >= len(node.value):
+                break
+            node = node.value[int(head)]
+            position += 1
+            continue
+        if not isinstance(node, MappingNode):
+            break
+        step = _longest_key(node, segments[position:])
+        if step is None:
+            break
+        length, key, node = step
+        position += length
+    return node, key, position == len(segments)
+
+
+def _longest_key(node: MappingNode, segments: list[str]) -> tuple[int, Node, Node] | None:
+    """`(segments used, key node, value node)` for the longest run of `segments` that is a key of `node`."""
+    for length in range(len(segments), 0, -1):
+        wanted = ".".join(segments[:length])
+        for key_node, value_node in node.value:
+            if isinstance(key_node, ScalarNode) and key_node.value == wanted:
+                return length, key_node, value_node
     return None

@@ -36,6 +36,13 @@ export interface Diagnostic {
     code?: string;
     /** What to do about it, when strata knows (docs/design/diagnostic-guidance.md). */
     hint?: string;
+    /** The document in `source` it is about, `kind/name`, when strata knows (CLI 2.20). */
+    document?: string;
+    /**
+     * With `validate --spans` (CLI 2.20): the field it is about, or for a missing field its nearest parent; `null`
+     * where strata cannot tell. Absent from an older CLI.
+     */
+    span?: Span | null;
 }
 
 export interface Summary {
@@ -349,6 +356,8 @@ interface ExecFileError extends Error {
 export class StrataClient {
     /** Whether the CLI takes `graph nodes --spans`: unknown until asked, `false` once it refused this session. */
     private _spans: boolean | undefined;
+    /** The same for `validate --spans`. */
+    private _validateSpans: boolean | undefined;
 
     constructor(private readonly cwd: string) { }
 
@@ -381,9 +390,28 @@ export class StrataClient {
         }
     }
 
-    /** `strata validate [path]` — the whole solution, never one file (v2 has no `-f`). */
+    /**
+     * `strata validate [path] --spans` — the whole solution, never one file (v2 has no `-f`), each finding placed in
+     * its file. A CLI before 2.20 rejects `--spans`: it is asked again without, and not asked for spans again this
+     * session.
+     */
     async validate(path?: string): Promise<Envelope<Record<string, never>>> {
-        return this.run<Record<string, never>>(['validate', ...(path ? [path] : [])]);
+        const spans = this._validateSpans !== false;
+        try {
+            const envelope = await this.run<Record<string, never>>([
+                'validate',
+                ...(path ? [path] : []),
+                ...(spans ? ['--spans'] : []),
+            ]);
+            if (spans) this._validateSpans = true;
+            return envelope;
+        } catch (err) {
+            if (spans && err instanceof StrataCLIError && /no such option:?\s*['"]?--spans/i.test(err.stderr)) {
+                this._validateSpans = false;
+                return this.validate(path);
+            }
+            throw err;
+        }
     }
 
     /**

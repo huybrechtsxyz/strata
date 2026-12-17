@@ -217,23 +217,47 @@ def _check_deployments(
         workspace = deployment_workspace(index, deployment)
         if workspace is not None:
             service = DeploymentService.from_model(deployment)
-            diagnostics.extend(service.validate_stages_against_workspace(workspace), source=str(entry.source))
-        diagnostics.extend(_check_deployment_layers(index, entry, deployment, root, solution), source=str(entry.source))
-        diagnostics.extend(_check_deployment_tenant_geography(index, deployment), source=str(entry.source))
+            diagnostics.extend(
+                service.validate_stages_against_workspace(workspace), source=str(entry.source), document=str(entry.ref)
+            )
+        diagnostics.extend(
+            _check_deployment_layers(index, entry, deployment, root, solution),
+            source=str(entry.source),
+            document=str(entry.ref),
+        )
+        diagnostics.extend(
+            _check_deployment_tenant_geography(index, deployment), source=str(entry.source), document=str(entry.ref)
+        )
         diagnostics.extend(
             _check_deployment_provider_bindings(index, deployment, uses_extends=raw.spec.extends is not None),
             source=str(entry.source),
+            document=str(entry.ref),
         )
         diagnostics.extend(
             _check_deployment_asset_bindings(index, deployment, uses_extends=raw.spec.extends is not None),
             source=str(entry.source),
+            document=str(entry.ref),
         )
-        diagnostics.extend(_check_deployment_fetch_credentials(index, deployment, solution), source=str(entry.source))
-        diagnostics.extend(_check_deployment_target_contexts(index, deployment), source=str(entry.source))
-        diagnostics.extend(_check_deployment_documentation(index, deployment, root), source=str(entry.source))
-        diagnostics.extend(_check_deployment_verify_files(deployment, root), source=str(entry.source))
+        diagnostics.extend(
+            _check_deployment_fetch_credentials(index, deployment, solution),
+            source=str(entry.source),
+            document=str(entry.ref),
+        )
+        diagnostics.extend(
+            _check_deployment_target_contexts(index, deployment), source=str(entry.source), document=str(entry.ref)
+        )
+        diagnostics.extend(
+            _check_deployment_documentation(index, deployment, root), source=str(entry.source), document=str(entry.ref)
+        )
+        diagnostics.extend(
+            _check_deployment_verify_files(deployment, root), source=str(entry.source), document=str(entry.ref)
+        )
         if workspace is not None:
-            diagnostics.extend(_check_deployment_verify_outputs(deployment, workspace), source=str(entry.source))
+            diagnostics.extend(
+                _check_deployment_verify_outputs(deployment, workspace),
+                source=str(entry.source),
+                document=str(entry.ref),
+            )
     return diagnostics
 
 
@@ -998,6 +1022,7 @@ def _check_base_usage(index: DocumentIndex, resolved: dict[str, DeploymentModel]
                 f"Deployment '{entry.ref.name}' names tenant '{tenant}', which is 'partial: true': a base for "
                 "other tenants' extends, not a tenant of its own. Name a tenant built on it.",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location="spec.tenant",
                 code="tenant_not_selectable",
             )
@@ -1012,6 +1037,7 @@ def _check_base_usage(index: DocumentIndex, resolved: dict[str, DeploymentModel]
                     "'partial: true': a base for other environments' extends, not an environment of its own. "
                     "List an environment built on it.",
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location=f"spec.environments.{position}",
                     code="environment_not_listable",
                 )
@@ -1034,7 +1060,9 @@ def _check_tenants(index: DocumentIndex) -> Diagnostics:
             continue  # a partial template: checked in the tenants that resolve through it
         service = TenantService.from_model(tenant)
         diagnostics.extend(
-            service.validate_geographies_against_provider_configs(provider_configs), source=str(entry.source)
+            service.validate_geographies_against_provider_configs(provider_configs),
+            source=str(entry.source),
+            document=str(entry.ref),
         )
     return diagnostics
 
@@ -1053,7 +1081,9 @@ def _check_providers(index: DocumentIndex) -> Diagnostics:
             continue  # unregistered type is a schema-registry policy question, not existence
         service = ProviderService.from_model(provider)
         config = cast(ProviderConfigModel, config_entry.model)
-        diagnostics.extend(service.validate_against_provider_config(config), source=str(entry.source))
+        diagnostics.extend(
+            service.validate_against_provider_config(config), source=str(entry.source), document=str(entry.ref)
+        )
     return diagnostics
 
 
@@ -1094,6 +1124,7 @@ def _check_attributeconfigs(index: DocumentIndex, resolved: dict[str, Deployment
             diagnostics.error(
                 f"attributeconfig '{entry.ref.name}': invalid schema: {exc.message}",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location="spec.schema",
                 code=ATTRIBUTECONFIG_INVALID_CODE,
             )
@@ -1129,6 +1160,7 @@ def _check_attributeconfig_document_view(
             f"attributeconfig '{entry.ref.name}': selector matched no '{target.kind.value}' document — "
             "this schema is not guarding anything.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.target.selector",
             code="attributeconfig_unused",
         )
@@ -1145,6 +1177,7 @@ def _check_attributeconfig_document_view(
                 f"attributeconfig '{entry.ref.name}': schema references an external resource, which is "
                 f"not allowed: {exc}",
                 source=str(candidate.source),
+                document=str(candidate.ref),
                 location=f"spec.{target.block}",
                 code=ATTRIBUTECONFIG_INVALID_CODE,
             )
@@ -1153,7 +1186,9 @@ def _check_attributeconfig_document_view(
         for error in errors:
             code, message, relative_location = translate_validation_error(error)
             location = f"spec.{target.block}.{relative_location}" if relative_location else f"spec.{target.block}"
-            diagnostics.error(message, source=str(candidate.source), location=location, code=code)
+            diagnostics.error(
+                message, source=str(candidate.source), document=str(candidate.ref), location=location, code=code
+            )
     return diagnostics
 
 
@@ -1205,6 +1240,7 @@ def _check_attributeconfig_effective_view(
                 f"attributeconfig '{entry.ref.name}': schema references an external resource, which is "
                 f"not allowed: {exc}",
                 source=str(deployment_entry.source),
+                document=str(deployment_entry.ref),
                 location=base,
                 code=ATTRIBUTECONFIG_INVALID_CODE,
             )
@@ -1216,6 +1252,7 @@ def _check_attributeconfig_effective_view(
             diagnostics.error(
                 f"merged blob of deployment '{deployment_entry.ref.name}': {message}",
                 source=str(deployment_entry.source),
+                document=str(deployment_entry.ref),
                 location=location,
                 code=code,
             )
@@ -1225,6 +1262,7 @@ def _check_attributeconfig_effective_view(
             f"attributeconfig '{entry.ref.name}': selector matched no deployable '{target.kind.value}' document — "
             "this schema is not guarding anything.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.target.selector",
             code="attributeconfig_unused",
         )
@@ -1270,6 +1308,7 @@ def _check_attributeconfig_params_view(
                 f"attributeconfig '{entry.ref.name}': schema references an external resource, which is "
                 f"not allowed: {exc}",
                 source=str(candidate.source),
+                document=str(candidate.ref),
                 location="meta.params",
                 code=ATTRIBUTECONFIG_INVALID_CODE,
             )
@@ -1280,6 +1319,7 @@ def _check_attributeconfig_params_view(
                 f"merged parameter values of {target.kind.value} '{candidate.ref.name}' "
                 f"(attributeconfig '{entry.ref.name}'): {message}",
                 source=str(candidate.source),
+                document=str(candidate.ref),
                 location=f"meta.params.{relative_location}" if relative_location else "meta.params",
                 code=code,
             )
@@ -1289,6 +1329,7 @@ def _check_attributeconfig_params_view(
             f"attributeconfig '{entry.ref.name}': selector matched no {target.kind.value} that receives "
             "parameter values (deployable, not partial) — this schema is not guarding anything.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.target.selector",
             code="attributeconfig_unused",
         )
@@ -1394,6 +1435,7 @@ def _check_attributeconfig_pair_conflict(first: IndexEntry, second: IndexEntry) 
             f"'{target.kind.value}.spec.{attribute}', and their selectors can match the same "
             "document — pick one schema, or narrow the selectors so they can never both apply.",
             source=str(first.source),
+            document=str(first.ref),
             location="spec.schema." + ".".join(f"properties.{part}" for part in key),
             code="attributeconfig_conflict",
         )
@@ -1432,7 +1474,9 @@ def _check_resources(index: DocumentIndex) -> Diagnostics:
             continue
         service = ResourceService.from_model(resource)
         config = cast(ProviderConfigModel, config_entry.model)
-        diagnostics.extend(service.validate_against_provider_config(config), source=str(entry.source))
+        diagnostics.extend(
+            service.validate_against_provider_config(config), source=str(entry.source), document=str(entry.ref)
+        )
     return diagnostics
 
 
@@ -1453,20 +1497,42 @@ def _check_workspaces(index: DocumentIndex, root: Path | None = None) -> Diagnos
     for entry in index.all_of(PlatformKind.WORKSPACE):
         workspace = cast(WorkspaceModel, entry.model)
         if workspace.spec.topology:
-            diagnostics.extend(_check_workspace_topology_components(index, workspace), source=str(entry.source))
+            diagnostics.extend(
+                _check_workspace_topology_components(index, workspace),
+                source=str(entry.source),
+                document=str(entry.ref),
+            )
 
-        diagnostics.extend(_check_workspace_subnets(index, workspace), source=str(entry.source))
+        diagnostics.extend(
+            _check_workspace_subnets(index, workspace), source=str(entry.source), document=str(entry.ref)
+        )
 
-        diagnostics.extend(_check_workspace_key_value_store_supports_cas(index, workspace), source=str(entry.source))
-        diagnostics.extend(_check_workspace_security_gates(index, workspace), source=str(entry.source))
-        diagnostics.extend(_check_provisioner_integrations(index, workspace), source=str(entry.source))
-        diagnostics.extend(_check_provisioner_tool_types(index, workspace), source=str(entry.source))
-        diagnostics.extend(_check_ansible_provisioners(workspace), source=str(entry.source))
-        diagnostics.extend(_check_workspace_helm_releases(index, workspace), source=str(entry.source))
-        diagnostics.extend(_check_workspace_review_instructions(workspace, root), source=str(entry.source))
+        diagnostics.extend(
+            _check_workspace_key_value_store_supports_cas(index, workspace),
+            source=str(entry.source),
+            document=str(entry.ref),
+        )
+        diagnostics.extend(
+            _check_workspace_security_gates(index, workspace), source=str(entry.source), document=str(entry.ref)
+        )
+        diagnostics.extend(
+            _check_provisioner_integrations(index, workspace), source=str(entry.source), document=str(entry.ref)
+        )
+        diagnostics.extend(
+            _check_provisioner_tool_types(index, workspace), source=str(entry.source), document=str(entry.ref)
+        )
+        diagnostics.extend(_check_ansible_provisioners(workspace), source=str(entry.source), document=str(entry.ref))
+        diagnostics.extend(
+            _check_workspace_helm_releases(index, workspace), source=str(entry.source), document=str(entry.ref)
+        )
+        diagnostics.extend(
+            _check_workspace_review_instructions(workspace, root), source=str(entry.source), document=str(entry.ref)
+        )
         if security is not None:
             diagnostics.extend(
-                _check_workspace_key_value_store_allowed(index, workspace, security), source=str(entry.source)
+                _check_workspace_key_value_store_allowed(index, workspace, security),
+                source=str(entry.source),
+                document=str(entry.ref),
             )
 
     return diagnostics
@@ -1773,6 +1839,7 @@ def _check_terraform_family_commands(index: DocumentIndex) -> Diagnostics:
             f"Integration '{entry.ref.name}' (type: {spec.type}) runs '{spec.command}', which is {other}. "
             f"Use type '{other}' and set the provisioners that bind it to tool: {other}.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.command",
             code="integration_command_other_tool",
         )
@@ -1803,6 +1870,7 @@ def _check_integration_versions(index: DocumentIndex) -> Diagnostics:
             f"'{spec.type}' is reached over {transport}, not a local CLI whose version strata can read. "
             "Remove spec.version.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.version",
             code="integration_version_unenforceable",
         )
@@ -1820,6 +1888,7 @@ def _check_integration_required_disabled(index: DocumentIndex) -> Diagnostics:
                 "(spec.enabled: false); a disabled integration is never checked, so 'required' has no effect. "
                 "Enable it or drop 'required'.",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location="spec.required",
                 code="integration_required_disabled",
             )
@@ -1907,7 +1976,7 @@ def _check_artifacts(index: DocumentIndex) -> Diagnostics:
     diagnostics = Diagnostics()
     for entry in index.all_of(PlatformKind.ARTIFACT):
         service = ArtifactService.from_model(cast(ArtifactModel, entry.model))
-        diagnostics.extend(service.validate_registry(), source=str(entry.source))
+        diagnostics.extend(service.validate_registry(), source=str(entry.source), document=str(entry.ref))
     return diagnostics
 
 
@@ -1947,11 +2016,15 @@ def _check_environments(index: DocumentIndex) -> Diagnostics:
         keys.update(variable.key for variable in environment.spec.variables or [])
         keys.update(feature.key for feature in environment.spec.features or [])
         service = EnvironmentService.from_model(environment)
-        diagnostics.extend(service.validate_artifact_references(artifact_names), source=str(entry.source))
-        diagnostics.extend(service.validate_store_value_tokens(), source=str(entry.source))
-        diagnostics.extend(service.validate_secret_store_values(), source=str(entry.source))
+        diagnostics.extend(
+            service.validate_artifact_references(artifact_names), source=str(entry.source), document=str(entry.ref)
+        )
+        diagnostics.extend(service.validate_store_value_tokens(), source=str(entry.source), document=str(entry.ref))
+        diagnostics.extend(service.validate_secret_store_values(), source=str(entry.source), document=str(entry.ref))
         if security is not None:
-            diagnostics.extend(service.validate_allowed_stores(security), source=str(entry.source))
+            diagnostics.extend(
+                service.validate_allowed_stores(security), source=str(entry.source), document=str(entry.ref)
+            )
 
     rule = security.disallowed_variable_keys if security is not None else None
     for position, exception in enumerate(rule.exceptions or [] if rule is not None else []):
@@ -2050,7 +2123,9 @@ def _check_deployment_value_tokens(
             # A shared document (a module, a workspace) is judged once per deployment, against that deployment's
             # environments and values: each finding is about the deployment (docs/design/scoped-validation.md).
             subject = None if str(reached.source) == str(entry.source) else str(entry.source)
-            diagnostics.extend(found, source=str(reached.source), subject=subject)
+            diagnostics.extend(
+                found, source=str(reached.source), document=f"{reached.kind.value}/{reached.name}", subject=subject
+            )
     return diagnostics
 
 
@@ -2125,7 +2200,9 @@ def _check_script_values(index: DocumentIndex, resolved: dict[str, DeploymentMod
                     code="undeclared_script_value",
                 )
         # Judged against this deployment's environments: about the deployment, filed on its workspace.
-        diagnostics.extend(found, source=str(workspace_entry.source), subject=str(entry.source))
+        diagnostics.extend(
+            found, source=str(workspace_entry.source), document=str(workspace_entry.ref), subject=str(entry.source)
+        )
     return diagnostics
 
 
@@ -2390,6 +2467,7 @@ def _check_gitops_template_secrets(index: DocumentIndex, root: Path | None) -> D
                 f"{read}, but the file it renders is pushed to remote '{provisioner.gitops.remote}', where the "
                 "value would stay in the repository's history.",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location=f"spec.provisioners.{position}.output.template",
                 code="gitops_template_reads_secrets",
                 hint="Keep the secret out of the file: let the workload read it from the cluster, for example an "
@@ -2429,6 +2507,7 @@ def _check_path_remote_pushes(index: DocumentIndex, solution: SolutionModel | No
                     remotes[gitops.remote],
                     sources.get(gitops.remote, []),
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location=f"spec.provisioners.{position}.gitops",
                 )
             )
@@ -2445,6 +2524,7 @@ def _check_path_remote_pushes(index: DocumentIndex, solution: SolutionModel | No
                     "'reference': strata writes into its own clone, which nothing else reads, so only a push keeps "
                     "the audit files.",
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location=f"{location}.action",
                     code="audit_sink_action_needs_path_remote",
                     hint="Use 'action: push', or give the remote a 'path' to the checkout your pipeline makes and "
@@ -2457,6 +2537,7 @@ def _check_path_remote_pushes(index: DocumentIndex, solution: SolutionModel | No
                         f"where {user} takes '{source_path}' from: the audit files would become part of the next "
                         "build.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=f"{location}.path",
                         code="audit_sink_overlaps_source",
                         hint="Give the sink a 'path' outside every 'source_path' taken from that remote.",
@@ -2471,6 +2552,7 @@ def _check_gitops_push(
     sources: list[tuple[str, str]],
     *,
     source: str,
+    document: str | None = None,
     location: str,
 ) -> Diagnostics:
     """`_check_path_remote_pushes()` for one GitOps step (docs/design/remote-commit-provenance.md, "Writing to a path
@@ -2482,6 +2564,7 @@ def _check_gitops_push(
                 f"GitOps provisioner '{name}' pushes to remote '{remote.name}', which has a 'path' and so no "
                 "'reference': name the branch to push to.",
                 source=source,
+                document=document,
                 location=f"{location}.branch",
                 code="gitops_branch_required",
                 hint="Add 'branch' (for example 'main') under 'gitops', or set 'action: commit' or 'none' to leave "
@@ -2493,6 +2576,7 @@ def _check_gitops_push(
                 f"GitOps provisioner '{name}' names branch '{gitops.branch}', but remote '{remote.name}' pushes to "
                 f"its reference '{remote.reference}'.",
                 source=source,
+                document=document,
                 location=f"{location}.branch",
                 code="gitops_branch_needs_path_remote",
                 hint="Remove 'branch', or change the remote's 'reference'. 'branch' is for a remote with a 'path'.",
@@ -2503,6 +2587,7 @@ def _check_gitops_push(
                 "'reference': strata writes into its own clone, which nothing else reads, so only a push keeps "
                 "the file.",
                 source=source,
+                document=document,
                 location=f"{location}.action",
                 code="gitops_action_needs_path_remote",
                 hint="Use 'action: push', or give the remote a 'path' to the checkout your pipeline makes and "
@@ -2517,6 +2602,7 @@ def _check_gitops_push(
             f"${{deployment:KEY}} tokens, resolved when 'build run' prepares the step: {other} would be written as "
             "they are.",
             source=source,
+            document=document,
             location=f"{location}.output_file",
             code="gitops_output_file_token_unsupported",
             hint="Use ${deployment:name}, ${deployment:tenant}, ${deployment:file} or "
@@ -2525,7 +2611,9 @@ def _check_gitops_push(
     if not extract_value_tokens(gitops.output_file):
         # With tokens the path is only known per deployment: `_check_gitops_output_files()` compares it there.
         diagnostics.extend(
-            _gitops_overlaps(name, gitops.output_file, remote.name, sources, source=source, location=location)
+            _gitops_overlaps(
+                name, gitops.output_file, remote.name, sources, source=source, document=document, location=location
+            )
         )
     return diagnostics
 
@@ -2537,6 +2625,7 @@ def _gitops_overlaps(
     sources: list[tuple[str, str]],
     *,
     source: str,
+    document: str | None = None,
     location: str,
     deployment: str | None = None,
 ) -> Diagnostics:
@@ -2549,6 +2638,7 @@ def _gitops_overlaps(
                 f"GitOps provisioner '{name}' writes '{output_file}'{resolved_for} of remote '{remote}', where "
                 f"{user} takes '{source_path}' from: the file would become part of the next build.",
                 source=source,
+                document=document,
                 location=f"{location}.output_file",
                 code="gitops_output_overlaps_source",
                 hint="Write 'output_file' outside every 'source_path' taken from that remote.",
@@ -2687,6 +2777,7 @@ def _check_asset_locations(index: DocumentIndex) -> Diagnostics:
                     f"Integration '{location.integration}' does not declare the 'sources' capability "
                     f"(declares: {declared}), so it cannot authenticate cloning this asset's repository.",
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location="spec.location.integration",
                     code="asset_integration_not_sources",
                 )
@@ -2696,6 +2787,7 @@ def _check_asset_locations(index: DocumentIndex) -> Diagnostics:
                         f"Integration '{location.integration}' {description}, so this asset's repository "
                         "cannot be cloned with it.",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location="spec.location.integration",
                         code=f"asset_integration_{suffix}",
                     )
@@ -2704,6 +2796,7 @@ def _check_asset_locations(index: DocumentIndex) -> Diagnostics:
                 "'integration' is ignored with fetch: external: CI checks the repository out, so strata "
                 "clones nothing and needs no credentials.",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location="spec.location.integration",
                 code="remote_integration_ignored",
             )
@@ -2781,7 +2874,9 @@ def _check_paths(index: DocumentIndex, root: Path | None, solution: SolutionMode
             entry, in_scope_conventions
         )
         diagnostics.extend(
-            _check_document_against_path_convention(entry, relative, convention), source=str(entry.source)
+            _check_document_against_path_convention(entry, relative, convention),
+            source=str(entry.source),
+            document=str(entry.ref),
         )
     return diagnostics
 
@@ -3111,6 +3206,7 @@ def _check_helm_artifact_delivery(index: DocumentIndex) -> Diagnostics:
                 f'example configuration: {{image: {{repository: "${{artifact:{artifact}.image_name}}", '
                 f'tag: "${{artifact:{artifact}.image_tag}}"}}}}.',
                 source=str(entry.source),
+                document=str(entry.ref),
                 location=f"spec.services[{position}].artifact",
                 code="artifact_not_delivered",
             )
@@ -3142,6 +3238,7 @@ def _check_helm_release_names(index: DocumentIndex) -> Diagnostics:
                     f"Module '{module_name}' (type helm): spec.release_name '{identity.release}' is not a valid "
                     f"Helm release name: {release_problem}.{_token_note(identity.release)}",
                     source=str(module_entry.source),
+                    document=str(module_entry.ref),
                     location="spec.release_name",
                     code="helm_release_name_invalid",
                 )
@@ -3152,6 +3249,7 @@ def _check_helm_release_names(index: DocumentIndex) -> Diagnostics:
                 f"It is the reference name; rename the reference or set spec.release_name on module "
                 f"'{module_name}'.",
                 source=str(namespace_entry.source),
+                document=str(namespace_entry.ref),
                 location="spec.modules",
                 code="helm_release_name_invalid",
             )
@@ -3165,6 +3263,7 @@ def _check_helm_release_names(index: DocumentIndex) -> Diagnostics:
                     f"'{identity.kubernetes_namespace}' is not a valid Kubernetes namespace: {namespace_problem}."
                     f"{_token_note(identity.kubernetes_namespace)}",
                     source=str(module_entry.source),
+                    document=str(module_entry.ref),
                     location="spec.kubernetes_namespace",
                     code="helm_kubernetes_namespace_invalid",
                 )
@@ -3181,6 +3280,7 @@ def _check_helm_release_names(index: DocumentIndex) -> Diagnostics:
             f"{kubernetes_namespace_problem(namespace_name)}. Rename the namespace, or set "
             f"spec.kubernetes_namespace on module {_quoted(modules)}.",
             source=str(namespace_entry.source),
+            document=str(namespace_entry.ref),
             location="meta.name",
             code="helm_kubernetes_namespace_invalid",
         )

@@ -99,6 +99,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                     pin.version,
                     services.get(name, []),
                     source=str(entry.source),
+                    document=str(entry.ref),
                     location=location,
                     diagnostics=diagnostics,
                 )
@@ -109,6 +110,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                     diagnostics.warning(
                         f"chart pin '{name}' matched no module document",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="stale_pin",
                     )
@@ -119,6 +121,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                             f"chart pin '{name}' targets a module that is not chart-based "
                             "(no spec.source.chart_name) — the pin cannot apply",
                             source=str(entry.source),
+                            document=str(entry.ref),
                             location=location,
                             code="pin_not_applicable",
                         )
@@ -129,6 +132,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                     diagnostics.warning(
                         f"remote pin '{name}' matched no remote in the solution manifest",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="stale_pin",
                     )
@@ -137,6 +141,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                         f"remote pin '{name}' targets a fetch:external remote — CI places it before "
                         "strata runs, so this pin cannot take effect",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="pin_not_applicable",
                     )
@@ -147,6 +152,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                     diagnostics.error(
                         f"artifact pin '{name}': {problem}",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=f"{location}.version",
                         code="artifact_tag_invalid",
                     )
@@ -154,22 +160,42 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                     diagnostics.warning(
                         f"artifact pin '{name}' matched no artifact document",
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="stale_pin",
                     )
 
             elif category == "assets":
-                _check_asset_pin(index, name, source=str(entry.source), location=location, diagnostics=diagnostics)
+                _check_asset_pin(
+                    index,
+                    name,
+                    source=str(entry.source),
+                    document=str(entry.ref),
+                    location=location,
+                    diagnostics=diagnostics,
+                )
 
     return diagnostics
 
 
-def _check_asset_pin(index: DocumentIndex, name: str, *, source: str, location: str, diagnostics: Diagnostics) -> None:
+def _check_asset_pin(
+    index: DocumentIndex,
+    name: str,
+    *,
+    source: str,
+    document: str | None = None,
+    location: str,
+    diagnostics: Diagnostics,
+) -> None:
     """One `assets` pin: the asset must exist, declare its own `location`, and be `fetch: strata`."""
     asset_entry = index.get(PlatformKind.ASSET, name)
     if asset_entry is None:
         diagnostics.warning(
-            f"asset pin '{name}' matched no asset document", source=source, location=location, code="stale_pin"
+            f"asset pin '{name}' matched no asset document",
+            source=source,
+            document=document,
+            location=location,
+            code="stale_pin",
         )
         return
     asset_location = cast(AssetModel, asset_entry.model).spec.location
@@ -178,6 +204,7 @@ def _check_asset_pin(index: DocumentIndex, name: str, *, source: str, location: 
             f"asset pin '{name}' targets an asset with no spec.location — the pin cannot apply "
             "(an asset using a manifest remote is pinned under pins.remotes)",
             source=source,
+            document=document,
             location=location,
             code="pin_not_applicable",
         )
@@ -186,6 +213,7 @@ def _check_asset_pin(index: DocumentIndex, name: str, *, source: str, location: 
             f"asset pin '{name}' targets a fetch:external location — CI places it before strata runs, "
             "so this pin cannot take effect",
             source=source,
+            document=document,
             location=location,
             code="pin_not_applicable",
         )
@@ -197,6 +225,7 @@ def _check_image_pin(
     services: list[tuple[str, ModuleServiceModel]],
     *,
     source: str,
+    document: str | None = None,
     location: str,
     diagnostics: Diagnostics,
 ) -> None:
@@ -209,11 +238,19 @@ def _check_image_pin(
     problem = image_pin_problem(value, name_hint=parse_image_ref(declared[0][1])[0] if declared else None)
     if problem is not None:
         diagnostics.error(
-            f"image pin '{name}': {problem}", source=source, location=f"{location}.version", code="image_pin_invalid"
+            f"image pin '{name}': {problem}",
+            source=source,
+            document=document,
+            location=f"{location}.version",
+            code="image_pin_invalid",
         )
     if not services:
         diagnostics.warning(
-            f"image pin '{name}' matched no module service", source=source, location=location, code="stale_pin"
+            f"image pin '{name}' matched no module service",
+            source=source,
+            document=document,
+            location=location,
+            code="stale_pin",
         )
         return
     if not declared:
@@ -227,6 +264,7 @@ def _check_image_pin(
             f"image pin '{name}' targets a service that declares no image (module {modules}), so the pin "
             f"changes nothing.{hint}",
             source=source,
+            document=document,
             location=location,
             code="pin_not_applicable",
         )
@@ -240,6 +278,7 @@ def _check_image_pin(
             f"image pin '{name}' pulls '{parse_image_ref(value)[0]}', but service '{name}' runs {runs}. An image pin "
             "is meant to move the tag; to run another image, change the module's `image`.",
             source=source,
+            document=document,
             location=f"{location}.version",
             code="image_pin_renamed",
         )

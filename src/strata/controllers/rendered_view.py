@@ -136,6 +136,7 @@ def render_document(index: DocumentIndex, kind: PlatformKind, name: str) -> tupl
             f"{kind.value.capitalize()} '{name}' is 'partial: true': a base, which is only complete in a "
             f"{kind.value} built on it. Render one of those.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.partial",
             code="render_partial_base",
         )
@@ -151,6 +152,7 @@ def render_document(index: DocumentIndex, kind: PlatformKind, name: str) -> tupl
         diagnostics.error(
             f"{kind.value.capitalize()} '{name}' does not resolve; run 'strata validate' for the reason.",
             source=str(entry.source),
+            document=str(entry.ref),
             code="render_not_resolved",
         )
         return None, diagnostics

@@ -15,6 +15,14 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   token or pin key that names the target, and a `name_span` per document for its `meta.name`. `null` where the file
   does not name the target, such as a field inherited through `extends`. The VS Code extension will use them to link
   references.
+- **`strata validate --spans`** places each finding in its file: `span` covers the field's value, a section's key, or
+  for a missing field the key of its nearest parent, in the right document of a file of several. Findings now name
+  that document too, as `document` (`kind/name`), wherever the check knows it.
+
+### Fixed
+
+- **VS Code: findings in the second and later documents of a file** were filed on a file named
+  `path (document N)`, so the editor never showed them. They now show on the file, on the field they are about.
 
 ## [2.19.0] - 2026-12-16
 

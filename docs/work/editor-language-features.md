@@ -18,7 +18,16 @@ one, reference navigation (see [Design: reference navigation](#design-reference-
 
 ## Current Design / Progress
 
-P1, P2 and P3 are built on `feat/editor-navigation`.
+P1 to P4 are built on `feat/editor-navigation`.
+
+- **P4:** `strata validate --spans` places each finding
+  ([validate-command.md](../design/validate-command.md#where-a-finding-belongs)), and the extension uses it, keeping
+  `findFieldRange()` only as the fallback for an older CLI or an unplaced finding. A finding now names its document
+  (`document`, `kind/name`): set at the 111 places a check reports on an `IndexEntry`, by the loader, and through
+  `Diagnostics.extend()`. A missing field is placed on its nearest parent's key, a short form on its value. On a
+  broken copy of `config/` every one of the 17 findings is placed, the second resource of `resources/networking.yaml`
+  included, which the heuristic put on the first. Found on the way: the extension filed findings on
+  `path (document N)`, a file that does not exist; fixed.
 
 - **P3:** a CodeLens above each document's `meta.name`, behind `strata.referenceCodeLens` (off by default):
   `N references` when something names it, and `Reveal in Graph`.
@@ -193,7 +202,7 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 | P1    | CLI: `yaml_spans.py`, `--spans` on `graph edges` and `graph nodes --edges`, docs in `graph-command.md`              |
 | P2    | Extension: reference index, document links, Go to Definition and Find All References, refresh on save             |
 | P3    | Extension: CodeLens behind a setting (`strata.referenceCodeLens`, off by default)                                  |
-| P4    | `validate` diagnostics with spans, replacing `findFieldRange()` for files the CLI can place                        |
+| P4    | `validate --spans`, findings naming their document, the extension placing problems with them                     |
 
 ## Related Decisions
 
@@ -223,6 +232,8 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 
 ## Changelog
 
+- 2026-12-17: P4 built: `Diagnostic.document`, `validate --spans`, `YamlSpans.finding_span()`; the extension's
+  problems placed by span, and filed on the right file for a `(document N)` source.
 - 2026-12-17: P3 built: the CodeLens, open question 4 decided (off by default, no count of 0).
 - 2026-12-17: P2 built: `referenceIndex.ts`, `referenceNavigation.ts`, `strata.linkReferences`; Find All References
   moved into P2; the cursor's document found by `---` markers.

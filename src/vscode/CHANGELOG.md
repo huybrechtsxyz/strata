@@ -15,9 +15,17 @@ version with no section here made no change to the extension. For 1.x, see the
   document it names at its `meta.name`, Alt+F12 peeks at it. Shift+F12 lists every place that names a document. The
   positions come from `strata graph nodes --edges --spans`, so a file with unsaved changes has no links until it is
   saved; a save reloads the Graph view. The new setting `strata.linkReferences` turns both off.
+- **Problems land on the field they are about.** With strata 2.20 or later the extension asks `strata validate` where
+  each finding belongs, so a problem in the second document of a file, or about a field written twice, is underlined
+  where it is, and a missing field underlines its parent.
 - **Reference counts above each document**, behind the new setting `strata.referenceCodeLens` (off by default):
   `N references` above a document's `meta.name` when something names it, which lists them inline, and
   **Reveal in Graph**, which selects the document in the Graph view.
+
+### Fixed
+
+- **Problems in the second and later documents of a file** were filed on a file that does not exist, so they never
+  showed. They now show on the file.
 
 ## [2.18.1] - 2026-12-09
 

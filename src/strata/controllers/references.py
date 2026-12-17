@@ -123,6 +123,7 @@ def validate_references(index: DocumentIndex, solution: SolutionModel | None = N
                         diagnostics.error(
                             _unresolved(name, remote_names, "remote"),
                             source=str(entry.source),
+                            document=str(entry.ref),
                             location=location,
                             code="unknown_remote",
                         )
@@ -133,6 +134,7 @@ def validate_references(index: DocumentIndex, solution: SolutionModel | None = N
                     diagnostics.error(
                         _unresolved(name, known, rule.kind.value),
                         source=str(entry.source),
+                        document=str(entry.ref),
                         location=location,
                         code="unknown_reference",
                     )
