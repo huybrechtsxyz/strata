@@ -8,6 +8,14 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
+### Added
+
+- **References are links in the editor.** With strata 2.20 or later, every reference in a solution file (a field
+  naming a document, a `${value:}` or `${artifact:}` token, a version pin) is underlined: Ctrl+click or F12 opens the
+  document it names at its `meta.name`, Alt+F12 peeks at it. Shift+F12 lists every place that names a document. The
+  positions come from `strata graph nodes --edges --spans`, so a file with unsaved changes has no links until it is
+  saved; a save reloads the Graph view. The new setting `strata.linkReferences` turns both off.
+
 ## [2.18.1] - 2026-12-09
 
 ### Added

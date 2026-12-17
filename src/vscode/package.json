@@ -340,6 +340,11 @@
           "type": "boolean",
           "default": true,
           "description": "Re-validate the whole solution when a YAML file is saved."
+        },
+        "strata.linkReferences": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Make every reference in a solution file a link: Ctrl+click or F12 opens the document it names, Shift+F12 lists what names a document. Reloads the Graph view after a YAML file is saved, so the links match the file. Needs strata 2.20 or later."
         }
       }
     }
@@ -350,7 +355,7 @@
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
     "test": "vscode-test",
-    "test:unit": "node --test out/test/graphTree.test.js"
+    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

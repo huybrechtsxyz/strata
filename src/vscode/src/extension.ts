@@ -18,6 +18,7 @@ import { DiagnosticsProvider } from './providers/diagnosticsProvider';
 import { EdgeItem, GraphViewProvider } from './providers/graphViewProvider';
 import { IntegrationItem, IntegrationsViewProvider } from './providers/integrationsViewProvider';
 import { PoliciesViewProvider, PolicyItem } from './providers/policiesViewProvider';
+import { LINK_SETTING, ReferenceNavigation } from './providers/referenceNavigation';
 import { StatusBarProvider } from './providers/statusBarProvider';
 import { Envelope, StrataClient } from './strataClient';
 
@@ -86,6 +87,25 @@ async function runReported<T>(
     }
 }
 
+/**
+ * After a YAML file is saved, load the graph again so the editor's links match the file as saved
+ * (`strata.linkReferences`). The saved file has no links until the load is done; saves close together load once.
+ */
+function refreshReferencesOnSave(graphView: GraphViewProvider, navigation: ReferenceNavigation): vscode.Disposable {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const subscription = vscode.workspace.onDidSaveTextDocument((document) => {
+        if (document.uri.scheme !== 'file' || !/\.ya?ml$/i.test(document.uri.fsPath)) return;
+        if (!vscode.workspace.getConfiguration('strata').get<boolean>(LINK_SETTING, true)) return;
+        navigation.markStale(document.uri.fsPath);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+            timer = undefined;
+            void graphView.refresh().then(() => navigation.clearStale());
+        }, 1000);
+    });
+    return vscode.Disposable.from(subscription, { dispose: () => timer && clearTimeout(timer) });
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) return;
@@ -103,6 +123,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const graphTree = vscode.window.createTreeView('strataGraph', { treeDataProvider: _graphView });
     _graphView.setView(graphTree);
     context.subscriptions.push(_graphView, graphTree);
+
+    const graphView = _graphView;
+    const navigation = new ReferenceNavigation(() => graphView.references);
+    context.subscriptions.push(navigation.register(), refreshReferencesOnSave(graphView, navigation));
 
     _statusBar = new StatusBarProvider();
     _statusBar.setClient(_client);

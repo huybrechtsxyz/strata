@@ -272,6 +272,27 @@ The tree is built in `graphTree.ts`, which imports nothing from VS Code and is u
 (`npm run test:unit`); `graphViewProvider.ts` loads the data and maps the tree to `TreeItem`s. Ids are stable across
 refreshes, so expansion survives one and `reveal` works.
 
+### Reference links in the editor
+
+The same load gives the editor its links. The one call asks `graph nodes --edges --spans`; a CLI before 2.20 rejects
+`--spans` as an unknown option, and the client asks again without it and stops asking for the session, so an older
+CLI still gets the one call, with no links. `referenceIndex.ts` (no VS Code import, unit tested like `graphTree.ts`)
+indexes the placed edges by source file and by target, and each document's `name_span` by file; edges without a span,
+unresolved ones and targets that are no document give no link. `referenceNavigation.ts` serves three providers for
+YAML files on disk:
+
+- **Document links:** each placed reference, opening the target file at its `meta.name` line (`#L<line>`), the
+  tooltip naming `kind/name` and its path.
+- **Go to Definition** (F12, and Peek with Alt+F12): the reference under the cursor, to the target's `meta.name`.
+- **Find All References** (Shift+F12): on a reference, the places naming its target; elsewhere, the places naming
+  the document the cursor is in. That document is the one between the file's `---` markers around the cursor, as
+  the open text has them.
+
+The spans describe the file as saved. A document with unsaved changes, or saved since the last load, gets no links
+and no definition, never one pointing at the wrong text. A save of a YAML file marks it so and reloads the graph a
+second after the last save, which also refreshes the tree. `strata.linkReferences` (default on) turns off both the
+providers and the reload.
+
 ## Consumers
 
 - **The VS Code Graph view** (`graphViewProvider.ts`) draws `graph edges` grouped by source document, tags and

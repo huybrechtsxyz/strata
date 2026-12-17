@@ -18,10 +18,16 @@ one, reference navigation (see [Design: reference navigation](#design-reference-
 
 ## Current Design / Progress
 
-P1 is built on `feat/editor-navigation`: `strata graph edges --spans` and `graph nodes --spans`
-([graph-command.md](../design/graph-command.md#spans)). On `config/` (43 edges, 36 documents) and haven (63 edges, 55
-documents) every edge and every name gets a span, and the walk adds no measurable time to the call. Short forms the
-model reads into a longer one (`- azure-main` for `- provider: azure-main`) are placed at the short value.
+P1 and P2 are built on `feat/editor-navigation`.
+
+- **P2:** document links, Go to Definition and Find All References in the extension
+  ([graph-command.md](../design/graph-command.md#reference-links-in-the-editor)), from the spans the Graph view now
+  asks for; a save reloads them (`strata.linkReferences`). On haven every resolved reference (63) becomes a link.
+  Find All References came with P2 rather than P3: it is one more provider over the same index.
+- **P1:** `strata graph edges --spans` and `graph nodes --spans`
+  ([graph-command.md](../design/graph-command.md#spans)). On `config/` (43 edges, 36 documents) and haven (63 edges,
+  55 documents) every edge and every name gets a span, and the walk adds no measurable time to the call. Short forms the
+  model reads into a longer one (`- azure-main` for `- provider: azure-main`) are placed at the short value.
 
 What exists besides:
 
@@ -161,14 +167,13 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 - **Providers**, registered for `{ scheme: 'file', language: 'yaml' }` and answering only for files the index knows:
   `DocumentLinkProvider`, `DefinitionProvider`, `ReferenceProvider`. A link's target is the target file with a
   `#L<line>` fragment at its `name_span`; a definition is a `Location` at that span.
-- **Find All References on a document.** The cursor is on a document when it is inside that document's lines in a
-  multi-document file and on or above its `spec:`; the simplest rule that holds is "the document whose `name_span` is
-  the nearest at or above the cursor".
-- **Staleness.** Spans describe the saved file. While a document is dirty its links would drift, so the providers
-  return nothing for a dirty document, and the index refreshes after a save of any solution file, debounced, with
-  the call the Graph view makes. The Graph tree refreshes with it, which it does not do on save today.
-- **Older CLI.** Without `span` in the answer, no links: the heuristic is not used for them. The Graph view's own
-  commands keep working as they do.
+- **Find All References on a document.** On a reference, its target. Elsewhere, the document between the file's
+  `---` markers around the cursor, read from the open text; without markers, the nearest `meta.name` above.
+- **Staleness.** Spans describe the saved file. A dirty document, or one saved since the last load, gets no links and
+  no definition. A save reloads the index a second after the last save, with the call the Graph view makes, which
+  refreshes the tree too. `strata.linkReferences` turns off the providers and the reload.
+- **Older CLI.** A CLI before 2.20 rejects `--spans`; the client asks again without it and stops asking for the
+  session. No links then: the heuristic is not used for them. The Graph view's own commands keep working as they do.
 
 ### Tests
 
@@ -183,8 +188,8 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 | Phase | Scope                                                                                                               |
 | ----- | ------------------------------------------------------------------------------------------------------------------- |
 | P1    | CLI: `yaml_spans.py`, `--spans` on `graph edges` and `graph nodes --edges`, docs in `graph-command.md`              |
-| P2    | Extension: reference index, document links and Go to Definition, refresh on save                                   |
-| P3    | Extension: Find All References from `meta.name`; CodeLens behind a setting                                         |
+| P2    | Extension: reference index, document links, Go to Definition and Find All References, refresh on save             |
+| P3    | Extension: CodeLens behind a setting                                                                                |
 | P4    | `validate` diagnostics with spans, replacing `findFieldRange()` for files the CLI can place                        |
 
 ## Related Decisions
@@ -213,6 +218,8 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 
 ## Changelog
 
+- 2026-12-17: P2 built: `referenceIndex.ts`, `referenceNavigation.ts`, `strata.linkReferences`; Find All References
+  moved into P2; the cursor's document found by `---` markers.
 - 2026-12-17: P1 built: `--spans`, `utils/yaml_spans.py` and `controllers/graph_spans.py`; columns in UTF-16 units;
   a span only where the file names the target; short forms placed at the short value.
 - 2026-12-17: Created. The CLI's and the extension's features today, eight ideas for a senior DevOps engineer, and a

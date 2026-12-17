@@ -53,6 +53,15 @@ every document by name, path and tenant and reveals the one you pick; **Filter**
 documents that match the words you type, with their groups. Use the view to answer *"what breaks if
 I rename this?"* before you rename it.
 
+### Follow a reference from the editor
+
+With strata 2.20 or later, every reference in a solution file is a link: the workspace a deployment names,
+an environment's base, a `${value:...}` or `${artifact:...}` token, a version pin. **Ctrl+click** it, or
+press **F12**, to open the document it names at its `meta.name`; **Alt+F12** peeks at it without leaving
+the file. **Shift+F12** lists every place that names a document: on a reference, the document it names;
+anywhere else in a document, that document. The links follow the file as saved: a file with unsaved
+changes shows none until you save it, and a save reloads the Graph view to match.
+
 ### Integrations and policies at a glance
 
 Pick a deployment from the status bar (**Strata: Select Deployment**) and two more views follow
@@ -135,6 +144,7 @@ exists. Every file it touches is listed in the **Strata** output channel.
 | ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
 | `strata.cliPath`        | `"strata"` | The CLI to run. The default looks in the workspace `.venv`/`venv` first, then `PATH`. Example: `"uv run strata"`. |
 | `strata.validateOnSave` | `true`     | Re-validate the whole solution whenever a YAML file is saved.                                                     |
+| `strata.linkReferences` | `true`     | Make references links (Ctrl+click, F12, Shift+F12), and reload the Graph view after a save so they match the file. |
 
 ## Troubleshooting
 

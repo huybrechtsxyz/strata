@@ -50,6 +50,7 @@ import {
     TreeNode,
     unreferencedMatches,
 } from './graphTree';
+import { ReferenceIndex } from './referenceIndex';
 
 export type GraphItem = UnreferencedGroupItem | UnreferencedItem | GroupItem | DocumentItem | LinkItem | EdgeItem;
 
@@ -260,6 +261,8 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     private _loaded: LoadedGraph = { root: undefined, edges: [], deployments: undefined, nodes: undefined };
     /** `undefined` when the CLI could not list them: the group is left out rather than read as "none". */
     private _unreferenced: UnreferencedRow[] | undefined;
+    /** The references the last load placed, for the editor's links (`referenceNavigation.ts`); none before a load. */
+    private _references: ReferenceIndex | undefined;
     private _tree: TreeNode[] = [];
     private readonly _items = new Map<TreeNode, GraphItem>();
     /** The filter as typed; `''` for none. Not kept across a reload (D5). */
@@ -362,6 +365,8 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
                 deployments: deployments.status === 'fulfilled' ? deployments.value.data?.deployments : undefined,
                 nodes: nodes.status === 'fulfilled' ? nodes.value?.data?.nodes : undefined,
             };
+            // An older CLI: no spans, so no links; the index still answers Find All References with nothing.
+            this._references = new ReferenceIndex(this._loaded.edges, this._loaded.nodes ?? []);
             this._unreferenced =
                 unreferenced.status === 'fulfilled' && unreferenced.value.ok
                     ? (unreferenced.value.data?.unreferenced ?? undefined)
@@ -373,9 +378,15 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         this._rebuild();
     }
 
+    /** The references the last refresh loaded, with their places in the files when the CLI gave them. */
+    get references(): ReferenceIndex | undefined {
+        return this._references;
+    }
+
     /** What one `graph nodes --edges` gave: the documents with their grouping values, the edges, and Unreferenced. */
     private _loadView(view: Envelope<GraphNodesData>): void {
         const nodes = view.data?.nodes ?? [];
+        this._references = new ReferenceIndex(view.data?.edges ?? [], nodes);
         this._loaded = {
             root: view.context.root,
             edges: view.data?.edges ?? [],
@@ -401,6 +412,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     private _failed(err: unknown): void {
         this._loaded = { root: undefined, edges: [], deployments: undefined, nodes: undefined };
         this._unreferenced = undefined;
+        this._references = undefined;
         const message =
             err instanceof StrataCLINotFoundError
                 ? err.message

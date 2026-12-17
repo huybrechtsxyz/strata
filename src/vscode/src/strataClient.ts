@@ -56,6 +56,17 @@ export interface Envelope<T> {
 }
 
 /** One edge from `strata graph edges`'s `data.edges` — mirrors `GraphEdge` in graph_controller.py. */
+/**
+ * Where a reference or a document name sits in its file (`strata graph ... --spans`, CLI 2.20): 1-based lines and
+ * columns, the end exclusive, columns in UTF-16 units as VS Code counts them.
+ */
+export interface Span {
+    line: number;
+    column: number;
+    end_line: number;
+    end_column: number;
+}
+
 export interface GraphEdge {
     source_kind: string;
     source_name: string;
@@ -73,6 +84,11 @@ export interface GraphEdge {
      * `reference`.
      */
     via?: GraphEdgeVia;
+    /**
+     * With `--spans` (CLI 2.20): where the source file names the target; `null` where it does not (a field inherited
+     * through `extends`). Absent from an older CLI, or a call without `--spans`.
+     */
+    span?: Span | null;
 }
 
 export type GraphEdgeVia = 'reference' | 'store' | 'pin' | 'token';
@@ -128,6 +144,8 @@ export interface GraphNodeRow {
     labels?: Record<string, unknown> | null;
     tags?: unknown[] | null;
     unreferenced?: string | null;
+    /** With `--spans` (CLI 2.20): where the document's `meta.name` value is; `null` when the file does not write it. */
+    name_span?: Span | null;
 }
 
 /** One `spec.paths` convention's segments, for the levels of a grouping by layers (CLI 2.17). */
@@ -329,6 +347,9 @@ interface ExecFileError extends Error {
 }
 
 export class StrataClient {
+    /** Whether the CLI takes `graph nodes --spans`: unknown until asked, `false` once it refused this session. */
+    private _spans: boolean | undefined;
+
     constructor(private readonly cwd: string) { }
 
     /** Run one `strata` subcommand and parse its JSON envelope. */
@@ -435,13 +456,20 @@ export class StrataClient {
      * envelope), and one from before 2.16 reads `nodes` as a PATH and answers as `graph`. Any other failure is thrown.
      */
     async graphView(path?: string): Promise<Envelope<GraphNodesData> | 'unsupported' | 'tooLarge'> {
+        const spans = this._spans !== false;
         try {
             const envelope = await this.run<GraphNodesData>(
-                ['graph', 'nodes', '--edges', ...(path ? ['--path', path] : [])],
+                ['graph', 'nodes', '--edges', ...(spans ? ['--spans'] : []), ...(path ? ['--path', path] : [])],
                 GRAPH_VIEW_MAX_BUFFER,
             );
+            if (spans && envelope.command === 'graph nodes') this._spans = true;
             return envelope.command === 'graph nodes' ? envelope : 'unsupported';
         } catch (err) {
+            // A CLI before 2.20 knows `--edges` but not `--spans`: ask again without it, and stop asking this session.
+            if (spans && err instanceof StrataCLIError && /no such option:?\s*['"]?--spans/i.test(err.stderr)) {
+                this._spans = false;
+                return this.graphView(path);
+            }
             if (err instanceof StrataCLIError && /no such option/i.test(err.stderr)) return 'unsupported';
             // More than even its larger buffer holds: the separate calls each answer less.
             if (err instanceof StrataCLIError && err.tooLarge) return 'tooLarge';

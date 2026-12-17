@@ -1,0 +1,128 @@
+/**
+ * referenceNavigation.ts — references as links in the editor (docs/work/editor-language-features.md, P2):
+ *
+ * - Document links: every reference the CLI placed is underlined; Ctrl+click opens the document it names at its
+ *   `meta.name`.
+ * - Go to Definition (F12) and Peek Definition (Alt+F12) on a reference.
+ * - Find All References (Shift+F12): on a reference, every place that names the same document; elsewhere in a
+ *   document, every place that names that document.
+ *
+ * The spans come from `strata graph nodes --edges --spans`, which the Graph view loads (`ReferenceIndex`). They
+ * describe the file as saved, so a document with unsaved changes gets no links and no definitions: they would point
+ * at the wrong text. A save refreshes the index (`strata.linkReferences`).
+ */
+
+import * as vscode from 'vscode';
+import { Link, pathKey, ReferenceIndex, Target, TextRange } from './referenceIndex';
+
+/** The setting that turns the links on, and the refresh after a save with them. */
+export const LINK_SETTING = 'linkReferences';
+
+function range(text: TextRange): vscode.Range {
+    return new vscode.Range(text.line, text.character, text.endLine, text.endCharacter);
+}
+
+/** Where a target opens: its `meta.name`, or the top of its file when the CLI could not place the name. */
+function targetRange(target: Target): vscode.Range {
+    return target.nameRange ? range(target.nameRange) : new vscode.Range(0, 0, 0, 0);
+}
+
+/** The 0-based lines of the `---` markers that separate the documents of a file. */
+function separators(document: vscode.TextDocument): number[] {
+    const lines: number[] = [];
+    for (let line = 0; line < document.lineCount; line++) {
+        if (/^---(\s|$)/.test(document.lineAt(line).text)) lines.push(line);
+    }
+    return lines;
+}
+
+export class ReferenceNavigation implements vscode.DocumentLinkProvider, vscode.DefinitionProvider, vscode.ReferenceProvider {
+    /** Files saved since the index was built: their spans describe the old text until the next refresh. */
+    private readonly _stale = new Set<string>();
+
+    constructor(private readonly _index: () => ReferenceIndex | undefined) { }
+
+    /** A file was saved: no links in it until the index is built again. */
+    markStale(sourcePath: string): void {
+        this._stale.add(pathKey(sourcePath));
+    }
+
+    /** The index was built again from the files as saved. */
+    clearStale(): void {
+        this._stale.clear();
+    }
+
+    /** Register the three providers for YAML files on disk. */
+    register(): vscode.Disposable {
+        const selector: vscode.DocumentSelector = { scheme: 'file', language: 'yaml' };
+        return vscode.Disposable.from(
+            vscode.languages.registerDocumentLinkProvider(selector, this),
+            vscode.languages.registerDefinitionProvider(selector, this),
+            vscode.languages.registerReferenceProvider(selector, this),
+        );
+    }
+
+    /** The index, when the setting is on and the document matches the file it was built from. */
+    private _for(document: vscode.TextDocument): ReferenceIndex | undefined {
+        if (!vscode.workspace.getConfiguration('strata').get<boolean>(LINK_SETTING, true)) return undefined;
+        const index = this._index();
+        return index && index.knows(document.uri.fsPath) ? index : undefined;
+    }
+
+    /** Whether the document's text may differ from what the index placed: unsaved changes, or saved since. */
+    private _changed(document: vscode.TextDocument): boolean {
+        return document.isDirty || this._stale.has(pathKey(document.uri.fsPath));
+    }
+
+    provideDocumentLinks(document: vscode.TextDocument): vscode.DocumentLink[] {
+        const index = this._for(document);
+        if (!index || this._changed(document)) return [];
+        return index.linksIn(document.uri.fsPath).map((link) => this._documentLink(link));
+    }
+
+    private _documentLink(link: Link): vscode.DocumentLink {
+        const target = link.target;
+        const line = (target.nameRange?.line ?? 0) + 1;
+        const uri = vscode.Uri.file(target.sourcePath).with({ fragment: `L${line}` });
+        const documentLink = new vscode.DocumentLink(range(link.range), uri);
+        documentLink.tooltip = `Open ${target.kind}/${target.name} (${target.path})`;
+        return documentLink;
+    }
+
+    provideDefinition(document: vscode.TextDocument, position: vscode.Position): vscode.LocationLink[] | undefined {
+        const index = this._for(document);
+        if (!index || this._changed(document)) return undefined;
+        const link = index.linkAt(document.uri.fsPath, position.line, position.character);
+        if (!link) return undefined;
+        const target = targetRange(link.target);
+        return [
+            {
+                originSelectionRange: range(link.range),
+                targetUri: vscode.Uri.file(link.target.sourcePath),
+                targetRange: target,
+                targetSelectionRange: target,
+            },
+        ];
+    }
+
+    provideReferences(
+        document: vscode.TextDocument,
+        position: vscode.Position,
+        context: vscode.ReferenceContext,
+    ): vscode.Location[] | undefined {
+        const index = this._for(document);
+        if (!index) return undefined;
+        const file = document.uri.fsPath;
+        // On a reference (in a saved file), its target; anywhere else, the document the cursor is in.
+        const link = this._changed(document) ? undefined : index.linkAt(file, position.line, position.character);
+        const target = link?.target ?? index.documentAt(file, position.line, separators(document));
+        if (!target) return undefined;
+        const places = index
+            .referencesTo(target.kind, target.name)
+            .map((place) => new vscode.Location(vscode.Uri.file(place.sourcePath), range(place.range)));
+        if (context.includeDeclaration && target.nameRange) {
+            places.unshift(new vscode.Location(vscode.Uri.file(target.sourcePath), range(target.nameRange)));
+        }
+        return places;
+    }
+}
