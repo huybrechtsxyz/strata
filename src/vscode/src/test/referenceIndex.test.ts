@@ -125,6 +125,15 @@ describe('ReferenceIndex', () => {
         assert.equal(index.knows('e:\\sln\\deployments.yaml'), true);
     });
 
+    it('lists the placed document names of a file, top to bottom', () => {
+        const index = new ReferenceIndex([], [NODES[1], NODES[0], NODES[3]]);
+        assert.deepEqual(
+            index.namesIn('/root/deployments.yaml').map((target) => target.name),
+            ['prd', 'tst'],
+        );
+        assert.deepEqual(index.namesIn('/root/environments/prd.yaml'), [], 'a name the CLI could not place has no lens');
+    });
+
     it('counts the end of a range as inside it', () => {
         const range = { line: 1, character: 2, endLine: 1, endCharacter: 5 };
         assert.equal(contains(range, 1, 5), true);

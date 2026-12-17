@@ -62,6 +62,9 @@ the file. **Shift+F12** lists every place that names a document: on a reference,
 anywhere else in a document, that document. The links follow the file as saved: a file with unsaved
 changes shows none until you save it, and a save reloads the Graph view to match.
 
+Turn on `strata.referenceCodeLens` to see, above each document's `meta.name`, how many places name it
+(click to list them inline) and **Reveal in Graph**.
+
 ### Integrations and policies at a glance
 
 Pick a deployment from the status bar (**Strata: Select Deployment**) and two more views follow
@@ -145,6 +148,7 @@ exists. Every file it touches is listed in the **Strata** output channel.
 | `strata.cliPath`        | `"strata"` | The CLI to run. The default looks in the workspace `.venv`/`venv` first, then `PATH`. Example: `"uv run strata"`. |
 | `strata.validateOnSave` | `true`     | Re-validate the whole solution whenever a YAML file is saved.                                                     |
 | `strata.linkReferences` | `true`     | Make references links (Ctrl+click, F12, Shift+F12), and reload the Graph view after a save so they match the file. |
+| `strata.referenceCodeLens` | `false` | Show `N references` and **Reveal in Graph** above each document's `meta.name`.                                   |
 
 ## Troubleshooting
 

@@ -18,7 +18,10 @@ one, reference navigation (see [Design: reference navigation](#design-reference-
 
 ## Current Design / Progress
 
-P1 and P2 are built on `feat/editor-navigation`.
+P1, P2 and P3 are built on `feat/editor-navigation`.
+
+- **P3:** a CodeLens above each document's `meta.name`, behind `strata.referenceCodeLens` (off by default):
+  `N references` when something names it, and `Reveal in Graph`.
 
 - **P2:** document links, Go to Definition and Find All References in the extension
   ([graph-command.md](../design/graph-command.md#reference-links-in-the-editor)), from the spans the Graph view now
@@ -189,7 +192,7 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 | ----- | ------------------------------------------------------------------------------------------------------------------- |
 | P1    | CLI: `yaml_spans.py`, `--spans` on `graph edges` and `graph nodes --edges`, docs in `graph-command.md`              |
 | P2    | Extension: reference index, document links, Go to Definition and Find All References, refresh on save             |
-| P3    | Extension: CodeLens behind a setting                                                                                |
+| P3    | Extension: CodeLens behind a setting (`strata.referenceCodeLens`, off by default)                                  |
 | P4    | `validate` diagnostics with spans, replacing `findFieldRange()` for files the CLI can place                        |
 
 ## Related Decisions
@@ -212,12 +215,15 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
    documents, plus `--to` them)?
 3. **`${output:step.key}` links.** Outputs name a step, not a document, so no edge exists. Link them to the step in
    the workspace document once a span for steps exists, or leave them to hover (idea 5)?
-4. **CodeLens default.** On, off, or only on documents with at least one reference?
+4. ~~**CodeLens default.**~~ Decided: off by default, as VS Code's own reference lenses are, since lenses make a long
+   file taller; when on, the count shows only on a document something names (most deployments are named by nothing),
+   and `Reveal in Graph` on every document.
 5. **Remote references.** A `RemoteReference` names a solution manifest entry, not a document, and is not an edge.
    Link it to the manifest entry?
 
 ## Changelog
 
+- 2026-12-17: P3 built: the CodeLens, open question 4 decided (off by default, no count of 0).
 - 2026-12-17: P2 built: `referenceIndex.ts`, `referenceNavigation.ts`, `strata.linkReferences`; Find All References
   moved into P2; the cursor's document found by `---` markers.
 - 2026-12-17: P1 built: `--spans`, `utils/yaml_spans.py` and `controllers/graph_spans.py`; columns in UTF-16 units;

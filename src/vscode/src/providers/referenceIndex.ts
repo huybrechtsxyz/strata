@@ -156,6 +156,11 @@ export class ReferenceIndex {
         return found;
     }
 
+    /** The documents of a file whose `meta.name` the CLI placed, top to bottom. */
+    namesIn(sourcePath: string): readonly Target[] {
+        return this._names.get(pathKey(sourcePath)) ?? [];
+    }
+
     /** Every place that names `kind/name`, in the order the CLI listed the edges. */
     referencesTo(kind: string, name: string): readonly Place[] {
         return this._references.get(key(kind, name)) ?? [];

@@ -287,6 +287,9 @@ YAML files on disk:
 - **Find All References** (Shift+F12): on a reference, the places naming its target; elsewhere, the places naming
   the document the cursor is in. That document is the one between the file's `---` markers around the cursor, as
   the open text has them.
+- **CodeLens** (`strata.referenceCodeLens`, off by default, as VS Code's own reference lenses are): above each placed
+  `meta.name`, `N references` when something names the document (it opens them inline) and `Reveal in Graph`. Most
+  deployments are named by nothing, so a count of 0 is not shown. The lenses follow each load of the graph.
 
 The spans describe the file as saved. A document with unsaved changes, or saved since the last load, gets no links
 and no definition, never one pointing at the wrong text. A save of a YAML file marks it so and reloads the graph a

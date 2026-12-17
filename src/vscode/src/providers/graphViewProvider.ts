@@ -263,6 +263,9 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     private _unreferenced: UnreferencedRow[] | undefined;
     /** The references the last load placed, for the editor's links (`referenceNavigation.ts`); none before a load. */
     private _references: ReferenceIndex | undefined;
+    private readonly _onDidLoadReferences = new vscode.EventEmitter<void>();
+    /** A load set the reference index again (or cleared it): the editor's lenses and links follow it. */
+    readonly onDidLoadReferences = this._onDidLoadReferences.event;
     private _tree: TreeNode[] = [];
     private readonly _items = new Map<TreeNode, GraphItem>();
     /** The filter as typed; `''` for none. Not kept across a reload (D5). */
@@ -367,6 +370,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
             };
             // An older CLI: no spans, so no links; the index still answers Find All References with nothing.
             this._references = new ReferenceIndex(this._loaded.edges, this._loaded.nodes ?? []);
+            this._onDidLoadReferences.fire();
             this._unreferenced =
                 unreferenced.status === 'fulfilled' && unreferenced.value.ok
                     ? (unreferenced.value.data?.unreferenced ?? undefined)
@@ -387,6 +391,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
     private _loadView(view: Envelope<GraphNodesData>): void {
         const nodes = view.data?.nodes ?? [];
         this._references = new ReferenceIndex(view.data?.edges ?? [], nodes);
+        this._onDidLoadReferences.fire();
         this._loaded = {
             root: view.context.root,
             edges: view.data?.edges ?? [],
@@ -413,6 +418,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         this._loaded = { root: undefined, edges: [], deployments: undefined, nodes: undefined };
         this._unreferenced = undefined;
         this._references = undefined;
+        this._onDidLoadReferences.fire();
         const message =
             err instanceof StrataCLINotFoundError
                 ? err.message
@@ -547,6 +553,12 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         if (target) await this._reveal(target);
     }
 
+    /** Select the document `kind/name` in the tree, as Find does (the editor's Reveal in Graph lens). */
+    async revealDocument(kind: string, name: string): Promise<void> {
+        const document = await this._document(kind, name);
+        if (document) await this._reveal(document);
+    }
+
     /** Filter: keep the documents whose search text holds every word typed, with the groups above them. */
     async chooseFilter(): Promise<void> {
         const typed = await vscode.window.showInputBox({
@@ -603,6 +615,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
 
     dispose(): void {
         this._onDidChangeTreeData.dispose();
+        this._onDidLoadReferences.dispose();
     }
 
     private _itemOf(node: TreeNode): GraphItem {
@@ -634,9 +647,14 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
 
     /** The document `edge` names; `graph nodes` is loaded first when only it knows the document (one naming nothing). */
     private async _target(edge: GraphEdge): Promise<DocumentInfo | undefined> {
+        return this._document(edge.target_kind, edge.target_name);
+    }
+
+    /** The document `kind/name`, loading `graph nodes` first when only it knows the document. */
+    private async _document(kind: string, name: string): Promise<DocumentInfo | undefined> {
         const find = (): DocumentInfo | undefined =>
             documentsOf(this._loaded, this._unreferenced, 'all').find(
-                (document) => document.kind === edge.target_kind && document.name === edge.target_name,
+                (document) => document.kind === kind && document.name === name,
             );
         let target = find();
         if (!target) {
@@ -645,7 +663,7 @@ export class GraphViewProvider implements vscode.TreeDataProvider<GraphItem>, vs
         }
         if (!target) {
             void vscode.window.showWarningMessage(
-                `Strata Graph: cannot tell which file holds ${documentKey(edge.target_kind, edge.target_name)}. ` +
+                `Strata Graph: cannot tell which file holds ${documentKey(kind, name)}. ` +
                     'Refresh the view; a CLI before 2.16 lists only the documents that name something.',
             );
         }

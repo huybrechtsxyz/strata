@@ -18,7 +18,7 @@ import { DiagnosticsProvider } from './providers/diagnosticsProvider';
 import { EdgeItem, GraphViewProvider } from './providers/graphViewProvider';
 import { IntegrationItem, IntegrationsViewProvider } from './providers/integrationsViewProvider';
 import { PoliciesViewProvider, PolicyItem } from './providers/policiesViewProvider';
-import { LINK_SETTING, ReferenceNavigation } from './providers/referenceNavigation';
+import { LINK_SETTING, REVEAL_COMMAND, ReferenceNavigation } from './providers/referenceNavigation';
 import { StatusBarProvider } from './providers/statusBarProvider';
 import { Envelope, StrataClient } from './strataClient';
 
@@ -126,7 +126,15 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const graphView = _graphView;
     const navigation = new ReferenceNavigation(() => graphView.references);
-    context.subscriptions.push(navigation.register(), refreshReferencesOnSave(graphView, navigation));
+    context.subscriptions.push(
+        navigation.register(),
+        refreshReferencesOnSave(graphView, navigation),
+        graphView.onDidLoadReferences(() => navigation.indexChanged()),
+        vscode.commands.registerCommand(REVEAL_COMMAND, async (kind: string, name: string) => {
+            await vscode.commands.executeCommand('workbench.view.extension.strata');
+            await graphView.revealDocument(kind, name);
+        }),
+    );
 
     _statusBar = new StatusBarProvider();
     _statusBar.setClient(_client);

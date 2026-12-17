@@ -15,6 +15,9 @@ version with no section here made no change to the extension. For 1.x, see the
   document it names at its `meta.name`, Alt+F12 peeks at it. Shift+F12 lists every place that names a document. The
   positions come from `strata graph nodes --edges --spans`, so a file with unsaved changes has no links until it is
   saved; a save reloads the Graph view. The new setting `strata.linkReferences` turns both off.
+- **Reference counts above each document**, behind the new setting `strata.referenceCodeLens` (off by default):
+  `N references` above a document's `meta.name` when something names it, which lists them inline, and
+  **Reveal in Graph**, which selects the document in the Graph view.
 
 ## [2.18.1] - 2026-12-09
 
