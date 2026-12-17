@@ -1,6 +1,6 @@
 # Editor Language Features - Work
 
-- Status: draft
+- Status: in-progress
 - Last updated: 2026-12-17
 
 ## Overview
@@ -18,7 +18,12 @@ one, reference navigation (see [Design: reference navigation](#design-reference-
 
 ## Current Design / Progress
 
-Nothing is built yet. What exists today:
+P1 is built on `feat/editor-navigation`: `strata graph edges --spans` and `graph nodes --spans`
+([graph-command.md](../design/graph-command.md#spans)). On `config/` (43 edges, 36 documents) and haven (63 edges, 55
+documents) every edge and every name gets a span, and the walk adds no measurable time to the call. Short forms the
+model reads into a longer one (`- azure-main` for `- provider: azure-main`) are placed at the short value.
+
+What exists besides:
 
 | Area             | CLI                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------- |
@@ -123,16 +128,28 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 }
 ```
 
-- **Coordinates.** 1-based lines and columns, end exclusive, in characters of the file as saved: what an editor
-  shows. The extension subtracts one.
-- **The span is the reference, not the field.** For a plain scalar, the value without quotes; for a token, the token
-  `${...}` itself, inside a longer or block scalar too; for a pin, the pin's key or value as the walk found it.
-- **No span when there is no place.** An edge whose location is not in the file as written (inherited through
-  `extends`) has `span: null`. The key is always present with `--spans`, so a consumer tells "no place" from "old CLI".
+- **Coordinates.** 1-based lines and columns, end exclusive, in the file as saved. Columns count UTF-16 code
+  units, as VS Code and the Language Server Protocol do, so a character outside the Basic Multilingual Plane before
+  a reference does not shift it. Lines break at `\n`, `\r\n` and `\r`, as VS Code breaks them; a byte-order mark is
+  not counted. The extension subtracts one.
+- **The span is the reference, not the field.**
+  - `reference` and `store`: the value naming the target, without its quotes. When the value holds more than the
+    name, the name inside it.
+  - `token`: the whole `${value:...}` or `${artifact:...}` token naming the target, inside a longer or block scalar
+    too. Two tokens naming the same target in one value get one span each, in order.
+  - `pin`: the pin's key (`api:` under `spec.pins.charts`), which is the name.
+- **A span only where the file names the target.** The walk checks the text it lands on: the value equals or holds
+  the name, the token names the target, the pin's key is the name. Otherwise `span: null`, never a guess. That covers
+  a location the file does not write (a field inherited through `extends`), a list position an `extends` merge
+  shifted, a name a parameter set fills in (`${param:...}`), and a field whose Python name differs from its YAML key.
+  The key is always present with `--spans`, so a consumer tells "no place" from "old CLI".
+- **Short forms.** A value the model reads into a longer form (`- azure-main` for `- provider: azure-main`) is not
+  at the edge's location; a shorter location is tried, and its value placed only when it is the name itself.
 - **How.** For each source file holding an edge, compose the file once with PyYAML's composer (`yaml.compose_all`,
-  which keeps `start_mark` and `end_mark` per node), pick the document by `kind` and `meta.name`, and walk the
-  location's segments through mappings and sequences. A token's span is found by searching the scalar's source text
-  between its marks for the token string. Only with `--spans`, so other callers pay nothing.
+  which keeps a start and end mark per node), pick the document by `kind` and `meta.name`, and walk the location's
+  segments through mappings and sequences. A key holding a dot (`app.kubernetes.io/name`) is matched as one segment.
+  A token's span is found by searching the scalar's source text between its marks. Only with `--spans`, so other
+  callers pay nothing.
 - **One walk.** A new `yaml_spans.py` in `utils` holds the walk; `validate` can use it later for its diagnostics
   (phase P4).
 
@@ -196,6 +213,8 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 
 ## Changelog
 
+- 2026-12-17: P1 built: `--spans`, `utils/yaml_spans.py` and `controllers/graph_spans.py`; columns in UTF-16 units;
+  a span only where the file names the target; short forms placed at the short value.
 - 2026-12-17: Created. The CLI's and the extension's features today, eight ideas for a senior DevOps engineer, and a
   design for reference navigation: spans from the CLI (`--spans`), document links, Go to Definition and Find All
   References in the extension.

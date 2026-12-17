@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Tests for `strata.utils.yaml_spans`: editor coordinates of values in strata YAML files."""
+
+import re
+
+from strata.utils.yaml_spans import Span, YamlSpans
+
+TWO_DOCUMENTS = """apiVersion: strata.huybrechts.xyz/v2
+kind: environment
+meta:
+  name: tst
+spec:
+  workspace: core
+---
+apiVersion: strata.huybrechts.xyz/v2
+kind: Environment
+meta:
+  name: prd
+spec:
+  workspace: "edge"
+  variables:
+    - key: a
+      value: one
+    - key: b
+      value: 'two'
+  labels:
+    app.kubernetes.io/name: shop
+"""
+
+
+def _text(text: str, span: Span) -> str:
+    """The text a one-line span covers (columns as code points: these tests use ASCII lines only)."""
+    line = text.splitlines()[span.line - 1]
+    assert span.end_line == span.line
+    return line[span.column - 1 : span.end_column - 1]
+
+
+def test_finds_the_document_by_kind_and_name_case_ignored():
+    spans = YamlSpans(TWO_DOCUMENTS)
+    assert spans.document("environment", "prd") is not None
+    assert spans.document("environment", "tst") is not None
+    assert spans.document("environment", "acc") is None
+    assert spans.document("workspace", "prd") is None
+
+
+def test_a_plain_value_spans_exactly_its_text():
+    spans = YamlSpans(TWO_DOCUMENTS)
+    located = spans.locate("environment", "tst", "spec.workspace")
+    assert located is not None
+    span = spans.span_of(located.node)
+    assert span == Span(6, 14, 6, 18)
+    assert _text(TWO_DOCUMENTS, span) == "core"
+
+
+def test_a_quoted_value_spans_its_text_without_the_quotes():
+    spans = YamlSpans(TWO_DOCUMENTS)
+    for location, expected in (("spec.workspace", "edge"), ("spec.variables.1.value", "two")):
+        located = spans.locate("environment", "prd", location)
+        assert located is not None
+        assert _text(TWO_DOCUMENTS, spans.span_of(located.node)) == expected
+
+
+def test_list_positions_pick_the_item_and_the_key_is_kept():
+    spans = YamlSpans(TWO_DOCUMENTS)
+    located = spans.locate("environment", "prd", "spec.variables.0.value")
+    assert located is not None
+    assert located.node.value == "one"
+    assert located.key is not None and located.key.value == "value"
+
+
+def test_a_key_holding_dots_is_one_segment():
+    spans = YamlSpans(TWO_DOCUMENTS)
+    located = spans.locate("environment", "prd", "spec.labels.app.kubernetes.io/name")
+    assert located is not None
+    assert located.node.value == "shop"
+
+
+def test_a_location_the_file_does_not_write_has_no_place():
+    spans = YamlSpans(TWO_DOCUMENTS)
+    assert spans.locate("environment", "tst", "spec.variables.0.value") is None
+    assert spans.locate("environment", "prd", "spec.variables.5.value") is None
+    assert spans.locate("environment", "prd", "spec.variables.x") is None
+
+
+def test_columns_count_utf16_units():
+    text = "kind: environment\nmeta:\n  name: tst\nspec:\n  note: é😀 ${value:module.api.image}\n"
+    spans = YamlSpans(text)
+    located = spans.locate("environment", "tst", "spec.note")
+    assert located is not None
+    [(span, _match)] = spans.spans_in(located.node, re.compile(r"\$\{value:[^}]*\}"))
+    # `  note: ` is 8 units, `é` 1, `😀` 2 (a surrogate pair), the space 1: the token starts at unit 13.
+    assert span == Span(5, 13, 5, 13 + len("${value:module.api.image}"))
+
+
+def test_lines_break_at_crlf_and_lone_cr_and_a_bom_is_not_counted():
+    text = "﻿kind: environment\r\nmeta:\r  name: tst\nspec:\r\n  workspace: core\r\n"
+    spans = YamlSpans(text)
+    located = spans.locate("environment", "tst", "spec.workspace")
+    assert located is not None
+    assert spans.span_of(located.node) == Span(5, 14, 5, 18)
+    name = spans.locate("environment", "tst", "meta.name")
+    assert name is not None
+    assert spans.span_of(name.node) == Span(3, 9, 3, 12)
+
+
+def test_a_match_in_a_block_scalar_lands_on_its_own_line():
+    text = "kind: module\nmeta:\n  name: api\nspec:\n  script: |\n    echo start\n    echo ${value:module.db.host}\n"
+    spans = YamlSpans(text)
+    located = spans.locate("module", "api", "spec.script")
+    assert located is not None
+    [(span, match)] = spans.spans_in(located.node, re.compile(r"\$\{value:[^}]*\}"))
+    assert match.group(0) == "${value:module.db.host}"
+    assert span == Span(7, 10, 7, 10 + len(match.group(0)))
+
+
+def test_a_multi_line_quoted_value_keeps_its_whole_extent():
+    text = 'kind: module\nmeta:\n  name: api\nspec:\n  note: "one\n    two"\n'
+    spans = YamlSpans(text)
+    located = spans.locate("module", "api", "spec.note")
+    assert located is not None
+    assert spans.span_of(located.node) == Span(5, 9, 6, 9)
+
+
+def test_a_file_that_does_not_parse_has_no_documents():
+    spans = YamlSpans("kind: module\nmeta: [unclosed\n")
+    assert spans.document("module", "api") is None
+    assert spans.locate("module", "api", "meta.name") is None
+
+
+def test_as_dict_is_the_json_form():
+    assert Span(1, 2, 3, 4).as_dict() == {"line": 1, "column": 2, "end_line": 3, "end_column": 4}

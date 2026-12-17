@@ -8,6 +8,14 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`strata graph edges --spans` and `strata graph nodes --spans`** say where each reference sits in its file: a
+  `span` per edge (1-based lines and columns, columns in UTF-16 units, as editors count them) covering the value,
+  token or pin key that names the target, and a `name_span` per document for its `meta.name`. `null` where the file
+  does not name the target, such as a field inherited through `extends`. The VS Code extension will use them to link
+  references.
+
 ## [2.19.0] - 2026-12-16
 
 ### Added

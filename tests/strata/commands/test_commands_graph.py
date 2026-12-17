@@ -534,3 +534,49 @@ def test_graph_nodes_layers_follow_the_convention_a_deployment_inherits(runner, 
     )
     layers = _node(_nodes(runner, solution), "deployment", "api")["layers"]
     assert layers == {"follows": "stage-path", "segments": {"hub": "eu", "stage": "x"}}
+
+
+# ---------------------------------------------------------------------------
+# --spans: where each reference and document name sits, for an editor
+# ---------------------------------------------------------------------------
+
+
+def _graph(runner, root, subcommand, *args):
+    """`strata graph SUBCOMMAND --path ROOT ...`."""
+    return runner.invoke(cli, ["graph", subcommand, "--path", str(root), *args])
+
+
+def test_graph_edges_without_spans_has_no_span_key(runner, solution):
+    edges = json.loads(_graph(runner, solution, "edges", "--output", "json").output)["data"]["edges"]
+    assert edges and all("span" not in edge for edge in edges)
+
+
+def test_graph_edges_spans_place_each_reference(runner, solution):
+    result = _graph(runner, solution, "edges", "--spans", "--output", "json")
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    [edge] = json.loads(result.output)["data"]["edges"]
+    # `    - azure-main` on line 7 of workspace.yaml: the name starts at column 7.
+    assert edge["span"] == {"line": 7, "column": 7, "end_line": 7, "end_column": 17}
+
+
+def test_graph_edges_spans_with_a_query_and_depth(runner, solution):
+    result = _graph(runner, solution, "edges", "--to", "provider/azure-main", "--spans", "--output", "json")
+    [edge] = json.loads(result.output)["data"]["edges"]
+    assert edge["depth"] == 1
+    assert edge["span"]["line"] == 7
+
+
+def test_graph_nodes_spans_give_name_spans_and_edge_spans(runner, solution):
+    result = _graph(runner, solution, "nodes", "--edges", "--spans", "--output", "json")
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    data = json.loads(result.output)["data"]
+    spans = {(node["kind"], node["name"]): node["name_span"] for node in data["nodes"]}
+    assert spans[("provider", "azure-main")] == {"line": 4, "column": 9, "end_line": 4, "end_column": 19}
+    assert spans[("workspace", "main")] == {"line": 4, "column": 9, "end_line": 4, "end_column": 13}
+    assert [edge["span"]["line"] for edge in data["edges"]] == [7]
+
+
+def test_graph_nodes_without_spans_has_no_name_span(runner, solution):
+    data = json.loads(_graph(runner, solution, "nodes", "--edges", "--output", "json").output)["data"]
+    assert all("name_span" not in node for node in data["nodes"])
+    assert all("span" not in edge for edge in data["edges"])

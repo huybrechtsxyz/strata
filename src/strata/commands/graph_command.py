@@ -41,6 +41,7 @@ from strata.controllers.deployment_resolution import resolve_deployment_chains
 from strata.controllers.document_reachability import Node, cleanup_candidates, reference_edges, tenants_reaching
 from strata.controllers.graph_controller import GraphEdge, GraphNode, build_nodes, build_reference_graph
 from strata.controllers.graph_query import Reached, parse_node_spec, query_edges, reach, spec_is_known
+from strata.controllers.graph_spans import edge_spans, name_spans
 from strata.controllers.semantic_checks import document_layers, path_convention_levels
 from strata.controllers.solution_context import SolutionContext, open_solution
 from strata.controllers.solution_controller import IndexEntry
@@ -49,6 +50,7 @@ from strata.models.deployment_model import DeploymentModel
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.layout import display_path
+from strata.utils.yaml_spans import Span
 
 _PATH_HELP = "Where to start looking for the solution. Defaults to the current directory."
 
@@ -132,6 +134,12 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
     multiple=True,
     help="Only edges found this way (repeatable).",
 )
+@click.option(
+    "--spans",
+    is_flag=True,
+    default=False,
+    help="JSON: give each edge the span of its reference in the source file (`span`), for an editor to link it.",
+)
 @output_option
 @quiet_option
 @verbose_option
@@ -141,6 +149,7 @@ def graph_edges(
     to_text: str | None,
     depth: int | None,
     via: tuple[str, ...],
+    spans: bool,
     output: str,
     quiet: bool,
     verbose: bool,
@@ -157,6 +166,11 @@ def graph_edges(
     --from deployment/prd --depth 3
                                 and what those name, three levels down
     --to module --via pin       every pin on a module
+
+    With --spans, each JSON edge also has `span`: where the file names the
+    target (1-based lines and columns, end exclusive, columns in UTF-16
+    units), or null where it does not, such as a field inherited through
+    extends.
 
     \b
     Exit codes:
@@ -208,8 +222,19 @@ def graph_edges(
 
         run.report(findings, root=context.root, document_count=len(index))
         if isinstance(run.reporter, JsonReporter):
+            chosen = [edge for edge, _level in selected]
+            places = edge_spans(chosen) if spans else None
             run.reporter.data = {
-                "edges": [_edge_row(edge, context.root, level if querying else None) for edge, level in selected]
+                "edges": [
+                    _edge_row(
+                        edge,
+                        context.root,
+                        level if querying else None,
+                        with_span=places is not None,
+                        place=places[position] if places else None,
+                    )
+                    for position, (edge, level) in enumerate(selected)
+                ]
             }
         run.ok = True
 
@@ -272,10 +297,16 @@ def graph_reach(deployment: str, path: Path | None, output: str, quiet: bool, ve
     default=False,
     help="Also list every edge, as 'strata graph edges' does: both in one run.",
 )
+@click.option(
+    "--spans",
+    is_flag=True,
+    default=False,
+    help="JSON: give each node the span of its meta.name (`name_span`), and with --edges each edge its `span`.",
+)
 @output_option
 @quiet_option
 @verbose_option
-def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, verbose: bool) -> None:
+def graph_nodes(path: Path | None, with_edges: bool, spans: bool, output: str, quiet: bool, verbose: bool) -> None:
     """List every document of the solution, with how many edges leave it and point at it.
 
     A document with no edge is listed too. The counts are over the edges
@@ -287,6 +318,8 @@ def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, v
     the tenants of the deployments that reach it, the layer segments its
     folder gives under the configuration's spec.paths, its labels and tags,
     whether it is partial, and why 'strata graph unreferenced' lists it.
+    With --spans, each row also has `name_span`, where its meta.name value
+    is in the file, and each edge `span`, as 'strata graph edges --spans'.
 
     \b
     Exit codes:
@@ -325,12 +358,19 @@ def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, v
 
         run.report(findings, root=context.root, document_count=len(index))
         if isinstance(run.reporter, JsonReporter):
-            data: dict[str, Any] = {
-                "nodes": [_node_row(node, context.root) for node in nodes],
-                "conventions": path_convention_levels(index),
-            }
+            rows = [_node_row(node, context.root) for node in nodes]
+            if spans:
+                for row, place in zip(rows, name_spans(nodes), strict=True):
+                    row["name_span"] = place.as_dict() if place else None
+            data: dict[str, Any] = {"nodes": rows, "conventions": path_convention_levels(index)}
             if with_edges:
-                data["edges"] = [_edge_row(edge, context.root) for edge in edges]
+                places = edge_spans(edges) if spans else None
+                data["edges"] = [
+                    _edge_row(
+                        edge, context.root, with_span=places is not None, place=places[position] if places else None
+                    )
+                    for position, edge in enumerate(edges)
+                ]
             run.reporter.data = data
         run.ok = True
 
@@ -419,14 +459,19 @@ def _cleanup_candidates(
     return sorted(candidates, key=lambda item: (item[0].ref.kind.value, item[0].ref.name))
 
 
-def _edge_row(edge: GraphEdge, root: Path, level: int | None = None) -> dict[str, Any]:
+def _edge_row(
+    edge: GraphEdge, root: Path, level: int | None = None, *, with_span: bool = False, place: Span | None = None
+) -> dict[str, Any]:
     """An edge for JSON: `GraphEdge` plus `path`, the source file relative to the solution root (absolute when it is
     outside it), the one to quote; `source_path` stays absolute. With `--from` or `--to`, `depth`: the level the
-    walk found it at (1: touching the document asked about)."""
+    walk found it at (1: touching the document asked about). With `--spans`, `span`: where the file names the target,
+    or `None`."""
     row = asdict(edge)
     row["path"] = display_path(edge.source_path, root)
     if level is not None:
         row["depth"] = level
+    if with_span:
+        row["span"] = place.as_dict() if place is not None else None
     return row
 
 

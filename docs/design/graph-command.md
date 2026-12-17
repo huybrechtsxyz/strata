@@ -40,7 +40,8 @@ half-written solution needs it most then. They exit 0 whatever they find (an unr
 failed on; `strata validate` is the pass/fail), and 2 for a bad argument or outside a solution.
 
 Every JSON row that names a file carries `path`, relative to the solution root (absolute only for a file outside
-it), beside the absolute `source_path`. `path` is stable across machines and is the one to quote.
+it), beside the absolute `source_path`. `path` is stable across machines and is the one to quote. With `--spans`, `graph edges` and
+`graph nodes` also say where in the file (see [Spans](#spans)).
 
 ## Edges
 
@@ -144,6 +145,34 @@ exits 2, listing the deployments, and points at `strata validate` when documents
 
 `graph unreferenced` lists the documents nothing uses, with a `reason` per row. It is designed in
 [unreferenced-documents.md](unreferenced-documents.md), with the `strata validate` findings it mirrors.
+
+## Spans
+
+`graph edges --spans` gives each JSON edge a `span`, where its source file names the target, and `graph nodes
+--spans` gives each node a `name_span`, where its `meta.name` value is (and, with `--edges`, each edge its `span`).
+An editor links them (`editor-language-features.md` (work doc)). Without `--spans` neither key is present, so
+a consumer tells "no place" (`null`) from an older CLI (no key).
+
+```json
+"span": { "line": 7, "column": 14, "end_line": 7, "end_column": 18 }
+```
+
+- **Coordinates.** 1-based lines and columns, the end exclusive, in the file as saved. Columns count UTF-16 code
+  units, as VS Code and the Language Server Protocol do. Lines break at `\n`, `\r\n` and `\r`; a byte-order mark is
+  not counted.
+- **What a span covers.** A `reference` or `store` edge: the value naming the target, without quotes; the name alone
+  when the value holds more; the short value when the file uses a short form the model reads into a longer one
+  (`- azure-main` for `- provider: azure-main`). A `token` edge: the whole `${value:...}` or `${artifact:...}` token,
+  inside a longer or block scalar too; two tokens naming one target in one value get one span each, in order. A `pin`
+  edge: the pin's key.
+- **Only where the file names the target.** `utils/yaml_spans.py` composes each file once with PyYAML, finds the
+  document by `kind` and `meta.name`, and walks the edge's `location` (a key holding a dot is one segment);
+  `controllers/graph_spans.py` checks the text it lands on names the target. Otherwise `span` is `null`, never a
+  guess: a field inherited through `extends`, a list position a merge shifted, a name a parameter set fills in, a
+  file that does not parse.
+
+The walk costs nothing measurable beside strata's start-up: on haven (55 documents, 63 edges) `graph nodes --edges`
+takes the same time with and without `--spans`, and every edge and name is placed.
 
 ## The VS Code Graph view
 
