@@ -93,6 +93,26 @@ export interface Span {
     end_column: number;
 }
 
+/** One place `strata graph rename` writes the new name (CLI 2.20): `path` is relative to the solution root. */
+export interface RenameEdit {
+    path: string;
+    span: Span;
+    text: string;
+    document: string;
+    location: string;
+    via: string;
+}
+
+/** `strata graph rename`'s `data`: the edits, and the other places the old name is written. */
+export interface RenameData {
+    kind: string;
+    name: string;
+    new_name: string;
+    edits: RenameEdit[];
+    mentions: { path: string; span: Span; line: string }[];
+    written: string[];
+}
+
 /** Where a token's value is declared: `values tokens`' `source`. */
 export interface TokenSource {
     kind: string;
@@ -572,6 +592,21 @@ export class StrataClient {
                 this._tokens = false;
                 return 'unsupported';
             }
+            throw err;
+        }
+    }
+
+    /**
+     * `strata graph rename KIND/NAME NEW_NAME` without `--write`: the edits that rename the document and every
+     * reference to it. A refusal (exit 2 or 3) is an envelope with `ok: false` and its findings. `'unsupported'` from
+     * a CLI before 2.20, whose `graph` group reads `rename` as an old flat `PATH` and fails without an envelope.
+     */
+    async renameDocument(kind: string, name: string, newName: string): Promise<Envelope<RenameData> | 'unsupported'> {
+        try {
+            const envelope = await this.run<RenameData>(['graph', 'rename', `${kind}/${name}`, newName]);
+            return envelope.command === 'graph rename' ? envelope : 'unsupported';
+        } catch (err) {
+            if (err instanceof StrataCLIError && /was replaced by|no such command/i.test(err.stderr)) return 'unsupported';
             throw err;
         }
     }

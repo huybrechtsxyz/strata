@@ -383,7 +383,7 @@
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
     "test": "vscode-test",
-    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js out/test/tokenIndex.test.js out/test/quickFixes.test.js"
+    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js out/test/tokenIndex.test.js out/test/quickFixes.test.js out/test/documentRename.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

@@ -7,7 +7,8 @@ names the target there (docs/work/editor-language-features.md, "CLI contract"):
 
 - `reference` and `store`: the value, when it is the target's name; the name inside it, when it holds more; in a
   short form the model reads into a longer one (`- azure-main` for `- provider: azure-main`), the short value;
-- `token`: the `${value:KIND.NAME...}` or `${artifact:NAME...}` token naming the target;
+- `token`: the `${value:KIND.NAME...}` or `${artifact:NAME...}` token naming the target; with `names_only`, the name
+  inside it (what a rename replaces);
 - `pin`: the pin's key.
 
 Anything else is `None`, never a guess: a field inherited through `extends`, a list position a merge shifted, a name
@@ -43,9 +44,9 @@ class _Files:
         return self._spans[path]
 
 
-def edge_spans(edges: Sequence[GraphEdge]) -> list[Span | None]:
+def edge_spans(edges: Sequence[GraphEdge], *, names_only: bool = False) -> list[Span | None]:
     """The span of each edge's reference in its source file, in the order of `edges`; `None` where the file does not
-    name the target at the edge's location."""
+    name the target at the edge's location. With `names_only`, a token's span is the target's name inside it."""
     files = _Files()
     seen: dict[tuple[str, ...], int] = {}
     spans: list[Span | None] = []
@@ -60,7 +61,7 @@ def edge_spans(edges: Sequence[GraphEdge]) -> list[Span | None]:
         )
         occurrence = seen.get(place, 0)
         seen[place] = occurrence + 1
-        spans.append(_edge_span(files.get(edge.source_path), edge, occurrence))
+        spans.append(_edge_span(files.get(edge.source_path), edge, occurrence, names_only))
     return spans
 
 
@@ -76,7 +77,7 @@ def name_spans(nodes: Sequence[GraphNode]) -> list[Span | None]:
     return spans
 
 
-def _edge_span(yaml_spans: YamlSpans | None, edge: GraphEdge, occurrence: int) -> Span | None:
+def _edge_span(yaml_spans: YamlSpans | None, edge: GraphEdge, occurrence: int, names_only: bool) -> Span | None:
     if yaml_spans is None:
         return None
     located = yaml_spans.locate(edge.source_kind, edge.source_name, edge.location)
@@ -95,7 +96,12 @@ def _edge_span(yaml_spans: YamlSpans | None, edge: GraphEdge, occurrence: int) -
     else:
         pattern = re.compile(rf"(?<![{_NAME_EDGE}]){re.escape(edge.target_name)}(?![{_NAME_EDGE}])")
     matches = list(yaml_spans.spans_in(node, pattern))
-    return matches[occurrence][0] if occurrence < len(matches) else None
+    if occurrence >= len(matches):
+        return None
+    span, match = matches[occurrence]
+    if names_only and edge.via == "token":
+        return yaml_spans.span_at(match.start("name"), match.end("name"))
+    return span
 
 
 def _shorthand_span(yaml_spans: YamlSpans, edge: GraphEdge) -> Span | None:
@@ -115,10 +121,9 @@ def _shorthand_span(yaml_spans: YamlSpans, edge: GraphEdge) -> Span | None:
 
 def _token_pattern(kind: str, name: str) -> re.Pattern[str]:
     """A token naming `kind/name`: `${artifact:NAME[.FIELD]}` for an artifact (an artifact name has no dot), else
-    `${value:KIND.NAME[.PATH]}`. An escaped `$${...}` is not a token."""
+    `${value:KIND.NAME[.PATH]}`. An escaped `$${...}` is not a token. The group `name` is the name inside it."""
     tail = r"(?:\.[A-Za-z0-9_.-]*)?\}"
     if kind == "artifact":
-        artifact = rf"\$\{{artifact:{re.escape(name)}{tail}"
-        value = rf"\$\{{value:artifact\.{re.escape(name)}{tail}"
-        return re.compile(rf"(?<!\$)(?:{artifact}|{value})")
-    return re.compile(rf"(?<!\$)\$\{{value:{re.escape(kind)}\.{re.escape(name)}{tail}")
+        token = rf"\$\{{(?:artifact:|value:artifact\.)(?P<name>{re.escape(name)}){tail}"
+        return re.compile(rf"(?<!\$){token}")
+    return re.compile(rf"(?<!\$)\$\{{value:{re.escape(kind)}\.(?P<name>{re.escape(name)}){tail}")

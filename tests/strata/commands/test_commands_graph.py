@@ -130,7 +130,7 @@ def test_bare_graph_fails_naming_graph_edges_and_the_subcommands(runner):
     result = runner.invoke(cli, ["graph"])
     assert result.exit_code == EXIT_USAGE
     assert "now 'strata graph edges'" in result.output
-    assert "edges, nodes, reach, unreferenced" in result.output
+    assert "edges, nodes, reach, rename, unreferenced" in result.output
 
 
 def test_graph_help_still_exits_zero(runner):

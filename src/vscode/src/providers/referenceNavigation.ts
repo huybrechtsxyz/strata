@@ -15,7 +15,7 @@
  */
 
 import * as vscode from 'vscode';
-import { Link, pathKey, ReferenceIndex, Target, TextRange } from './referenceIndex';
+import { contains, Link, pathKey, ReferenceIndex, Target, TextRange } from './referenceIndex';
 
 /** The setting that turns the links on, and the refresh after a save with them. */
 export const LINK_SETTING = 'linkReferences';
@@ -98,6 +98,27 @@ export class ReferenceNavigation
     /** Whether the document's text may differ from what the index placed: unsaved changes, or saved since. */
     private _changed(document: vscode.TextDocument): boolean {
         return document.isDirty || this._stale.has(pathKey(document.uri.fsPath));
+    }
+
+    /**
+     * The document F2 renames at `position`: on a reference, the document it names; on a `meta.name`, that
+     * document. With the range of the name under the cursor. `'changed'` for a file whose text the index no longer
+     * describes; `undefined` anywhere else, or with the links turned off.
+     */
+    renameTarget(
+        document: vscode.TextDocument,
+        position: vscode.Position,
+    ): { target: Target; range: TextRange } | 'changed' | undefined {
+        const index = this._for(document);
+        if (!index) return undefined;
+        if (this._changed(document)) return 'changed';
+        const file = document.uri.fsPath;
+        const link = index.linkAt(file, position.line, position.character);
+        if (link) return { target: link.target, range: link.range };
+        const own = index
+            .namesIn(file)
+            .find((target) => target.nameRange && contains(target.nameRange, position.line, position.character));
+        return own?.nameRange ? { target: own, range: own.nameRange } : undefined;
     }
 
     provideDocumentLinks(document: vscode.TextDocument): vscode.DocumentLink[] {

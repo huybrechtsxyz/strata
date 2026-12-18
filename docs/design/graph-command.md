@@ -1,7 +1,7 @@
 # `strata graph` — Design
 
 - Status: current
-- Last updated: 2026-12-08
+- Last updated: 2026-12-18
 
 ## Overview
 
@@ -27,6 +27,7 @@ question per subcommand. Each takes `--path` (where to start looking for the sol
 | `graph nodes`                   | Every document, with how many edges leave it and point at it    | `data.nodes[]`      |
 | `graph reach DEPLOYMENT`        | Everything one deployment deploys                               | `data.reached[]`    |
 | `graph unreferenced`            | The documents nothing uses (cleanup candidates)                 | `data.unreferenced[]` |
+| `graph rename KIND/NAME NEW`    | The edits that rename a document and every reference to it      | `data.edits[]`      |
 
 The flat forms it replaced fail with exit 2 and a message naming the command to run instead: `strata graph PATH`
 (now `graph edges --path PATH`), `strata graph -o json` (now `graph edges -o json`), `strata graph --unreferenced`
@@ -34,7 +35,7 @@ The flat forms it replaced fail with exit 2 and a message naming the command to 
 subcommands. Bare `strata graph` does not show help and exit 0: a script that used to get the edge list would take
 that for success. `strata graph --help` shows the subcommands.
 
-All four are schema-only: they open the solution without `require_valid()` and resolve no more than they need. A
+The four queries are schema-only: they open the solution without `require_valid()` and resolve no more than they need. A
 graph of what points at what is meaningful even when another document is broken, and an AI exploring a
 half-written solution needs it most then. They exit 0 whatever they find (an unresolved reference is shown, not
 failed on; `strata validate` is the pass/fail), and 2 for a bad argument or outside a solution.
@@ -291,10 +292,52 @@ YAML files on disk:
   `meta.name`, `N references` when something names the document (it opens them inline) and `Reveal in Graph`. Most
   deployments are named by nothing, so a count of 0 is not shown. The lenses follow each load of the graph.
 
+- **Rename** (F2) on a placed `meta.name` or a reference: `strata graph rename` (see [Rename](#rename)) gives the
+  edits, applied as one workspace edit (one Ctrl+Z, a preview with Shift+Enter). A refusal is shown as the CLI says
+  it; a warning (a deployment) asks first; other mentions are shown after. With a YAML file unsaved, it asks for a
+  save first: the CLI reads the files as saved.
+
 The spans describe the file as saved. A document with unsaved changes, or saved since the last load, gets no links
 and no definition, never one pointing at the wrong text. A save of a YAML file marks it so and reloads the graph a
 second after the last save, which also refreshes the tree. `strata.linkReferences` (default on) turns off both the
 providers and the reload.
+
+## Rename
+
+`strata graph rename KIND/NAME NEW_NAME [--write]` renames a document: its `meta.name`, and every place the solution
+names it. The places are the edges pointing at it (`build_reference_graph(conditional=True)`), placed by their
+spans (see [Spans](#spans)), so the rename is exactly as complete as the graph
+(`controllers/document_rename.py`):
+
+| Reference                                  | What changes                                   |
+| ------------------------------------------ | ---------------------------------------------- |
+| The document's `meta.name`                 | The value                                      |
+| A field naming it (`reference`, `store`)   | The value, or the name inside a longer one     |
+| A `${value:}` or `${artifact:}` token      | The name inside the token, nothing else of it  |
+| A `charts`, `artifacts` or `assets` pin    | The pin's key                                  |
+| An `images` pin                            | Nothing: its key is a service's name           |
+
+Without `--write`, the edits are listed (JSON `data.edits[]`: `path`, `span`, `text`, `document`, `location`,
+`via`), for a review or an editor; with it, they are made, each file keeping its line breaks and byte-order mark.
+`data.written` lists the files written.
+
+- **Refuses, writing nothing** (exit 3), when a reference is not written where the graph finds it (a name a
+  template or a parameter set fills in: `rename_reference_not_written`), when the document's own file does not
+  write `meta.name` (`rename_name_not_written`), or when a document did not load (`rename_solution_not_loaded`): a
+  rename that misses one reference leaves a broken solution. An inherited reference is no edge of its own (only
+  the base writes it), so `extends` does not block a rename.
+- **Usage errors** (exit 2): no such document, the new name taken by a document of the same kind, not a valid
+  `meta.name`, or the same.
+- **Other mentions** (`rename_other_mentions`, information; `data.mentions[]`): every other place a solution file
+  writes the old name as a word (a parameter set value, a label, a comment, another kind's document of that name).
+  They may or may not mean this document, so they are listed, not changed.
+- **Files are not moved.** strata finds a document by its content; a file or folder named after it is reported
+  (`rename_path_named_after`), and `strata validate` checks the path conventions after a move.
+- **A deployment** warns (`rename_deployment_identity`): its name keys its state, output and audit records, and
+  pipelines name it, so renamed it deploys as a new deployment.
+
+The VS Code extension runs it without `--write` on F2 and applies the edits as one workspace edit (see
+[Reference links in the editor](#reference-links-in-the-editor)).
 
 ## Consumers
 
@@ -460,3 +503,4 @@ file.
 - The extension tells a 2.17 CLI from an older one by the answer (a usage error on `--edges`), not by a version
   number, as it already did for the `graph` group; it re-asks when the CLI's version changes, so an upgrade
   needs no reload.
+- 2026-12-18: `graph rename`, and F2 in the VS Code extension.

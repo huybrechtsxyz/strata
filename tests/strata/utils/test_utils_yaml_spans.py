@@ -317,3 +317,16 @@ def test_no_replacement_whose_value_would_read_back_differently():
     assert spans.replacement("version/v1", "spec.providers.0.provider", "azure-mian", "#x") is None
     # Quoted: its own quote character would end the string.
     assert spans.replacement("version/v1", "spec.providers.1.provider", "azure-qq", 'a"b') is None
+
+
+def test_offset_is_the_inverse_of_a_span_start_in_utf16_units():
+    text = "kind: x\nmeta:\n  name: n\n  note: \U0001f600 after\r\nend: 1\n"
+    spans = YamlSpans(text)
+    after = text.index("after")
+    span = spans.span_at(after, after + len("after"))
+    # The emoji is two UTF-16 units: the column counts it so, and `offset()` reads it back.
+    assert (span.line, span.column) == (4, 12)
+    assert spans.offset(span.line, span.column) == after
+    assert spans.offset(span.end_line, span.end_column) == after + len("after")
+    assert spans.line_text(4) == "  note: \U0001f600 after"
+    assert spans.offset(5, 99) == text.index("end: 1") + len("end: 1")

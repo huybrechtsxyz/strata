@@ -27,6 +27,9 @@ version with no section here made no change to the extension. For 1.x, see the
   name it suggests for an unknown reference, removing a stale or unused pin, a repeated version or an unread
   parameter value. A file edited since the last validation offers none until it is saved. `strata.quickFixes`; needs
   strata 2.20 or later.
+- **Rename a document with F2.** On a document's `meta.name`, or on a reference to it, F2 renames the document and
+  every reference in the solution, as one edit Ctrl+Z undoes. Strata refuses when it would miss a reference, and
+  says why; renaming a deployment asks first. Needs strata 2.20 or later and `strata.linkReferences`.
 - **Reference counts above each document**, behind the new setting `strata.referenceCodeLens` (off by default):
   `N references` above a document's `meta.name` when something names it, which lists them inline, and
   **Reveal in Graph**, which selects the document in the Graph view.

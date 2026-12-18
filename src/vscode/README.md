@@ -68,6 +68,12 @@ the file. **Shift+F12** lists every place that names a document: on a reference,
 anywhere else in a document, that document. The links follow the file as saved: a file with unsaved
 changes shows none until you save it, and a save reloads the Graph view to match.
 
+**F2** on a document's `meta.name`, or on a reference to it, renames the document and every reference to it in
+the solution, tokens and version pins included, as one edit (**Shift+Enter** previews it; **Ctrl+Z** undoes it).
+Strata refuses, and says why, when it would miss a reference; renaming a deployment asks first, since its name is
+its identity at deploy time. Other places the old name is written, such as a comment, are named afterwards, not
+changed, and files are not moved. Save your YAML files before renaming.
+
 Turn on `strata.referenceCodeLens` to see, above each document's `meta.name`, how many places name it
 (click to list them inline) and **Reveal in Graph**.
 
@@ -162,7 +168,7 @@ exists. Every file it touches is listed in the **Strata** output channel.
 | ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
 | `strata.cliPath`        | `"strata"` | The CLI to run. The default looks in the workspace `.venv`/`venv` first, then `PATH`. Example: `"uv run strata"`. |
 | `strata.validateOnSave` | `true`     | Re-validate the whole solution whenever a YAML file is saved.                                                     |
-| `strata.linkReferences` | `true`     | Make references links (Ctrl+click, F12, Shift+F12), and reload the Graph view after a save so they match the file. |
+| `strata.linkReferences` | `true`     | Make references links (Ctrl+click, F12, Shift+F12, F2), and reload the Graph view after a save so they match the file. |
 | `strata.referenceCodeLens` | `false` | Show `N references` and **Reveal in Graph** above each document's `meta.name`.                                   |
 | `strata.tokenHover`     | `true`     | Show a value token's value in each deployment on hover. Secrets are never shown.                                   |
 | `strata.tokenCompletion` | `true`    | Complete token kinds after `${` and keys after `${var:` and the other kinds.                                       |

@@ -27,6 +27,11 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   mean" suggests for an unknown reference, remote or remote integration; removing a stale or unused pin, a version
   listed twice, or a parameter value nothing reads. With `--spans`, each fix gives the text edits that make it. The
   VS Code extension offers them as quick fixes.
+- **`strata graph rename KIND/NAME NEW_NAME [--write]`** renames a document and every reference to it: its
+  `meta.name`, fields naming it, the name inside `${value:}` and `${artifact:}` tokens, and version pin keys (not an
+  `images` pin, which names a service). Without `--write` it lists the edits. It refuses, writing nothing, when a
+  reference is not written in a file, and lists the other places the old name is written instead of changing them.
+  The VS Code extension uses it for F2.
 
 ### Fixed
 

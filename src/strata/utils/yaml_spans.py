@@ -250,6 +250,31 @@ class YamlSpans:
         for match in pattern.finditer(self._text, start, end):
             yield self._span(match.start(), match.end()), match
 
+    def span_at(self, start: int, end: int) -> Span:
+        """The span of the text between two character indices (`re.Match.start()`, `end()` from `spans_in()`)."""
+        return self._span(start, end)
+
+    def offset(self, line: int, column: int) -> int:
+        """The character index of a 1-based line and UTF-16 column: the inverse of a span's start. A column past the
+        line's end is its end."""
+        start = self._line_starts[line - 1]
+        units = 0
+        index = start
+        end = start + len(self._line(line - 1))
+        while index < end and units < column - 1:
+            units += 2 if ord(self._text[index]) > 0xFFFF else 1
+            index += 1
+        return index
+
+    def line_text(self, line: int) -> str:
+        """Line `line` (1-based) without its line break, broken as spans break lines."""
+        return self._line(line - 1)
+
+    @property
+    def text(self) -> str:
+        """The file's text, without a byte-order mark: what spans count in."""
+        return self._text
+
     def _span(self, start: int, end: int) -> Span:
         line, column = self._position(start)
         end_line, end_column = self._position(end)

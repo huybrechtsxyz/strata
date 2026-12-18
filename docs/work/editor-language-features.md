@@ -15,12 +15,20 @@ A senior DevOps engineer who opens a solution expects to move through it as thro
 document it names, from a document to everything that uses it, from a token to where its value comes from. This doc
 collects what the CLI and the extension still miss for that engineer (see [Ideas](#ideas)), and designs the first
 one, reference navigation (see [Design: reference navigation](#design-reference-navigation)), then token hover and
-completion (see [Design: token hover and completion](#design-token-hover-and-completion)) and quick fixes (see
-[Design: quick fixes](#design-quick-fixes)).
+completion (see [Design: token hover and completion](#design-token-hover-and-completion)), quick fixes (see
+[Design: quick fixes](#design-quick-fixes)) and renaming a document (see [Design: rename](#design-rename)).
 
 ## Current Design / Progress
 
-P1 to P6 are built on `feat/editor-navigation`.
+P1 to P7 are built on `feat/editor-navigation`.
+
+- **P7:** `strata graph rename KIND/NAME NEW_NAME [--write]`
+  ([graph-command.md](../design/graph-command.md#rename), `controllers/document_rename.py`,
+  `edge_spans(names_only=True)` for the name inside a token, `YamlSpans.offset()`), and in the extension
+  `documentRename.ts` (pure) and `renameProvider.ts`: F2 on a `meta.name` or a reference. On a copy of `config/`,
+  renaming `artifact/example-api` changes four files (its name, a token, a pin key, a `store: artifact` variable),
+  lists three comments that mention it, and the solution validates as before. On cfg-int every one of the 396
+  edges is placed, so no rename there is refused for a reference without a place.
 
 - **P6:** findings carry `fixes` (`Fix`, `FixAction` in `utils/diagnostics.py`), and `validate --spans` gives each its
   text edits ([validate-command.md](../design/validate-command.md#fixes), `YamlSpans.replacement()` and
@@ -222,6 +230,7 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 | P4    | `validate --spans`, findings naming their document, the extension placing problems with them                     |
 | P5    | `values tokens`; the extension's hover and completion for tokens                                                   |
 | P6    | `fixes` on findings and their edits under `validate --spans`; the extension's quick fixes                          |
+| P7    | `graph rename`; F2 in the extension                                                                                |
 
 ## Design: token hover and completion
 
@@ -356,6 +365,64 @@ where no tidy edit exists. The first codes: `unknown_reference`, `unknown_remote
 - **A missing document**: creating a file means choosing its path and a minimal `spec`, a decision for the engineer.
 - **An undeclared token key**: which environment should declare it is a decision too.
 
+## Design: rename
+
+### What the engineer gets
+
+F2 on a document's `meta.name`, or on a reference to it, asks for the new name and renames the document and every
+reference to it, across files, as one edit: Shift+Enter previews it, Ctrl+Z undoes it. A name is how every document
+is found (ADR-0015), so renaming one by hand means finding every field, token and pin that names it; Find All
+References (P2) lists them, and this changes them.
+
+### Facts the design rests on
+
+- **The graph is the list.** Every place the solution names a document is an edge pointing at it
+  (`build_reference_graph(conditional=True)`), and P1 placed every edge on `config/`, haven and cfg-int. A rename
+  is that list with the new name written over each span.
+- **Not every span is the name.** A token's span is the whole `${artifact:api.image_ref}` (the link wants it), so the
+  rename takes the token pattern's `name` group. An `images` pin is drawn to the module that runs the service, but
+  its key is the service's name: it is left.
+- **An inherited reference is no edge of its own.** A deployment that `extends` a base naming a workspace has no edge
+  to it; the base's written field is the one edge, and renaming it renames the inheritance. A reference the graph
+  finds but cannot place (a name a parameter set fills in) is where a rename could miss: it refuses.
+- **Names leak beyond references.** A parameter set value, a label, a comment or a document of another kind can
+  hold the same word, and only the engineer knows whether it means this document. A deployment's name keys its state
+  and audit records. Files are found by content, not by name, but a path convention may expect the name.
+
+### CLI contract
+
+[graph-command.md, "Rename"](../design/graph-command.md#rename): `data.edits[]` (`path`, `span`, `text`, `document`,
+`location`, `via`), `data.mentions[]` and `data.written`; refusals as errors with exit 3 and no edits; usage errors
+(exit 2) for no such document, a taken, invalid or unchanged name; `rename_other_mentions`,
+`rename_path_named_after` (information) and `rename_deployment_identity` (warning). Without `--write` it writes
+nothing: the editor applies the edits itself, so the rename sits in its undo stack.
+
+### Extension
+
+- **What is under the cursor** comes from the reference index (P2): a link's target, or a placed `meta.name`
+  (`ReferenceNavigation.renameTarget()`). A file changed since the index was built asks for a save; so does any
+  unsaved YAML file at rename time, since the CLI reads the files as saved.
+- **`documentRename.ts`**, pure and tested with `node:test`: the CLI's answer as an outcome (refused with its
+  message, or edits with warnings to confirm and notes to show), and the name's range inside a token for the rename
+  box.
+- **`renameProvider.ts`**: `prepareRename` (the name's range and placeholder, or why not here), `provideRenameEdits`
+  (the CLI, a modal for a warning, the edits as one `WorkspaceEdit`, the notes as a message).
+- **No new setting**: it follows `strata.linkReferences`, as the links it starts from.
+
+### Tests
+
+- CLI: the edits of each kind of reference, a token's name only, nothing written without `--write`; `--write` gives
+  a solution that validates; CRLF kept; an `images` pin left and listed as a mention; a deployment's warning; usage
+  errors; a refusal for an unplaced reference and for a document that did not load, writing nothing.
+- `YamlSpans.offset()` the inverse of a span start, in UTF-16 units.
+- `node:test` for `documentRename.ts`.
+
+### Later
+
+- **Moving the file** when a path convention or the file name follows the name: a file operation in the same
+  workspace edit (`WorkspaceEdit.renameFile`), once the CLI says where the file belongs.
+- **Remote consumers**: a solution that names this one's documents through `@remote/` is not seen.
+
 ## Related Decisions
 
 - [ADR-0069](../decisions/0069-strata-graph-becomes-a-command-group.md): `strata graph` as a command group, the
@@ -385,6 +452,8 @@ where no tidy edit exists. The first codes: `unknown_reference`, `unknown_remote
 
 ## Changelog
 
+- 2026-12-18: P7 designed and built: `graph rename`, `document_rename.py`, a token's name group; `documentRename.ts`
+  and `renameProvider.ts` for F2.
 - 2026-12-18: P6 designed and built: `Fix` on findings, `YamlSpans.replacement()` and `removal()`, edits under
   `validate --spans`; `quickFixes.ts` and `quickFixProvider.ts`, `strata.quickFixes`.
 - 2026-12-18: P5 built: `values tokens`, `token_catalog.py`, `tokenIndex.ts`, `tokenAssist.ts`; deployments that

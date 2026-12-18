@@ -20,6 +20,7 @@ import { IntegrationItem, IntegrationsViewProvider } from './providers/integrati
 import { PoliciesViewProvider, PolicyItem } from './providers/policiesViewProvider';
 import { LINK_SETTING, REVEAL_COMMAND, ReferenceNavigation } from './providers/referenceNavigation';
 import { QuickFixProvider } from './providers/quickFixProvider';
+import { DocumentRenameProvider } from './providers/renameProvider';
 import { TokenAssist } from './providers/tokenAssist';
 import { StatusBarProvider } from './providers/statusBarProvider';
 import { Envelope, StrataClient } from './strataClient';
@@ -130,6 +131,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const navigation = new ReferenceNavigation(() => graphView.references);
     context.subscriptions.push(
         navigation.register(),
+        new DocumentRenameProvider(navigation, _client, folder.uri.fsPath).register(),
         refreshReferencesOnSave(graphView, navigation),
         graphView.onDidLoadReferences(() => navigation.indexChanged()),
         vscode.commands.registerCommand(REVEAL_COMMAND, async (kind: string, name: string) => {

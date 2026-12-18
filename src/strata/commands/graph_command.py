@@ -10,6 +10,7 @@ other newer commands:
 - `graph nodes`: every document, with how many edges leave it and point at it, and what a view groups it by
   (tenant, tenants, layers, labels, tags); `--edges` adds the edges, for a view that wants both in one call.
 - `graph unreferenced`: the cleanup candidates (documents nothing uses).
+- `graph rename`: the edits that rename a document and every reference to it; `--write` makes them.
 
 Not a validator. `validate` already reports an unresolved reference as an
 error; this command's job is the opposite one: show the *shape* of a
@@ -39,6 +40,7 @@ from strata.commands.run import command_run
 from strata.controllers.artifact_usage import unreferenced_artifacts
 from strata.controllers.deployment_resolution import resolve_deployment_chains
 from strata.controllers.document_reachability import Node, cleanup_candidates, reference_edges, tenants_reaching
+from strata.controllers.document_rename import RenamePlan, apply_rename, plan_rename
 from strata.controllers.graph_controller import GraphEdge, GraphNode, build_nodes, build_reference_graph
 from strata.controllers.graph_query import Reached, parse_node_spec, query_edges, reach, spec_is_known
 from strata.controllers.graph_spans import edge_spans, name_spans
@@ -102,6 +104,8 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
     strata graph nodes         every document, with its in/out edge counts
     strata graph reach NAME    what one deployment reaches
     strata graph unreferenced  the documents nothing uses (cleanup candidates)
+    strata graph rename KIND/NAME NEW
+                               rename a document and every reference to it
     """
     if unreferenced:  # with no subcommand; with one, `resolve_command()` has already said so
         raise click.UsageError(
@@ -286,6 +290,115 @@ def graph_reach(deployment: str, path: Path | None, output: str, quiet: bool, ve
                 "reached": [_reached_row(item, context.root) for item in reached],
             }
         run.ok = True
+
+
+@graph_command.command("rename")
+@click.argument("document", metavar="KIND/NAME")
+@click.argument("new_name", metavar="NEW_NAME")
+@click.option("--path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
+@click.option("--write", is_flag=True, default=False, help="Make the edits in the files. Without it, only list them.")
+@output_option
+@quiet_option
+@verbose_option
+def graph_rename(
+    document: str, new_name: str, path: Path | None, write: bool, output: str, quiet: bool, verbose: bool
+) -> None:
+    """Rename a document and every reference to it.
+
+    Changes the document's meta.name and every place the solution names it:
+    a field, a store: artifact variable, the name inside a ${value:} or
+    ${artifact:} token, a version pin's key. An images pin is left: its key
+    is a service's name. Files are not moved.
+
+    Without --write it lists the edits (JSON: data.edits, each with its file
+    and span), for a review or an editor; with --write it makes them. It
+    refuses, and changes nothing, when a reference is not written in a file
+    (a name a template or a parameter set fills in), or when a document did
+    not load: a rename that misses a reference breaks the solution.
+
+    Other places the old name is written as a word (a parameter set value, a
+    label, a comment) are listed, not changed.
+
+    \b
+    strata graph rename provider/azure-main azure-west
+    strata graph rename artifact/api api-gateway --write
+
+    \b
+    Exit codes:
+      0  the edits are listed, or made with --write
+      3  the rename would miss a reference, or a document did not load
+      2  not inside a solution, no such document, the new name taken or
+         invalid, or bad arguments
+      1  system failure
+    """
+    with command_run("graph rename", output=output, quiet=quiet, verbose=verbose) as run:
+        spec = parse_node_spec(document)
+        if spec.name is None:
+            raise UsageError(f"'{document}': give the document as KIND/NAME, e.g. provider/azure-main.")
+        context = open_solution(resolve_work_path(path))
+        solution = context.controller.solution
+        index = context.controller.index
+        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root)
+
+        plan = plan_rename(index, PlatformKind(spec.kind), spec.name, new_name)
+        findings = Diagnostics()
+        if context.controller.failed:
+            findings.extend(context.diagnostics)
+            findings.error(
+                f"{len(context.controller.failed)} file(s) or document(s) did not load: a reference in them would be "
+                "missed.",
+                code="rename_solution_not_loaded",
+                hint="Fix what 'strata validate' reports, then rename.",
+            )
+            plan.edits = []
+        findings.extend(plan.diagnostics)
+
+        written: list[str] = []
+        if findings.ok and write:
+            written = apply_rename(plan)
+            run.step(f"renamed {spec.kind}/{spec.name} to {new_name} in {len(written)} file(s)")
+        elif findings.ok:
+            run.step(f"{len(plan.edits)} edit(s) in {len(plan.files)} file(s); --write makes them")
+        if output == "console":
+            _print_rename(plan, context.root, written=bool(written))
+
+        run.report(findings, root=context.root, document_count=len(index))
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.data = _rename_data(plan, context.root, written)
+        run.ok = findings.ok
+
+
+def _rename_data(plan: RenamePlan, root: Path, written: list[str]) -> dict[str, Any]:
+    return {
+        "kind": plan.kind,
+        "name": plan.name,
+        "new_name": plan.new_name,
+        "edits": [
+            {
+                "path": display_path(edit.path, root),
+                "span": edit.span.as_dict(),
+                "text": plan.new_name,
+                "document": edit.document,
+                "location": edit.location,
+                "via": edit.via,
+            }
+            for edit in plan.edits
+        ],
+        "mentions": [
+            {"path": display_path(mention.path, root), "span": mention.span.as_dict(), "line": mention.line}
+            for mention in plan.mentions
+        ],
+        "written": [display_path(path, root) for path in written],
+    }
+
+
+def _print_rename(plan: RenamePlan, root: Path, *, written: bool) -> None:
+    if not plan.edits:
+        return
+    click.echo(f"{plan.kind}/{plan.name} -> {plan.new_name}{'' if written else ' (not written: --write makes it)'}")
+    for edit in plan.edits:
+        place = f"{display_path(edit.path, root)}:{edit.span.line}:{edit.span.column}"
+        click.echo(f"  {place:<50} {edit.document} {edit.location}")
 
 
 @graph_command.command("nodes")
