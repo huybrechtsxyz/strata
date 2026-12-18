@@ -95,7 +95,7 @@ from strata.models.version_model import VersionModel, VersionPromotionModel
 from strata.models.workspace_model import WorkspaceModel
 from strata.services.base_service import diagnostics_from_validation_error
 from strata.services.deployment_service import merge_deployment_specs
-from strata.utils.diagnostics import Diagnostics
+from strata.utils.diagnostics import Diagnostics, Fix, FixAction
 from strata.utils.errors import UsageError
 from strata.utils.param_tokens import (
     ParamOrigin,
@@ -571,6 +571,9 @@ def _unused_values(index: DocumentIndex, chains: Mapping[str, tuple[str, ...] | 
                     document=str(entry.ref),
                     location=f"spec.values.{key}",
                     code="param_unused",
+                    fixes=(
+                        Fix(title=f"Remove the value '{key}'", action=FixAction.REMOVE, location=f"spec.values.{key}"),
+                    ),
                 )
     return diagnostics
 

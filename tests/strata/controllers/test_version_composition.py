@@ -279,6 +279,7 @@ def test_a_pin_no_listing_deployment_uses_is_information(tmp_path: Path):
 
     [info] = [d for d in context.diagnostics.infos if d.code == "version_pin_unused"]
     assert "Version 'prd-datahub': images/staging-api is pinned" in info.message
+    assert [(fix.action.value, fix.location) for fix in info.fixes] == [("remove", "spec.pins.images.staging-api")]
     assert context.ok
 
 

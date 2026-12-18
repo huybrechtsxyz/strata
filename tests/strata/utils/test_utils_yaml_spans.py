@@ -221,3 +221,99 @@ def test_a_declaration_the_file_does_not_write_has_no_place():
     assert spans.declaration_span("environment", "prd", "spec.tenant") is None
     assert spans.declaration_span("environment", "dev", "meta.name") is None
     assert spans.declaration_span("environment", "prd", "meta.name", "key", "x") is None
+
+
+# ---------------------------------------------------------------------------
+# fixes: where a replacement goes, which lines a removal takes
+# ---------------------------------------------------------------------------
+
+PINS = """kind: version
+meta:
+  name: v1
+spec:
+  pins:
+    artifacts:
+      api:
+        version: 1.0.0
+      # web is next
+      web:
+        version: 2.0.0
+
+    charts:
+      only: 1.0.0
+  flow: [a, b]
+  providers:
+    - provider: azure-mian
+      name: x
+    - "azure-qq"
+    - azure-zz
+"""
+
+
+def _lines(text: str, span: Span | None) -> str | None:
+    """The whole lines a removal takes."""
+    if span is None:
+        return None
+    assert span.column == 1 and span.end_column == 1
+    return "".join(text.splitlines(keepends=True)[span.line - 1 : span.end_line - 1])
+
+
+def test_a_removal_takes_the_entry_and_leaves_the_comment_of_the_next():
+    spans = YamlSpans(PINS)
+    assert (
+        _lines(PINS, spans.removal("version/v1", "spec.pins.artifacts.api")) == "      api:\n        version: 1.0.0\n"
+    )
+
+
+def test_a_removal_leaves_the_blank_line_after_the_entry():
+    spans = YamlSpans(PINS)
+    assert (
+        _lines(PINS, spans.removal("version/v1", "spec.pins.artifacts.web")) == "      web:\n        version: 2.0.0\n"
+    )
+
+
+def test_a_removal_takes_a_list_item_with_its_dash():
+    spans = YamlSpans(PINS)
+    assert _lines(PINS, spans.removal("version/v1", "spec.providers.1")) == '    - "azure-qq"\n'
+
+
+def test_the_last_line_of_a_file_without_a_final_break_is_removed_to_its_end():
+    text = PINS.removesuffix("\n")
+    span = YamlSpans(text).removal("version/v1", "spec.providers.2")
+    assert span == Span(20, 1, 20, 15)
+
+
+def test_no_removal_that_would_leave_an_untidy_file():
+    spans = YamlSpans(PINS)
+    # The only entry of its collection: its key would be left empty.
+    assert spans.removal("version/v1", "spec.pins.charts.only") is None
+    # A flow list: the line would have to be rewritten.
+    assert spans.removal("version/v1", "spec.flow.1") is None
+    # The first key of a list item shares its line with the dash.
+    assert spans.removal("version/v1", "spec.providers.0.provider") is None
+    # The document itself, and a location the file does not write.
+    assert spans.removal("version/v1", "") is None
+    assert spans.removal("version/v1", "spec.pins.images.x") is None
+
+
+def test_a_replacement_is_the_scalar_inside_its_quotes():
+    spans = YamlSpans(PINS)
+    span = spans.replacement("version/v1", "spec.providers.0.provider", "azure-mian", "azure-main")
+    assert span is not None and _text(PINS, span) == "azure-mian"
+    span = spans.replacement("version/v1", "spec.providers.1.provider", "azure-qq", "azure-main")
+    assert span is not None and _text(PINS, span) == "azure-qq"
+
+
+def test_no_replacement_when_the_file_says_something_else():
+    spans = YamlSpans(PINS)
+    assert spans.replacement("version/v1", "spec.providers.0.provider", "azure-other", "azure-main") is None
+    assert spans.replacement("version/v1", "spec.pins.artifacts", "x", "y") is None
+
+
+def test_no_replacement_whose_value_would_read_back_differently():
+    spans = YamlSpans(PINS)
+    # Plain: a value YAML would read as something else, or not as one scalar.
+    assert spans.replacement("version/v1", "spec.providers.0.provider", "azure-mian", "a: b") is None
+    assert spans.replacement("version/v1", "spec.providers.0.provider", "azure-mian", "#x") is None
+    # Quoted: its own quote character would end the string.
+    assert spans.replacement("version/v1", "spec.providers.1.provider", "azure-qq", 'a"b') is None

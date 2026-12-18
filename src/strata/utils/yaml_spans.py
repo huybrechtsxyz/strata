@@ -27,6 +27,12 @@ _FAST_LOADER: Any = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
+#: A value written plain that stays the same string, read back: a name, a path, a version.
+_PLAIN_SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./-]*")
+
+#: A line holding nothing, or only a comment.
+_IDLE_LINE = re.compile(r"[ \t]*(#.*)?")
+
 
 @dataclass(frozen=True)
 class Span:
@@ -100,11 +106,7 @@ class YamlSpans:
         the whole location exists. `None` when none of those settles it, or when not even the location's first key is
         in the document.
         """
-        if position is not None:
-            at = self._documents[position] if 0 <= position < len(self._documents) else None
-            candidate = at if isinstance(at, MappingNode) else None
-        else:
-            candidate = self._finding_document(document, location)
+        candidate = self._fix_document(document, location, position)
         if candidate is None:
             return None
         node, key, _complete = _nearest(candidate, location.split(".") if location else [])
@@ -135,6 +137,79 @@ class YamlSpans:
             if isinstance(value, ScalarNode) and value.value == item_value:
                 return self.span_of(value)
         return None
+
+    # ------------------------------------------------------------------
+    # fixes
+    # ------------------------------------------------------------------
+
+    def replacement(
+        self, document: str | None, location: str, expected: str, value: str, *, position: int | None = None
+    ) -> Span | None:
+        """Where writing `value` in place of the scalar at `location` goes: the scalar's text, inside its quotes.
+
+        The document is chosen as `finding_span()` chooses it, and a short form (`- azure-main` for `- provider:
+        azure-main`) is the scalar itself. `None` unless the scalar reads `expected` on one line, and `value` reads
+        back as the same string in the scalar's style.
+        """
+        candidate = self._fix_document(document, location, position)
+        if candidate is None:
+            return None
+        node, _key, _complete = _nearest(candidate, location.split(".") if location else [])
+        if not isinstance(node, ScalarNode) or node.value != expected:
+            return None
+        text = self._text[node.start_mark.index : node.end_mark.index]
+        if "\n" in text or "\r" in text:
+            return None
+        if not node.style:  # plain: `None` from the Python loader, `""` from the C one
+            fits = _PLAIN_SAFE.fullmatch(value) is not None
+        elif node.style in ("'", '"'):
+            fits = node.style not in value and "\\" not in value and "\n" not in value
+        else:
+            fits = False
+        return self.span_of(node) if fits else None
+
+    def removal(self, document: str | None, location: str, *, position: int | None = None) -> Span | None:
+        """The whole lines that hold the mapping entry or list item at `location`, from its first line to the start of
+        the line after its last; blank and comment lines after it stay, as they may belong to the next entry.
+
+        `None` when removing it would not leave a tidy file: a flow collection (`[a, b]`), the only entry of its
+        collection (its key would be left empty), or an entry sharing its first line with something else (the first
+        key of a list item, `- name: x`).
+        """
+        candidate = self._fix_document(document, location, position)
+        if candidate is None:
+            return None
+        found = _walk_parent(candidate, location.split(".") if location else [])
+        if found is None:
+            return None
+        parent, key, node = found
+        if parent.flow_style or len(parent.value) < 2:
+            return None
+        start = (key if key is not None else node).start_mark.index
+        line = bisect.bisect_right(self._line_starts, start) - 1
+        prefix = self._text[self._line_starts[line] : start]
+        if prefix.strip(" \t") != ("-" if isinstance(parent, SequenceNode) else ""):
+            return None
+        end = node.end_mark.index
+        last = bisect.bisect_right(self._line_starts, end) - 1
+        after = last if self._text[self._line_starts[last] : end].strip(" \t") == "" else last + 1
+        while after - 1 > line and _IDLE_LINE.fullmatch(self._line(after - 1)):
+            after -= 1
+        if after >= len(self._line_starts):
+            return self._span(self._line_starts[line], len(self._text))
+        return Span(line + 1, 1, after + 1, 1)
+
+    def _line(self, index: int) -> str:
+        """Line `index` (0-based) without its line break."""
+        start = self._line_starts[index]
+        end = self._line_starts[index + 1] if index + 1 < len(self._line_starts) else len(self._text)
+        return self._text[start:end].rstrip("\r\n")
+
+    def _fix_document(self, document: str | None, location: str, position: int | None) -> MappingNode | None:
+        if position is not None:
+            at = self._documents[position] if 0 <= position < len(self._documents) else None
+            return at if isinstance(at, MappingNode) else None
+        return self._finding_document(document, location)
 
     def _finding_document(self, document: str | None, location: str) -> MappingNode | None:
         if document:
@@ -226,6 +301,31 @@ def _walk(node: Node, key: Node | None, segments: list[str]) -> Located | None:
             for key_node, value_node in node.value:
                 if isinstance(key_node, ScalarNode) and key_node.value == wanted:
                     found = _walk(value_node, key_node, segments[length:])
+                    if found is not None:
+                        return found
+    return None
+
+
+def _walk_parent(node: Node, segments: list[str]) -> tuple[MappingNode | SequenceNode, Node | None, Node] | None:
+    """`(collection, key, node)` for the entry `segments` name: the collection holding it, its key (`None` in a
+    list), and its value. `None` for the document itself or a location the file does not write. Longest key first, as
+    `_walk()`."""
+    if not segments:
+        return None
+    if isinstance(node, SequenceNode):
+        head = segments[0]
+        if not head.isdigit() or int(head) >= len(node.value):
+            return None
+        item = node.value[int(head)]
+        return (node, None, item) if len(segments) == 1 else _walk_parent(item, segments[1:])
+    if isinstance(node, MappingNode):
+        for length in range(len(segments), 0, -1):
+            wanted = ".".join(segments[:length])
+            for key_node, value_node in node.value:
+                if isinstance(key_node, ScalarNode) and key_node.value == wanted:
+                    if length == len(segments):
+                        return node, key_node, value_node
+                    found = _walk_parent(value_node, segments[length:])
                     if found is not None:
                         return found
     return None

@@ -43,6 +43,25 @@ export interface Diagnostic {
      * where strata cannot tell. Absent from an older CLI.
      */
     span?: Span | null;
+    /** Obvious changes that settle it, best first (CLI 2.20): the editor's quick fixes. */
+    fixes?: Fix[];
+}
+
+/** A quick fix from `strata validate`: what it does, and with `--spans` the text edits that do it. */
+export interface Fix {
+    title: string;
+    action: 'replace' | 'remove';
+    location: string;
+    value?: string;
+    expected?: string;
+    /** With `--spans`: the edits; `null` where the file does not allow a tidy edit (a flow list, the only entry). */
+    edits?: TextEdit[] | null;
+}
+
+/** One text edit: put `text` in place of `span`; an empty `text` deletes. */
+export interface TextEdit {
+    span: Span;
+    text: string;
 }
 
 export interface Summary {

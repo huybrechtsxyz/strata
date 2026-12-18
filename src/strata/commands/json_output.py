@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TextIO
 
-from strata.utils.diagnostics import Diagnostics, Severity
+from strata.utils.diagnostics import Diagnostics, Fix, FixAction, Severity
 from strata.utils.layout import display_path
 from strata.utils.yaml_spans import Span, YamlSpans
 
@@ -88,6 +88,8 @@ def build_envelope(
         if spans:
             place = _finding_span(item.source, item.document, item.location, root, files)
             entry["span"] = place.as_dict() if place is not None else None
+            for fix, shown in zip(item.fixes, entry.get("fixes", []), strict=True):
+                shown["edits"] = _fix_edits(item.source, item.document, fix, root, files)
         findings.append(entry)
 
     return {
@@ -108,9 +110,42 @@ def _finding_span(
     root: Path | None,
     files: dict[Path, YamlSpans | None],
 ) -> Span | None:
-    """Where a finding belongs in its file (`YamlSpans.finding_span()`); `None` without a YAML file and a location.
-    The loader names the second and later documents of a file `path (document N)`: that position is exact."""
-    if not source or not location:
+    """Where a finding belongs in its file (`YamlSpans.finding_span()`); `None` without a YAML file and a location."""
+    if not location:
+        return None
+    opened = _spans_of(source, root, files)
+    if opened is None:
+        return None
+    spans, position = opened
+    return spans.finding_span(document, location, position=position)
+
+
+def _fix_edits(
+    source: str | None, document: str | None, fix: Fix, root: Path | None, files: dict[Path, YamlSpans | None]
+) -> list[dict[str, Any]] | None:
+    """The text edits that make `fix`, `[{"span", "text"}]`, or `None` when the file does not allow a tidy edit
+    (`YamlSpans.replacement()`, `YamlSpans.removal()`)."""
+    opened = _spans_of(source, root, files)
+    if opened is None:
+        return None
+    spans, position = opened
+    if fix.action is FixAction.REPLACE:
+        if fix.value is None or fix.expected is None:
+            return None
+        place = spans.replacement(document, fix.location, fix.expected, fix.value, position=position)
+        text = fix.value
+    else:
+        place = spans.removal(document, fix.location, position=position)
+        text = ""
+    return [{"span": place.as_dict(), "text": text}] if place is not None else None
+
+
+def _spans_of(
+    source: str | None, root: Path | None, files: dict[Path, YamlSpans | None]
+) -> tuple[YamlSpans, int | None] | None:
+    """The finding's YAML file, read once per run, with the position of its document when the source names one. The
+    loader names the second and later documents of a file `path (document N)`: that position is exact."""
+    if not source:
         return None
     suffix = _DOCUMENT_SUFFIX.search(source)
     position = int(suffix.group(1)) - 1 if suffix else None
@@ -124,7 +159,7 @@ def _finding_span(
         except (OSError, UnicodeDecodeError):
             files[path] = None
     spans = files[path]
-    return spans.finding_span(document, location, position=position) if spans is not None else None
+    return (spans, position) if spans is not None else None
 
 
 def format_json(envelope: Mapping[str, Any], *, indent: int | None = 2) -> str:

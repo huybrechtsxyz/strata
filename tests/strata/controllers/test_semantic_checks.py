@@ -683,6 +683,7 @@ def test_remote_integration_that_does_not_exist_is_an_error_with_a_hint(tmp_path
     finding = next(d for d in context.diagnostics.errors if d.code == "remote_integration_unknown")
     assert "did you mean 'corp-git'" in finding.message
     assert finding.location == "spec.remotes.0.integration"
+    assert [(fix.value, fix.expected) for fix in finding.fixes] == [("corp-git", "corp-gti")]
     assert finding.source is not None and finding.source.endswith("strata.yaml")
 
 

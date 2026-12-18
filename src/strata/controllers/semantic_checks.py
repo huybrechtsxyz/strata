@@ -107,7 +107,7 @@ from strata.services.tenant_service import TenantService
 from strata.services.workspace_service import WorkspaceService, effective_assets, effective_providers
 from strata.utils.builtin_types import ProvisionerType
 from strata.utils.dependency_order import upstream_of
-from strata.utils.diagnostics import Diagnostics
+from strata.utils.diagnostics import Diagnostics, Fix, FixAction
 from strata.utils.layout import manifest_path, path_remote_location
 from strata.utils.path_conventions import (
     in_scope,
@@ -2405,6 +2405,16 @@ def _check_remote_integrations(index: DocumentIndex, solution: SolutionModel | N
                 source=source,
                 location=location,
                 code="remote_integration_unknown",
+                fixes=tuple(
+                    Fix(
+                        title=f"Replace with '{name}'",
+                        action=FixAction.REPLACE,
+                        location=location,
+                        value=name,
+                        expected=remote.integration,
+                    )
+                    for name in close
+                ),
             )
             continue
         capabilities = cast(IntegrationModel, entry.model).spec.capabilities

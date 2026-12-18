@@ -34,7 +34,7 @@ from strata.models.common_models import PlatformKind
 from strata.models.module_model import ModuleModel, ModuleServiceModel
 from strata.models.solution_model import RemoteFetch, SolutionModel
 from strata.models.version_model import VersionModel
-from strata.utils.diagnostics import Diagnostics
+from strata.utils.diagnostics import Diagnostics, Fix, FixAction
 from strata.utils.sbom_utils import canonical_image_name, image_pin_problem, image_tag_problem, parse_image_ref
 
 log = get_logger(__name__)
@@ -68,6 +68,11 @@ def log_pin_applied(category: str, name: str, declared: str | None, pinned: str,
         pinned=pinned,
         version=version_name,
     )
+
+
+def _remove_pin(location: str) -> Fix:
+    """The quick fix for a pin that cannot apply because its target is gone: remove it."""
+    return Fix(title="Remove the pin", action=FixAction.REMOVE, location=location)
 
 
 def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> Diagnostics:
@@ -113,6 +118,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                         document=str(entry.ref),
                         location=location,
                         code="stale_pin",
+                        fixes=(_remove_pin(location),),
                     )
                 else:
                     module = cast(ModuleModel, module_entry.model)
@@ -135,6 +141,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                         document=str(entry.ref),
                         location=location,
                         code="stale_pin",
+                        fixes=(_remove_pin(location),),
                     )
                 elif remote.fetch is RemoteFetch.EXTERNAL:
                     diagnostics.error(
@@ -163,6 +170,7 @@ def check_version_pins(index: DocumentIndex, solution: SolutionModel | None) -> 
                         document=str(entry.ref),
                         location=location,
                         code="stale_pin",
+                        fixes=(_remove_pin(location),),
                     )
 
             elif category == "assets":
@@ -196,6 +204,7 @@ def _check_asset_pin(
             document=document,
             location=location,
             code="stale_pin",
+            fixes=(_remove_pin(location),),
         )
         return
     asset_location = cast(AssetModel, asset_entry.model).spec.location
@@ -251,6 +260,7 @@ def _check_image_pin(
             document=document,
             location=location,
             code="stale_pin",
+            fixes=(_remove_pin(location),),
         )
         return
     if not declared:

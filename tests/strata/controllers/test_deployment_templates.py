@@ -182,6 +182,10 @@ def test_a_key_no_document_reads_is_reported_once_per_set_as_info(tmp_path):
         ("parameterset-spoke-acme.yaml", "spec.values.seq"),
         ("parameterset-spoke-acme.yaml", "spec.values.unused"),
     ]
+    unused = next(f for f in found.infos if f.code == "param_unused" and f.location == "spec.values.unused")
+    assert [(fix.title, fix.action.value, fix.location) for fix in unused.fixes] == [
+        ("Remove the value 'unused'", "remove", "spec.values.unused")
+    ]
     assert context.ok and not context.diagnostics.warnings  # info: `validate --strict` still passes
 
 

@@ -368,6 +368,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Typing `${` offers the token kinds, and `${var:`, `${secret:`, `${feature:`, `${deployment:`, `${artifact:` and `${output:` what each can name. Needs strata 2.20 or later."
+        },
+        "strata.quickFixes": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "The light bulb on a problem offers the fix `strata validate` gives with it: a name it suggests for an unknown one, removing a stale pin or a repeated entry. Needs strata 2.20 or later."
         }
       }
     }
@@ -378,7 +383,7 @@
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
     "test": "vscode-test",
-    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js out/test/tokenIndex.test.js"
+    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js out/test/tokenIndex.test.js out/test/quickFixes.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

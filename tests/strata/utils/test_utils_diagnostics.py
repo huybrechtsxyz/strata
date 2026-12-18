@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from strata.utils.diagnostics import Diagnostic, Diagnostics, Severity
+from strata.utils.diagnostics import Diagnostic, Diagnostics, Fix, FixAction, Severity
 
 # ---------------------------------------------------------------------------
 # Diagnostic
@@ -52,6 +52,27 @@ def test_diagnostics_add_passes_the_hint_on():
     diagnostics = Diagnostics()
     diagnostics.error("m", code="c", hint="Do this.")
     assert diagnostics.errors[0].hint == "Do this."
+
+
+_FIX = Fix(title="Replace with 'b'", action=FixAction.REPLACE, location="spec.x", value="b", expected="a")
+
+
+def test_diagnostic_to_dict_carries_its_fixes_when_it_has_some():
+    item = Diagnostic(severity=Severity.ERROR, message="m", fixes=(_FIX,))
+    assert item.to_dict()["fixes"] == [
+        {"title": "Replace with 'b'", "action": "replace", "location": "spec.x", "value": "b", "expected": "a"}
+    ]
+    removal = Fix(title="Remove it", action=FixAction.REMOVE, location="spec.y")
+    assert removal.to_dict() == {"title": "Remove it", "action": "remove", "location": "spec.y"}
+
+
+def test_diagnostics_extend_keeps_the_fixes_when_it_attributes_a_source():
+    lower = Diagnostics()
+    lower.error("m", fixes=(_FIX,))
+    upper = Diagnostics()
+    upper.extend(lower, source="a.yaml", document="workspace/main")
+    assert upper.errors[0].fixes == (_FIX,)
+    assert upper.errors[0].source == "a.yaml"
 
 
 def test_diagnostic_to_dict_is_json_serialisable():

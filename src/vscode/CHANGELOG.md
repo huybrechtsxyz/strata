@@ -23,6 +23,10 @@ version with no section here made no change to the extension. For 1.x, see the
 - **Problems land on the field they are about.** With strata 2.20 or later the extension asks `strata validate` where
   each finding belongs, so a problem in the second document of a file, or about a field written twice, is underlined
   where it is, and a missing field underlines its parent.
+- **Quick fixes for problems.** Where `strata validate` gives a fix with a finding, the light bulb offers it: the
+  name it suggests for an unknown reference, removing a stale or unused pin, a repeated version or an unread
+  parameter value. A file edited since the last validation offers none until it is saved. `strata.quickFixes`; needs
+  strata 2.20 or later.
 - **Reference counts above each document**, behind the new setting `strata.referenceCodeLens` (off by default):
   `N references` above a document's `meta.name` when something names it, which lists them inline, and
   **Reveal in Graph**, which selects the document in the Graph view.

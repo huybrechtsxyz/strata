@@ -1,7 +1,7 @@
 # `strata validate` Command — Design
 
 - Status: current — implemented
-- Last updated: 2026-11-29
+- Last updated: 2026-12-18
 
 ## Overview
 
@@ -157,6 +157,62 @@ With `--spans`, `JsonReporter` places each finding (`YamlSpans.finding_span()`):
 The VS Code extension asks for spans and uses them; a finding without one
 (an older CLI, or `null`) falls back to the extension's search for the key.
 
+### Fixes
+
+A finding with one obvious fix carries it in JSON as `fixes`, best first: a
+`Fix` (`utils/diagnostics.py`) with a `title`, an `action` and the `location`
+it changes, stated in terms of the document. The console shows the `hint`
+instead. Two actions:
+
+- **`replace`:** write `value` in place of the scalar at `location`, which
+  reads `expected`.
+- **`remove`:** delete the mapping entry or list item at `location`.
+
+| Code                         | Fix                                                              |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `unknown_reference`          | Replace with each name the message suggests ("did you mean")     |
+| `unknown_remote`             | The same, for a remote name                                      |
+| `remote_integration_unknown` | The same, for a remote's integration                             |
+| `stale_pin`                  | Remove the pin                                                   |
+| `version_pin_unused`         | Remove the pin                                                   |
+| `version_listed_twice`       | Remove the last repetition from `spec.version`                   |
+| `param_unused`               | Remove the value from `spec.values` (not a whole parameter set)  |
+
+A fix is only offered when it settles the finding without a decision the
+engineer must make: deleting a document, or choosing which of two conflicting
+pins wins, is left to the hint.
+
+With `--spans`, each fix also gets `edits`, `[{"span", "text"}]`, an empty
+`text` deleting the span (`YamlSpans.replacement()`, `YamlSpans.removal()`):
+
+- **A replacement** spans the scalar inside its quotes, and only when it reads
+  `expected` and `value` reads back as the same string in its style.
+- **A removal** spans whole lines, from the entry's first line to the start of
+  the line after its last; blank and comment lines after it stay, as they may
+  belong to the next entry.
+- **`edits` is `null`** where the file does not allow a tidy edit: a flow
+  collection (`[a, b]`), the only entry of its collection (its key would be
+  left empty), a first key sharing its line with a list dash, or a file whose
+  text no longer reads what the finding names.
+
+```json
+{
+  "code": "stale_pin",
+  "location": "spec.pins.artifacts.ghost",
+  "fixes": [
+    {
+      "title": "Remove the pin",
+      "action": "remove",
+      "location": "spec.pins.artifacts.ghost",
+      "edits": [{"span": {"line": 8, "column": 1, "end_line": 10, "end_column": 1}, "text": ""}]
+    }
+  ]
+}
+```
+
+The VS Code extension offers the fixes with edits in the light bulb; the
+design is in `editor-language-features.md` (work doc).
+
 ## Related Decisions
 
 - [ADR-0015](../decisions/0015-solution-manifest-and-document-discovery.md) — discovery loader this command is built on
@@ -171,3 +227,4 @@ The VS Code extension asks for spans and uses them; a finding without one
 
 - `--schema-only` (an opt-out fast path skipping Phase 2's full solution load) was named in the module docstring as intended but was never built - there is currently no way to skip Phase 2.
 - Remote-qualified references (`@remote/name`) are not implemented - the index key already reserves a `remote` slot, always `None` today.
+- 2026-12-18: findings carry `fixes`, and `--spans` gives each its text edits, for the editor's quick fixes.

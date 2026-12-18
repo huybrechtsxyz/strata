@@ -15,6 +15,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { findFieldRange } from '../fieldLocation';
 import { Diagnostic as StrataDiagnostic, StrataCLIError, StrataCLINotFoundError, StrataClient } from '../strataClient';
+import { OfferedFix, offeredFixes } from './quickFixes';
 
 const SOURCE = 'strata';
 
@@ -28,6 +29,14 @@ export class DiagnosticsProvider implements vscode.Disposable {
     private readonly _subscriptions: vscode.Disposable[] = [];
     private _client: StrataClient | undefined;
     private _timer: ReturnType<typeof setTimeout> | undefined;
+    /** The quick fixes of each problem of the last run, as `validate --spans` gave them. */
+    private _fixes = new WeakMap<vscode.Diagnostic, OfferedFix[]>();
+    /**
+     * Files saved since the last run, with the count of saves when each was last saved: the run's spans may no longer
+     * point at what they named there, so no fix is offered.
+     */
+    private readonly _saved = new Map<string, number>();
+    private _saves = 0;
 
     setClient(client: StrataClient): void {
         this._client = client;
@@ -40,6 +49,7 @@ export class DiagnosticsProvider implements vscode.Disposable {
                 if (doc.languageId !== 'yaml' && !doc.uri.fsPath.endsWith('.yaml') && !doc.uri.fsPath.endsWith('.yml')) {
                     return;
                 }
+                this._saved.set(doc.uri.fsPath, ++this._saves);
                 const config = vscode.workspace.getConfiguration('strata');
                 if (config.get<boolean>('validateOnSave', true)) {
                     this._debounced();
@@ -63,17 +73,27 @@ export class DiagnosticsProvider implements vscode.Disposable {
         }
 
         try {
+            const started = this._saves;
             const envelope = await this._client.validate();
             const root = envelope.context.root;
             const bySource = new Map<string, vscode.Diagnostic[]>();
+            const fixes = new WeakMap<vscode.Diagnostic, OfferedFix[]>();
 
             for (const item of envelope.diagnostics) {
                 const uriString = this._resolveUri(item.source, root);
                 if (!uriString) continue;
                 if (!bySource.has(uriString)) bySource.set(uriString, []);
-                bySource.get(uriString)!.push(await this._toDiagnostic(item, uriString));
+                const diagnostic = await this._toDiagnostic(item, uriString);
+                bySource.get(uriString)!.push(diagnostic);
+                const offered = offeredFixes(item.fixes);
+                if (offered.length > 0) fixes.set(diagnostic, offered);
             }
 
+            // A save during the run may have changed a file after the CLI read it: that file stays marked.
+            for (const [file, at] of [...this._saved]) {
+                if (at <= started) this._saved.delete(file);
+            }
+            this._fixes = fixes;
             this._collection.clear();
             for (const [uriString, diags] of bySource) {
                 this._collection.set(vscode.Uri.file(uriString), diags);
@@ -95,6 +115,15 @@ export class DiagnosticsProvider implements vscode.Disposable {
 
     clearAll(): void {
         this._collection.clear();
+    }
+
+    /**
+     * The quick fixes of a problem of the last run, for a file not changed since: none once the file is edited or
+     * saved, until the next run places them again.
+     */
+    fixesFor(diagnostic: vscode.Diagnostic, document: vscode.TextDocument): OfferedFix[] {
+        if (document.isDirty || this._saved.has(document.uri.fsPath)) return [];
+        return this._fixes.get(diagnostic) ?? [];
     }
 
     dispose(): void {

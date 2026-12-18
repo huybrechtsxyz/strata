@@ -15,11 +15,19 @@ A senior DevOps engineer who opens a solution expects to move through it as thro
 document it names, from a document to everything that uses it, from a token to where its value comes from. This doc
 collects what the CLI and the extension still miss for that engineer (see [Ideas](#ideas)), and designs the first
 one, reference navigation (see [Design: reference navigation](#design-reference-navigation)), then token hover and
-completion (see [Design: token hover and completion](#design-token-hover-and-completion)).
+completion (see [Design: token hover and completion](#design-token-hover-and-completion)) and quick fixes (see
+[Design: quick fixes](#design-quick-fixes)).
 
 ## Current Design / Progress
 
-P1 to P5 are built on `feat/editor-navigation`.
+P1 to P6 are built on `feat/editor-navigation`.
+
+- **P6:** findings carry `fixes` (`Fix`, `FixAction` in `utils/diagnostics.py`), and `validate --spans` gives each its
+  text edits ([validate-command.md](../design/validate-command.md#fixes), `YamlSpans.replacement()` and
+  `YamlSpans.removal()`); in the extension `quickFixes.ts` (pure) and `quickFixProvider.ts`, behind
+  `strata.quickFixes`. Seven codes have a fix. On a broken copy of `config/`, a misspelt provider offers its two
+  close names and a stale chart pin its removal, two lines whole; the pin's two findings (`stale_pin`,
+  `version_pin_unused`) share one light bulb entry.
 
 - **P5:** `strata values tokens [DEPLOYMENT]... --spans`
   ([values-secrets-command.md](../design/values-secrets-command.md#values-tokens-what-a-token-can-name),
@@ -213,6 +221,7 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 | P3    | Extension: CodeLens behind a setting (`strata.referenceCodeLens`, off by default)                                  |
 | P4    | `validate --spans`, findings naming their document, the extension placing problems with them                     |
 | P5    | `values tokens`; the extension's hover and completion for tokens                                                   |
+| P6    | `fixes` on findings and their edits under `validate --spans`; the extension's quick fixes                          |
 
 ## Design: token hover and completion
 
@@ -296,6 +305,57 @@ access. Without `DEPLOYMENT`, every deployment that is not partial. One row per 
 - `node:test` for `tokenIndex.ts`: the token at a column, escapes, the hover table and its ordering, completion
   contexts and candidates.
 
+## Design: quick fixes
+
+### What the engineer gets
+
+The light bulb (**Ctrl+.**) on a problem offers the change that settles it, when there is one obvious change: the
+name the message suggests for an unknown one, or removing what is stale. Applied as an ordinary edit, so **Ctrl+Z**
+undoes it, and the save that follows validates again.
+
+### Facts the design rests on
+
+- **The CLI already knows most fixes.** Of 251 finding codes, a few say what to write ("did you mean 'azure-main'?")
+  or name an entry that only needs to go (a pin whose target is gone). Most need a decision: which environment
+  declares a missing key, which of two conflicting pins wins, whether to delete a whole document. Those keep their
+  hint, and get no fix.
+- **A fix is about the document; an edit is about the text.** The check that finds the problem knows the location and
+  the new value, not how the file is written. `YamlSpans` knows the text (P1, P4). So a check states a `Fix` and the
+  JSON reporter turns it into edits, under `--spans`, as it places findings.
+- **Editing YAML text keeps comments and layout**, which a load and dump would lose. Two edits are enough here: write
+  a scalar, or delete whole lines.
+
+### CLI contract
+
+[validate-command.md, "Fixes"](../design/validate-command.md#fixes): `fixes` per finding, `title`, `action`
+(`replace` or `remove`), `location`, `value`, `expected`; with `--spans`, `edits` (`[{"span", "text"}]`) or `null`
+where no tidy edit exists. The first codes: `unknown_reference`, `unknown_remote`, `remote_integration_unknown`
+(replace), `stale_pin`, `version_pin_unused`, `version_listed_twice`, `param_unused` (remove).
+
+### Extension
+
+- **`quickFixes.ts`**, pure and tested with `node:test`: which fixes to offer (those with edits; the only one of its
+  problem is preferred, for Auto Fix), one entry for the same fix of two problems, and whether a replacement still
+  reads what the CLI expected.
+- **`quickFixProvider.ts`**: a `CodeActionProvider` for YAML files, building a `WorkspaceEdit` from the edits.
+- **Stale spans.** The spans are the file as the last run read it. No fix is offered in a file with unsaved changes,
+  or saved since that run (until the next run ends), and a replacement is checked against the text it replaces.
+- **Setting:** `strata.quickFixes`, on by default. An older CLI gives no `fixes`, and the light bulb stays empty.
+
+### Tests
+
+- CLI: `Fix` in JSON and through `Diagnostics.extend()`; `replacement()` and `removal()` (quotes, the comment of the
+  next entry, a list dash, the last line without a break, flow collections, the only entry); `validate --spans`
+  applying each edit to its file gives the fixed file; no edits without `--spans`; a fix per code in its check's
+  tests.
+- `node:test` for `quickFixes.ts`.
+
+### Later
+
+- **A key misspelt** (`provisoners`, pydantic's `extra_forbidden`): a rename, once the schema error suggests the field.
+- **A missing document**: creating a file means choosing its path and a minimal `spec`, a decision for the engineer.
+- **An undeclared token key**: which environment should declare it is a decision too.
+
 ## Related Decisions
 
 - [ADR-0069](../decisions/0069-strata-graph-becomes-a-command-group.md): `strata graph` as a command group, the
@@ -309,8 +369,9 @@ access. Without `DEPLOYMENT`, every deployment that is not partial. One row per 
 ## Remaining Work / Open Questions
 
 1. **A language server, and when?** `strata lsp` (pygls) would give live analysis of unsaved text and serve
-   JetBrains, Neovim and others. Worth it once hover, completion and quick fixes (ideas 5 and 6) need answers per
-   keystroke. Until then the CLI-per-save model holds, and the span contract carries over.
+   JetBrains, Neovim and others. Worth it once hover, completion or quick fixes need answers per keystroke. P5 and P6
+   did not: the token under the cursor is read from the line, and a fix waits for the save. Until then the
+   CLI-per-save model holds, and the span contract carries over.
 2. **Refresh cost on save.** `graph nodes --edges` takes about 6 seconds on `config/`. Is a refresh per save
    acceptable on a large solution, or does the index need a narrower call (`graph edges --from` the saved file's
    documents, plus `--to` them)?
@@ -324,6 +385,8 @@ access. Without `DEPLOYMENT`, every deployment that is not partial. One row per 
 
 ## Changelog
 
+- 2026-12-18: P6 designed and built: `Fix` on findings, `YamlSpans.replacement()` and `removal()`, edits under
+  `validate --spans`; `quickFixes.ts` and `quickFixProvider.ts`, `strata.quickFixes`.
 - 2026-12-18: P5 built: `values tokens`, `token_catalog.py`, `tokenIndex.ts`, `tokenAssist.ts`; deployments that
   agree share a hover row; descriptions shown whole.
 - 2026-12-18: P5 designed: `values tokens`, hover with a value per deployment, completion of token keys.

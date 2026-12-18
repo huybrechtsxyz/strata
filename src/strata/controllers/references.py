@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from strata.controllers.solution_controller import DocumentIndex
 from strata.models.reference_fields import extract_references
 from strata.models.solution_model import SolutionModel
-from strata.utils.diagnostics import Diagnostics
+from strata.utils.diagnostics import Diagnostics, Fix, FixAction
 
 #: How many suggestions to offer for an unresolved name.
 _MAX_SUGGESTIONS = 3
@@ -71,9 +71,22 @@ def references_in(model: Any, path: str) -> Iterator[tuple[str, str]]:
     yield from _walk(model, path.split("."), "")
 
 
+def _close(name: str, known: AbstractSet[str]) -> list[str]:
+    """The known names `name` is plausibly a typo of, closest first."""
+    return get_close_matches(name, known, n=_MAX_SUGGESTIONS, cutoff=0.6)
+
+
+def _replacements(location: str, name: str, known: AbstractSet[str]) -> tuple[Fix, ...]:
+    """One quick fix per plausible correction: write the known name in place of the unresolved one."""
+    return tuple(
+        Fix(title=f"Replace with '{close}'", action=FixAction.REPLACE, location=location, value=close, expected=name)
+        for close in _close(name, known)
+    )
+
+
 def _unresolved(name: str, known: AbstractSet[str], target: str) -> str:
     """Explain a miss, suggesting a correction when one is plausible."""
-    close = get_close_matches(name, known, n=_MAX_SUGGESTIONS, cutoff=0.6)
+    close = _close(name, known)
     if close:
         return f"unknown {target} '{name}' — did you mean {' or '.join(repr(c) for c in close)}?"
     if not known:
@@ -126,6 +139,7 @@ def validate_references(index: DocumentIndex, solution: SolutionModel | None = N
                             document=str(entry.ref),
                             location=location,
                             code="unknown_remote",
+                            fixes=_replacements(location, name, remote_names),
                         )
                     continue
 
@@ -137,6 +151,7 @@ def validate_references(index: DocumentIndex, solution: SolutionModel | None = N
                         document=str(entry.ref),
                         location=location,
                         code="unknown_reference",
+                        fixes=_replacements(location, name, known),
                     )
 
     return diagnostics

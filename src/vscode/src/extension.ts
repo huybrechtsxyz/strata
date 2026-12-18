@@ -19,6 +19,7 @@ import { EdgeItem, GraphViewProvider } from './providers/graphViewProvider';
 import { IntegrationItem, IntegrationsViewProvider } from './providers/integrationsViewProvider';
 import { PoliciesViewProvider, PolicyItem } from './providers/policiesViewProvider';
 import { LINK_SETTING, REVEAL_COMMAND, ReferenceNavigation } from './providers/referenceNavigation';
+import { QuickFixProvider } from './providers/quickFixProvider';
 import { TokenAssist } from './providers/tokenAssist';
 import { StatusBarProvider } from './providers/statusBarProvider';
 import { Envelope, StrataClient } from './strataClient';
@@ -116,7 +117,7 @@ export function activate(context: vscode.ExtensionContext): void {
     _diagnostics = new DiagnosticsProvider();
     _diagnostics.setClient(_client);
     _diagnostics.register(context);
-    context.subscriptions.push(_diagnostics);
+    context.subscriptions.push(_diagnostics, new QuickFixProvider(_diagnostics).register());
 
     _graphView = new GraphViewProvider(context.workspaceState);
     _graphView.setClient(_client);

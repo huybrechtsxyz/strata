@@ -38,6 +38,11 @@ documents that don't exist, variables nothing provides and dangling version pins
 **Problems** panel, on the field that caused them, in the right document of a file that holds several. A missing
 field is underlined on its parent.
 
+Where one change obviously settles a problem, the light bulb (**Ctrl+.**) offers it, with strata 2.20 or later: the
+name strata suggests for a reference to one that doesn't exist, or removing a stale pin, a version listed twice, or a
+parameter value nothing reads. Strata decides the fix and the extension applies it as an ordinary edit, so
+**Ctrl+Z** undoes it. A file changed since the last validation offers no fix until you save it.
+
 ### See how your documents connect
 
 The **Graph** view lists your deployments grouped by the layers of your path conventions
@@ -161,6 +166,7 @@ exists. Every file it touches is listed in the **Strata** output channel.
 | `strata.referenceCodeLens` | `false` | Show `N references` and **Reveal in Graph** above each document's `meta.name`.                                   |
 | `strata.tokenHover`     | `true`     | Show a value token's value in each deployment on hover. Secrets are never shown.                                   |
 | `strata.tokenCompletion` | `true`    | Complete token kinds after `${` and keys after `${var:` and the other kinds.                                       |
+| `strata.quickFixes`     | `true`     | Offer the fixes `strata validate` gives in the light bulb.                                                         |
 
 ## Troubleshooting
 

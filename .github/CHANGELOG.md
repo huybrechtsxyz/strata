@@ -23,6 +23,10 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   built-ins, `${artifact:NAME.FIELD}` as each deployment pins it, and the steps `${output:}` can name. No store is
   contacted and no secret is shown. `--spans` places each declaration. The VS Code extension uses it for hover and
   completion.
+- **`strata validate` findings carry `fixes`** in JSON when one change obviously settles them: the name a "did you
+  mean" suggests for an unknown reference, remote or remote integration; removing a stale or unused pin, a version
+  listed twice, or a parameter value nothing reads. With `--spans`, each fix gives the text edits that make it. The
+  VS Code extension offers them as quick fixes.
 
 ### Fixed
 
