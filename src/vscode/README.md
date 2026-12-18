@@ -66,6 +66,15 @@ changes shows none until you save it, and a save reloads the Graph view to match
 Turn on `strata.referenceCodeLens` to see, above each document's `meta.name`, how many places name it
 (click to list them inline) and **Reveal in Graph**.
 
+### See what a token resolves to
+
+With strata 2.20 or later, hover a value token, `${var:REGION}`, `${artifact:api.image_tag}`,
+`${deployment:tenant}`, to see its value in each deployment: deployments that agree share a row, the one
+picked in the status bar comes first, and each row links to the line that declares it. A deployment that
+cannot resolve the token is named. Secrets show their store and what it is asked for, never a value.
+Typing `${` offers the token kinds, and `${var:` (or `secret`, `feature`, `deployment`, `artifact`,
+`output`) what each can name. The values are read from the solution as saved, and reloaded after a save.
+
 ### Integrations and policies at a glance
 
 Pick a deployment from the status bar (**Strata: Select Deployment**) and two more views follow
@@ -150,6 +159,8 @@ exists. Every file it touches is listed in the **Strata** output channel.
 | `strata.validateOnSave` | `true`     | Re-validate the whole solution whenever a YAML file is saved.                                                     |
 | `strata.linkReferences` | `true`     | Make references links (Ctrl+click, F12, Shift+F12), and reload the Graph view after a save so they match the file. |
 | `strata.referenceCodeLens` | `false` | Show `N references` and **Reveal in Graph** above each document's `meta.name`.                                   |
+| `strata.tokenHover`     | `true`     | Show a value token's value in each deployment on hover. Secrets are never shown.                                   |
+| `strata.tokenCompletion` | `true`    | Complete token kinds after `${` and keys after `${var:` and the other kinds.                                       |
 
 ## Troubleshooting
 

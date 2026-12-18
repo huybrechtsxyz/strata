@@ -186,3 +186,38 @@ def test_a_document_not_in_the_file_falls_back_like_none():
 def test_a_short_form_value_is_the_place_itself():
     text = "kind: workspace\nmeta:\n  name: main\nspec:\n  providers:\n    - azure-main\n"
     assert _text(text, YamlSpans(text).finding_span(None, "spec.providers.0.provider")) == "azure-main"
+
+
+ENVIRONMENT = """kind: environment
+meta:
+  name: prd
+spec:
+  variables:
+    - key: REGION
+      value: westeurope
+  pins:
+    artifacts:
+      api: 2.0.0
+      web:
+        version: 1.0.0
+"""
+
+
+def test_a_declaration_in_a_list_is_its_item_key():
+    spans = YamlSpans(ENVIRONMENT)
+    assert spans.declaration_span("environment", "prd", "spec.variables", "key", "REGION") == Span(6, 12, 6, 18)
+    assert spans.declaration_span("environment", "prd", "spec.variables", "key", "OTHER") is None
+
+
+def test_a_declared_field_is_its_value_and_a_section_its_key():
+    spans = YamlSpans(ENVIRONMENT)
+    assert spans.declaration_span("environment", "prd", "meta.name") == Span(3, 9, 3, 12)
+    assert spans.declaration_span("environment", "prd", "spec.pins.artifacts.api") == Span(10, 12, 10, 17)
+    assert spans.declaration_span("environment", "prd", "spec.pins.artifacts.web") == Span(11, 7, 11, 10)
+
+
+def test_a_declaration_the_file_does_not_write_has_no_place():
+    spans = YamlSpans(ENVIRONMENT)
+    assert spans.declaration_span("environment", "prd", "spec.tenant") is None
+    assert spans.declaration_span("environment", "dev", "meta.name") is None
+    assert spans.declaration_span("environment", "prd", "meta.name", "key", "x") is None

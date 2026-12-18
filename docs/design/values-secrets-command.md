@@ -4,8 +4,9 @@
   done.** Every subcommand (`get`, `list`, `resolve`, `set`, `rotate`,
   `status`, `generate`, `mask`) is built, along with the
   `StoreIntegration.set()`/`.metadata()` write capability + `SecretMetadata`
-  it's built on.
-- Last updated: 2026-09-30
+  it's built on. `values tokens`, for an editor's hover and completion, came
+  later (see "`values tokens`: what a token can name").
+- Last updated: 2026-12-18
 
 ## Overview
 
@@ -234,6 +235,41 @@ $ strata values status web-prod --output json
 {"secrets": [{"key": "DB_PASSWORD", "store": "azure-keyvault", "max_age": 90,
   "policy": "warn", "status": "ok", "age_days": 12, "days_remaining": 78}],
  "overdue": 0}
+```
+
+### `values tokens`: what a token can name
+
+`strata values tokens [DEPLOYMENT]... [--spans]` lists, per deployment, every
+token a document can write and what it resolves to, read from the documents
+alone: no store is contacted, so it needs no credentials and runs in an editor
+on every save. Without `DEPLOYMENT`, every deployment that is not partial. The
+VS Code extension shows it on hover and offers it as completion
+(`editor-language-features.md` (work doc), P5);
+`token_catalog.token_rows()` builds it.
+
+One row per token and deployment, with `token` (`var:REGION`), `kind`, `key`,
+`deployment`, `store`, `value`, `ref`, `description` and `source`:
+
+| Kind         | `value`                                                    | `source`                                                 |
+| ------------ | ---------------------------------------------------------- | -------------------------------------------------------- |
+| `var`        | A `constant`'s value; a `store: artifact` variable's field as the deployment pins it; else `null`, with `ref` what the store is asked for | The environment whose declaration won (`value_sources()`) |
+| `secret`     | Always `null`. `ref` as for a variable, masked (`********`) for a `constant`, whose value is the secret | As `var`                                                 |
+| `feature`    | As `var`                                                   | As `var`                                                 |
+| `deployment` | The built-in (`semantic_checks.deployment_tokens()`)       | The deployment                                           |
+| `artifact`   | `NAME.FIELD` as the deployment pins it (`artifact_token_values()`) | The version whose pin won for a tag, else the artifact |
+| `output`     | `null`: `key` is a step of the deployment's workspace, `ref` its provisioner. Output keys exist only after a run | The workspace                                            |
+
+With `--spans`, `span` is the declaration in `source` (the item's `key:`, the
+step's `name:`, the field), as `graph --spans` gives spans; `null` where that
+file does not write it, such as a field inherited through `extends`. Like the
+other `values` commands it needs a valid solution: exit 3 with the findings
+otherwise.
+
+```console
+$ strata values tokens prd
+  var:REGION           prd  westeurope  environments/prd.yaml
+  secret:DB_PASSWORD   prd  (environment: EXAMPLE_DB_PASSWORD)  environments/prd.yaml
+  output:network       prd  (step: terraform-main)  workspaces/main.yaml
 ```
 
 ## Design Decisions
@@ -476,4 +512,6 @@ strata values mask VALUE [--show N] [--char C] [--output console|json]
 - `StoreIntegration` gained base-implemented (not abstract) `.set()`/`.metadata()` methods, so write capability is additive per-resolver rather than a breaking change to the capability contract.
 - No implicit store mutation ever happens on a read path; no whole-batch preflight before a write - each resolved/written key is independent.
 - `--show-store`/`--unresolved`/`--trace` were deliberately deferred off `values list --declared-only`'s first phase since they are only meaningful once live resolution/provenance exists (added alongside `values list`'s live mode).
+- 2026-12-18: `values tokens`: what each token can name per deployment, from the documents alone, for the VS Code
+  extension's hover and completion. A `constant` secret is masked; `--spans` places each declaration.
 - 2026-12-06: `values list` rows and `values get` gained the source of each value: the environment whose declaration won the merge (`ValueSource`, `value_sources()`, `key_sources()`), always in JSON and behind `--show-source` on the console. `secret_records()`' `declared_in` now uses the same helper. The full merge chain (v1's `--trace`) is still not built.

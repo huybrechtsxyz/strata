@@ -74,6 +74,36 @@ export interface Span {
     end_column: number;
 }
 
+/** Where a token's value is declared: `values tokens`' `source`. */
+export interface TokenSource {
+    kind: string;
+    name: string;
+    /** Relative to the solution root, absolute when outside it. */
+    path: string;
+}
+
+/** One token as one deployment resolves it (`strata values tokens`, CLI 2.20). */
+export interface TokenRow {
+    /** `kind:key`, as written between `${` and `}`. */
+    token: string;
+    kind: string;
+    key: string;
+    deployment: string;
+    store: string | null;
+    /** The value when the documents hold it; never a secret's. */
+    value: string | null;
+    /** What the store is asked for; masked for a constant secret. */
+    ref: string | null;
+    description: string | null;
+    source: TokenSource | null;
+    span?: Span | null;
+}
+
+export interface TokenData {
+    deployments: string[];
+    tokens: TokenRow[];
+}
+
 export interface GraphEdge {
     source_kind: string;
     source_name: string;
@@ -358,6 +388,8 @@ export class StrataClient {
     private _spans: boolean | undefined;
     /** The same for `validate --spans`. */
     private _validateSpans: boolean | undefined;
+    /** Whether the CLI has `values tokens`: unknown until first asked. */
+    private _tokens: boolean | undefined;
 
     constructor(private readonly cwd: string) { }
 
@@ -501,6 +533,26 @@ export class StrataClient {
             if (err instanceof StrataCLIError && /no such option/i.test(err.stderr)) return 'unsupported';
             // More than even its larger buffer holds: the separate calls each answer less.
             if (err instanceof StrataCLIError && err.tooLarge) return 'tooLarge';
+            throw err;
+        }
+    }
+
+    /**
+     * `strata values tokens --spans`: what every token can name, per deployment that is not partial, read from the
+     * documents alone. `'unsupported'` from a CLI before 2.20, which has no such command (exit 2, no envelope); it is
+     * not asked again this session.
+     */
+    async valueTokens(): Promise<Envelope<TokenData> | 'unsupported'> {
+        if (this._tokens === false) return 'unsupported';
+        try {
+            const envelope = await this.run<TokenData>(['values', 'tokens', '--spans'], GRAPH_VIEW_MAX_BUFFER);
+            this._tokens = true;
+            return envelope;
+        } catch (err) {
+            if (err instanceof StrataCLIError && /no such command:?\s*['"]?tokens/i.test(err.stderr)) {
+                this._tokens = false;
+                return 'unsupported';
+            }
             throw err;
         }
     }

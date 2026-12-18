@@ -18,6 +18,11 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 - **`strata validate --spans`** places each finding in its file: `span` covers the field's value, a section's key, or
   for a missing field the key of its nearest parent, in the right document of a file of several. Findings now name
   that document too, as `document` (`kind/name`), wherever the check knows it.
+- **`strata values tokens [DEPLOYMENT]...`** lists what each value token can name, per deployment, from the documents
+  alone: `${var:}`, `${secret:}` and `${feature:}` keys with their value or store reference, `${deployment:}`
+  built-ins, `${artifact:NAME.FIELD}` as each deployment pins it, and the steps `${output:}` can name. No store is
+  contacted and no secret is shown. `--spans` places each declaration. The VS Code extension uses it for hover and
+  completion.
 
 ### Fixed
 

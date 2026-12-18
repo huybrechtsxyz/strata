@@ -1,7 +1,7 @@
 # Editor Language Features - Work
 
 - Status: in-progress
-- Last updated: 2026-12-17
+- Last updated: 2026-12-18
 
 ## Overview
 
@@ -14,11 +14,20 @@ extension through the schemas strata exports ([schema-export.md](../design/schem
 A senior DevOps engineer who opens a solution expects to move through it as through code: from a reference to the
 document it names, from a document to everything that uses it, from a token to where its value comes from. This doc
 collects what the CLI and the extension still miss for that engineer (see [Ideas](#ideas)), and designs the first
-one, reference navigation (see [Design: reference navigation](#design-reference-navigation)).
+one, reference navigation (see [Design: reference navigation](#design-reference-navigation)), then token hover and
+completion (see [Design: token hover and completion](#design-token-hover-and-completion)).
 
 ## Current Design / Progress
 
-P1 to P4 are built on `feat/editor-navigation`.
+P1 to P5 are built on `feat/editor-navigation`.
+
+- **P5:** `strata values tokens [DEPLOYMENT]... --spans`
+  ([values-secrets-command.md](../design/values-secrets-command.md#values-tokens-what-a-token-can-name),
+  `controllers/token_catalog.py`, `YamlSpans.declaration_span()`), and in the extension `tokenIndex.ts` (pure) and
+  `tokenAssist.ts`: hover grouping deployments that agree, completion of kinds and keys, `strata.tokenHover` and
+  `strata.tokenCompletion`. On `config/`, 86 rows for 4 deployments in about 4.5 seconds; every declaration placed
+  but `${deployment:file}`, which no field writes. `${var:API_IMAGE_TAG}` shows `1.4.2` for the two deployments that
+  pin it and `1.0.0` for the two that do not.
 
 - **P4:** `strata validate --spans` places each finding
   ([validate-command.md](../design/validate-command.md#where-a-finding-belongs)), and the extension uses it, keeping
@@ -203,6 +212,89 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 | P2    | Extension: reference index, document links, Go to Definition and Find All References, refresh on save             |
 | P3    | Extension: CodeLens behind a setting (`strata.referenceCodeLens`, off by default)                                  |
 | P4    | `validate --spans`, findings naming their document, the extension placing problems with them                     |
+| P5    | `values tokens`; the extension's hover and completion for tokens                                                   |
+
+## Design: token hover and completion
+
+### What the engineer gets
+
+| Feature        | Gesture                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| **Hover**      | The pointer on `${var:REGION}` shows, per deployment, the store, the value, and the environment that declares it, with a link to the declaration. The selected deployment comes first. |
+| **Completion** | Typing `${` offers the token kinds; `${var:`, `${secret:`, `${feature:`, `${deployment:`, `${artifact:` and `${output:` offer what each can name. |
+
+The value depends on the deployment: `REGION` is `westeurope` in one and `northeurope` in another. A hover that showed
+one value would hide the question an engineer most often asks of a token, so it shows every deployment, as a table.
+
+### Facts the design rests on
+
+- **Values are declared, not only resolved.** `var`, `secret` and `feature` keys are declared in environments, each
+  with a store and a value or a reference (`values list --declared-only`, `value_controller.list_values()`). A
+  `constant` store holds the value itself; any other store holds a reference: an environment variable's name, a vault
+  secret's name, an artifact. All of it is in the documents: no store is contacted.
+- **A `constant` secret's value is the secret.** `values list --declared-only` prints it today. The hover never does:
+  the CLI masks it (`mask_secret()`), so the rule stays in the CLI.
+- **The other kinds are computed offline too.** `${deployment:KEY}` by `semantic_checks.deployment_tokens()`,
+  `${artifact:NAME.FIELD}` by `artifact_tokens.artifact_token_values()` with the pin that won
+  (`effective_artifact_tag()`), steps by the deployment's workspace (`spec.execution`). Output keys are not declared
+  anywhere: they exist only after a step ran ([output-declarations.md](../design/output-declarations.md)), so
+  completion offers the step, not the key.
+- **`${value:}` is already a link** (P2). Its hover is the link's tooltip. `${param:}` is a load-time token whose
+  values come from parameter sets; left out of P5.
+- **The token under the cursor is syntax**, the same `VALUE_TOKEN_PATTERN` in every file, so the extension finds it in
+  the line itself. Hover and completion work in unsaved text: only the data comes from the saved solution.
+
+### CLI contract
+
+`strata values tokens [DEPLOYMENT]... [--spans] -o json`: what each token can name, per deployment, with no store
+access. Without `DEPLOYMENT`, every deployment that is not partial. One row per token and deployment:
+
+```json
+{"token": "var:REGION", "kind": "var", "key": "REGION", "deployment": "prd",
+ "store": "constant", "value": "westeurope", "ref": null, "description": "...",
+ "source": {"kind": "environment", "name": "prd", "path": "environments/prd.yaml"},
+ "span": {"line": 18, "column": 12, "end_line": 18, "end_column": 18}}
+```
+
+- **`value`** is the value when the solution holds it: a `constant` variable or feature, a `${deployment:}` built-in,
+  an artifact's effective field. `null` for a secret, always, and for a value a store holds.
+- **`ref`** is what the store is asked for (`EXAMPLE_DB_PASSWORD`, a vault secret name, an artifact name). A
+  `constant` secret's `ref` is the secret, so it is masked.
+- **`source`** is the document to edit: the environment whose declaration won the merge (`value_sources()`), the
+  deployment for a built-in, the version document whose pin won or the artifact for an artifact field, the workspace
+  for a step.
+- **`span`**, with `--spans`: the declaration's key in `source` (`key: REGION`, the step's `name:`, the deployment's
+  field), `null` when that file does not write it (a field inherited through `extends`).
+- **Kinds:** `var`, `secret`, `feature`, `deployment`, `artifact` and `output` (one row per step: `key` is the step
+  name, `value` `null`).
+- **Valid solution only**, as every `values` command: an invalid one exits 3 with its findings. The extension keeps the
+  last answer it had, so a typo elsewhere does not take the hover away.
+
+### Extension
+
+- **One token index.** `tokenIndex.ts`, pure TypeScript with no `vscode` import, tested with `node:test`: the token
+  at a column of a line (escaped `$${` skipped), the hover's Markdown for a token, and the completion context and
+  candidates for the text before the cursor.
+- **Hover**: a table of deployments, value (or store and `ref`) and the declaring file, linked to its span.
+  Deployments that show the same value from the same declaration share a row, so twenty deployments on one value are
+  one line. The selected deployment's row (the status bar's picker) first, its name in bold; past ten rows, the
+  rest are counted, not listed; the deployments that cannot resolve the token are named. A token no deployment
+  declares says so; a `${output:}` names the step and says its keys exist after a run.
+- **Completion**: after `${`, the kinds, each with one line of help. After `${KIND:`, the keys any deployment
+  declares, the selected deployment's value as the detail; `${output:` the steps; `${artifact:` `NAME.FIELD`. A `}`
+  is added when the next character is not one.
+- **When it loads.** On the first hover or completion, then after each save (with the graph refresh). The index is
+  keyed by token, not by position, so a dirty document is served.
+- **Settings:** `strata.tokenHover` and `strata.tokenCompletion`, both on by default.
+- **Older CLI.** A CLI before 2.20 has no `values tokens`; the client stops asking and both features stay silent.
+
+### Tests
+
+- CLI: rows per kind; a `constant` secret masked; `source` the winning environment of a tenant's and a deployment's;
+  spans on a declaration, `null` for an inherited one; an artifact pinned by a version; one deployment or all; exit 3
+  on an invalid solution.
+- `node:test` for `tokenIndex.ts`: the token at a column, escapes, the hover table and its ordering, completion
+  contexts and candidates.
 
 ## Related Decisions
 
@@ -222,8 +314,8 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 2. **Refresh cost on save.** `graph nodes --edges` takes about 6 seconds on `config/`. Is a refresh per save
    acceptable on a large solution, or does the index need a narrower call (`graph edges --from` the saved file's
    documents, plus `--to` them)?
-3. **`${output:step.key}` links.** Outputs name a step, not a document, so no edge exists. Link them to the step in
-   the workspace document once a span for steps exists, or leave them to hover (idea 5)?
+3. **`${output:step.key}` links.** Outputs name a step, not a document, so no edge exists. P5's hover names the step
+   and links to its `name:`; output keys are known only after a run, so they are neither checked nor completed.
 4. ~~**CodeLens default.**~~ Decided: off by default, as VS Code's own reference lenses are, since lenses make a long
    file taller; when on, the count shows only on a document something names (most deployments are named by nothing),
    and `Reveal in Graph` on every document.
@@ -232,6 +324,9 @@ as written gets a `span`, and each node gets a `name_span`, the span of its `met
 
 ## Changelog
 
+- 2026-12-18: P5 built: `values tokens`, `token_catalog.py`, `tokenIndex.ts`, `tokenAssist.ts`; deployments that
+  agree share a hover row; descriptions shown whole.
+- 2026-12-18: P5 designed: `values tokens`, hover with a value per deployment, completion of token keys.
 - 2026-12-17: P4 built: `Diagnostic.document`, `validate --spans`, `YamlSpans.finding_span()`; the extension's
   problems placed by span, and filed on the right file for a `(document N)` source.
 - 2026-12-17: P3 built: the CodeLens, open question 4 decided (off by default, no count of 0).

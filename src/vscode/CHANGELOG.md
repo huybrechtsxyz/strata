@@ -15,6 +15,11 @@ version with no section here made no change to the extension. For 1.x, see the
   document it names at its `meta.name`, Alt+F12 peeks at it. Shift+F12 lists every place that names a document. The
   positions come from `strata graph nodes --edges --spans`, so a file with unsaved changes has no links until it is
   saved; a save reloads the Graph view. The new setting `strata.linkReferences` turns both off.
+- **Hover on a value token** (`${var:REGION}`, `${artifact:api.image_tag}`, `${deployment:tenant}`...) shows its value
+  in each deployment, grouped where they agree, the selected deployment first, with a link to where it is declared.
+  Secrets show their store, never their value. `strata.tokenHover`; needs strata 2.20 or later.
+- **Completion of tokens.** `${` offers the kinds; `${var:`, `${secret:`, `${feature:`, `${deployment:`, `${artifact:`
+  and `${output:` what each can name, with the selected deployment's value as the detail. `strata.tokenCompletion`.
 - **Problems land on the field they are about.** With strata 2.20 or later the extension asks `strata validate` where
   each finding belongs, so a problem in the second document of a file, or about a field written twice, is underlined
   where it is, and a missing field underlines its parent.

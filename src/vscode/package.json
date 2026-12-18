@@ -358,6 +358,16 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Show `N references` and `Reveal in Graph` above each document's `meta.name`. Needs `#strata.linkReferences#` and strata 2.20 or later."
+        },
+        "strata.tokenHover": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Hovering a value token (`${var:REGION}`, `${artifact:api.image_tag}`...) shows its value in each deployment and links to its declaration. Secrets are never shown. Needs strata 2.20 or later."
+        },
+        "strata.tokenCompletion": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Typing `${` offers the token kinds, and `${var:`, `${secret:`, `${feature:`, `${deployment:`, `${artifact:` and `${output:` what each can name. Needs strata 2.20 or later."
         }
       }
     }
@@ -368,7 +378,7 @@
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
     "test": "vscode-test",
-    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js"
+    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js out/test/tokenIndex.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

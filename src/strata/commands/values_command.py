@@ -24,6 +24,7 @@ from strata.commands.json_output import JsonReporter
 from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
 from strata.commands.solution_open import open_valid
+from strata.controllers.token_catalog import TokenRow, token_deployments, token_rows
 from strata.controllers.value_controller import (
     VALUE_TYPE_FILTERS,
     DeclaredValueRow,
@@ -206,6 +207,75 @@ def _print_value_list(rows: list[ValueListRow], *, show_store: bool, show_source
             parts.append(_source_text(row.source).ljust(source_w))
         parts.append(row.value if row.ok and row.value is not None else f"(unresolved — {row.reason})")
         click.echo("  ".join(parts))
+
+
+@values_command.command("tokens")
+@click.argument("deployments", nargs=-1, metavar="[DEPLOYMENT]...")
+@click.option(
+    "--path",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="Where to start looking for the solution. Defaults to the current directory.",
+)
+@click.option(
+    "--spans",
+    is_flag=True,
+    default=False,
+    help="JSON: give each row the span of its declaration in `source` (`span`), for an editor to link to it.",
+)
+@output_option
+@quiet_option
+@verbose_option
+def values_tokens(
+    deployments: tuple[str, ...],
+    path: Path | None,
+    spans: bool,
+    output: str,
+    quiet: bool,
+    verbose: bool,
+) -> None:
+    """List what each value token can name, per deployment, from the documents alone.
+
+    One row per token and deployment: ${var:}, ${secret:} and ${feature:} keys with their store and value (or the
+    reference the store is asked for), ${deployment:} built-ins, ${artifact:NAME.FIELD} images as each deployment
+    pins them, and the steps ${output:} can name. No store is contacted, no secret is shown: a constant secret is
+    masked. Without DEPLOYMENT, every deployment that is not partial. For an editor's hover and completion.
+
+    With -o json, data carries deployments[] and tokens[] (token, kind, key, deployment, store, value, ref,
+    description, source, and with --spans, span).
+
+    \b
+    Exit codes:
+      0  listed
+      2  bad arguments, a DEPLOYMENT that does not exist, or not inside a solution
+      3  the solution is invalid
+      1  system failure
+    """
+    with command_run("values tokens", output=output, quiet=quiet, verbose=verbose) as run:
+        context = open_valid(run, path, deployments)
+        solution = context.controller.solution
+        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root)
+        names = token_deployments(context, deployments)
+        rows = token_rows(context, names, spans=spans)
+        run.step(f"listed {len(rows)} token(s) for {len(names)} deployment(s)")
+
+        if output == "console":
+            _print_token_rows(rows)
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.data = {"deployments": names, "tokens": [row.as_dict() for row in rows]}
+        run.ok = True
+
+
+def _print_token_rows(rows: list[TokenRow]) -> None:
+    if not rows:
+        click.echo("  (no tokens)")
+        return
+    token_w = max(len(row.token) for row in rows)
+    deployment_w = max(len(row.deployment) for row in rows)
+    for row in rows:
+        shown = row.value if row.value is not None else f"({row.store or 'step'}: {row.ref})" if row.ref else "-"
+        where = _source_text(row.source)
+        click.echo(f"  {row.token.ljust(token_w)}  {row.deployment.ljust(deployment_w)}  {shown}  {where}".rstrip())
 
 
 @values_command.command("get")

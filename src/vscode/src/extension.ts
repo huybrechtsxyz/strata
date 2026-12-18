@@ -19,6 +19,7 @@ import { EdgeItem, GraphViewProvider } from './providers/graphViewProvider';
 import { IntegrationItem, IntegrationsViewProvider } from './providers/integrationsViewProvider';
 import { PoliciesViewProvider, PolicyItem } from './providers/policiesViewProvider';
 import { LINK_SETTING, REVEAL_COMMAND, ReferenceNavigation } from './providers/referenceNavigation';
+import { TokenAssist } from './providers/tokenAssist';
 import { StatusBarProvider } from './providers/statusBarProvider';
 import { Envelope, StrataClient } from './strataClient';
 
@@ -148,7 +149,9 @@ export function activate(context: vscode.ExtensionContext): void {
     const selector = new DeploymentSelector(client, context.workspaceState);
     const integrationsView = new IntegrationsViewProvider(client, () => selector.current);
     const policiesView = new PoliciesViewProvider(client, () => selector.current);
+    const tokens = new TokenAssist(client, folder.uri.fsPath, () => selector.current);
     context.subscriptions.push(
+        tokens.register(),
         selector,
         integrationsView,
         policiesView,

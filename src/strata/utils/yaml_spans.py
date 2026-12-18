@@ -112,6 +112,30 @@ class YamlSpans:
             return self.span_of(node)
         return self.span_of(key) if key is not None else None
 
+    def declaration_span(
+        self, kind: str, name: str, location: str, item_field: str | None = None, item_value: str | None = None
+    ) -> Span | None:
+        """Where document `kind/name` declares something, or `None` when this file does not write it.
+
+        Without `item_field`, the field at `location`: its value when a scalar, else its key. With it, `location` is a
+        list, and the place is the value of `item_field` in the item where that value is `item_value` (`key: REGION`
+        in `spec.variables`).
+        """
+        found = self.locate(kind, name, location)
+        if found is None:
+            return None
+        if item_field is None:
+            if isinstance(found.node, ScalarNode):
+                return self.span_of(found.node)
+            return self.span_of(found.key) if found.key is not None else None
+        if not isinstance(found.node, SequenceNode):
+            return None
+        for item in found.node.value:
+            value = _child(item, item_field)
+            if isinstance(value, ScalarNode) and value.value == item_value:
+                return self.span_of(value)
+        return None
+
     def _finding_document(self, document: str | None, location: str) -> MappingNode | None:
         if document:
             # `kind/name`, or `@remote/kind/name` for a remote document (never in a file of the solution).
