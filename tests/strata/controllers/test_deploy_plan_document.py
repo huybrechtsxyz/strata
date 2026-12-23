@@ -228,3 +228,57 @@ def test_a_tool_without_a_json_plan_returns_none():
     from strata.integrations.helm import HelmIntegration
 
     assert HelmIntegration().plan_document(Path("."), "x.tfplan") is None
+
+
+# ---------------------------------------------------------------------------
+# A plan with no changes is not applied
+# ---------------------------------------------------------------------------
+
+EMPTY_PLAN = {"format_version": "1.2", "applyable": False, "resource_changes": []}
+
+
+def test_deploy_run_skips_the_apply_of_a_plan_with_no_changes_and_still_collects_outputs(built, terraform):
+    root, build_path = built
+    terraform["show"] = CommandResult(returncode=0, stdout=json.dumps(EMPTY_PLAN), stderr="")
+    steps: list[str] = []
+
+    diagnostics = deploy_run(_context(root), "app", build_path, force=True, on_step=steps.append)
+
+    assert diagnostics.ok, diagnostics.messages()
+    assert _commands(terraform) == ["init", "validate", "plan", "show", "output"]
+    assert "no changes in the plan for step 'apply_infra', apply skipped" in steps
+
+
+def test_deploy_run_applies_when_the_document_cannot_tell(built, terraform):
+    root, build_path = built
+    terraform["show"] = CommandResult(
+        returncode=0, stdout='{"format_version": "1.2", "resource_changes": 7}', stderr=""
+    )
+
+    diagnostics = deploy_run(_context(root), "app", build_path, force=True)
+
+    assert diagnostics.ok, diagnostics.messages()
+    assert "apply" in _commands(terraform)
+
+
+def test_deploy_apply_skips_a_saved_plan_whose_document_has_no_changes(built, terraform):
+    root, build_path = built
+    (build_path / "infra" / "apply_infra.tfplan").write_text("fake plan", encoding="utf-8")
+    _document(build_path).write_text(json.dumps(EMPTY_PLAN), encoding="utf-8")
+    steps: list[str] = []
+
+    diagnostics = deploy_run(_context(root), "app", build_path, use_saved_plan=True, on_step=steps.append)
+
+    assert diagnostics.ok, diagnostics.messages()
+    assert _commands(terraform) == ["init", "output"]
+    assert "no changes in the plan for step 'apply_infra', apply skipped" in steps
+
+
+def test_deploy_apply_without_a_plan_document_applies_the_saved_plan(built, terraform):
+    root, build_path = built
+    (build_path / "infra" / "apply_infra.tfplan").write_text("fake plan", encoding="utf-8")
+
+    diagnostics = deploy_run(_context(root), "app", build_path, use_saved_plan=True)
+
+    assert diagnostics.ok, diagnostics.messages()
+    assert _commands(terraform) == ["init", "apply", "output"]

@@ -35,6 +35,11 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ### Fixed
 
+- **`strata deploy run` and `strata deploy apply` no longer apply a Terraform or OpenTofu plan with no changes.**
+  Terraform Cloud refuses one ("Saved plan has no changes"), so a deployment against it failed on every run that had
+  nothing to change. The step now says "no changes in the plan, apply skipped" and still collects its outputs for
+  the steps after it. The saved plan's JSON document (`<step>.plan.json`) decides: without one, or when it cannot
+  tell, the plan is applied as before.
 - **VS Code: findings in the second and later documents of a file** were filed on a file named
   `path (document N)`, so the editor never showed them. They now show on the file, on the field they are about.
 

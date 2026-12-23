@@ -42,6 +42,36 @@ from strata.models.provisioning_model import ProvisionerModel
 from strata.utils.transport import CommandResult
 
 
+def json_plan_has_changes(document: Mapping[str, Any]) -> bool | None:
+    """Whether a `show -json` plan changes anything, as `plan -detailed-exitcode` would say; `None` when unsure.
+
+    `applyable` (Terraform 1.8 and later) answers it. Without it: any resource action other than `no-op`, a move
+    or an import, or any output change. Anything that does not read as a plan is `None`, never `False`: an unsure
+    answer applies the plan, as before.
+    """
+    applyable = document.get("applyable")
+    if isinstance(applyable, bool):
+        return applyable
+    if "format_version" not in document:
+        return None
+    resources = document.get("resource_changes") or []
+    outputs = document.get("output_changes") or {}
+    if not isinstance(resources, list) or not isinstance(outputs, dict):
+        return None
+    for entry in resources:
+        change = entry.get("change") if isinstance(entry, dict) else None
+        if not isinstance(change, dict) or not isinstance(change.get("actions"), list):
+            return None
+        if change["actions"] != ["no-op"] or entry.get("previous_address") or change.get("importing"):
+            return True
+    for change in outputs.values():
+        if not isinstance(change, dict) or not isinstance(change.get("actions"), list):
+            return None
+        if change["actions"] != ["no-op"]:
+            return True
+    return False
+
+
 class TerraformIntegration(InfraIntegration):
     """Terraform CLI — plans, applies, and destroys infrastructure."""
 
@@ -213,6 +243,14 @@ class TerraformIntegration(InfraIntegration):
             first_line = next((line.strip() for line in result.stderr.splitlines() if line.strip()), "no detail")
             raise IntegrationError(f"'{self.command} show -json {plan_file}' failed: {first_line}")
         return result.stdout
+
+    def plan_has_changes(self, document: str) -> bool | None:
+        """Read the `show -json` document; `None` when it is not a JSON plan."""
+        try:
+            parsed = json.loads(document)
+        except ValueError:
+            return None
+        return json_plan_has_changes(parsed) if isinstance(parsed, dict) else None
 
     def plan_destroy(
         self,

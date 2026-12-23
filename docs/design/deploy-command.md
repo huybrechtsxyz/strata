@@ -238,6 +238,7 @@ deploy_run(...)
        integration.validate(path, env=env)
        plan_result = integration.plan_or_warn(path, out_file=f"{step.name}.tfplan", env=env, ...)
        # dry_run stops here; a tool with no real preview is a warning, not a hard failure
+       # a plan whose document (<step>.plan.json) shows no changes is not applied (Terraform Cloud refuses one)
        deploy_result = integration.deploy(path, plan_file=f"{step.name}.tfplan", env=env, ...)
        # applying a saved plan file needs no -auto-approve — Terraform never
        # prompts for one regardless of any flag (confirmed in v1's own

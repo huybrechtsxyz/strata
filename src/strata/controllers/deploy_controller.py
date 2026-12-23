@@ -283,6 +283,21 @@ def _write_plan_document(
     return PlannedStep(step_name, integration.TYPE, document=target)
 
 
+def _plan_is_empty(integration: InfraIntegration, document: Path | None) -> bool:
+    """Whether the plan document says the saved plan beside it changes nothing.
+
+    Such a plan is not applied: applying it does nothing, and a remote backend refuses it (Terraform Cloud: "Saved
+    plan has no changes"). No document, one that cannot be read, or a tool that cannot tell: the plan is applied.
+    """
+    if document is None:
+        return False
+    try:
+        text = document.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return integration.plan_has_changes(text) is False
+
+
 def _timeout_kwargs(step: ProvisioningStepModel, stage: DeploymentStageModel | None, phase: str) -> dict[str, int]:
     """`{"timeout": N}` for this step's `phase` (`setup`/`check`/`plan`/
     `apply`/`destroy` — `DeploymentStageTimeoutsModel`'s own field names),
@@ -2217,6 +2232,7 @@ def deploy_run(
         if stop_after == "setup":
             _step(f"setup complete for step '{step.name}' via {integration_type} (stop-after-setup)")
             continue
+        plan_is_empty = False
         if use_saved_plan:
             # Deliberately skips `validate()` AND `plan_or_warn()` below —
             # `deploy apply` must apply *exactly* the plan a human or
@@ -2229,6 +2245,9 @@ def deploy_run(
                     location=step.name,
                 )
                 return diagnostics
+            # `deploy plan` wrote the document beside the plan, or removed any older one before planning.
+            saved_document = path / f"{step.name}{PLAN_DOCUMENT_SUFFIX}"
+            plan_is_empty = _plan_is_empty(integration, saved_document if saved_document.is_file() else None)
         elif not destroy:
             validate = getattr(integration, "validate", None)
             if validate is not None:
@@ -2374,6 +2393,7 @@ def deploy_run(
                     redact=_redact,
                     diagnostics=diagnostics,
                 )
+                plan_is_empty = _plan_is_empty(integration, planned.document)
             if on_plan is not None:
                 saved_plan = path / f"{step.name}.tfplan"
                 if integration.SUPPORTS_SAVED_PLAN and saved_plan.is_file():
@@ -2393,31 +2413,36 @@ def deploy_run(
                     _report_would_verify(deployment_stage, step, _step)
                 continue
 
-        log.phase("apply")
-        deploy_result = integration.deploy(
-            path,
-            plan_file=f"{step.name}.tfplan",
-            env=env,
-            auth=auth,
-            resolved_values=step_resolved_values,
-            output_path=rendered_output_path,
-            line_callback=_line,
-            **_timeout_kwargs(step, deployment_stage, "apply"),
-        )
-        if not deploy_result.is_successful:
-            diagnostics.error(
-                f"Step '{step.name}': deploy failed — {_failure_detail(deploy_result, _redact)}", location=step.name
+        if plan_is_empty:
+            # Outputs are still collected below, for the steps after this one.
+            _step(f"no changes in the plan for step '{step.name}', apply skipped")
+        else:
+            log.phase("apply")
+            deploy_result = integration.deploy(
+                path,
+                plan_file=f"{step.name}.tfplan",
+                env=env,
+                auth=auth,
+                resolved_values=step_resolved_values,
+                output_path=rendered_output_path,
+                line_callback=_line,
+                **_timeout_kwargs(step, deployment_stage, "apply"),
             )
-            return diagnostics
-        log.end_phase()
-        if provisioner.gitops is not None and provisioner.gitops.action != "push":
-            # A path remote's `commit` or `none`: a later pipeline step pushes (docs/design/remote-commit-provenance.md,
-            # "Writing to a path remote").
-            diagnostics.info(
-                f"Step '{step.name}': {_redact(deploy_result.stdout.strip())}",
-                location=step.name,
-                code="gitops_not_pushed",
-            )
+            if not deploy_result.is_successful:
+                diagnostics.error(
+                    f"Step '{step.name}': deploy failed — {_failure_detail(deploy_result, _redact)}",
+                    location=step.name,
+                )
+                return diagnostics
+            log.end_phase()
+            if provisioner.gitops is not None and provisioner.gitops.action != "push":
+                # A path remote's `commit` or `none`: a later pipeline step pushes
+                # (docs/design/remote-commit-provenance.md, "Writing to a path remote").
+                diagnostics.info(
+                    f"Step '{step.name}': {_redact(deploy_result.stdout.strip())}",
+                    location=step.name,
+                    code="gitops_not_pushed",
+                )
 
         def _outputs_lost(why: str, _name: str = step.name) -> None:
             diagnostics.warning(f"Step '{_name}': could not collect outputs — {_tail(why, _redact)}", location=_name)
