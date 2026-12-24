@@ -1,6 +1,6 @@
 /**
- * documentRename.test.ts — what F2 does with `strata graph rename`'s answer (docs/work/editor-language-features.md,
- * P7), without VS Code: `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
+ * documentRename.test.ts — what F2 does with `strata graph rename`'s answer (docs/design/editor-language-features.md,
+ * "Rename"), without VS Code: `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
  */
 
 import assert from 'node:assert/strict';

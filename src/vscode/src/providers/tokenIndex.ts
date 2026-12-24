@@ -1,6 +1,6 @@
 /**
  * tokenIndex.ts — what each value token can name, per deployment, for the editor's hover and completion
- * (docs/work/editor-language-features.md, P5). Built from `strata values tokens --spans`.
+ * (docs/design/editor-language-features.md, "Token hover and completion"). Built from `strata values tokens --spans`.
  *
  * Imports nothing from VS Code, so `npm run test:unit` covers it with Node's own test runner. The token under the
  * cursor is found in the line's text, so hover and completion work in unsaved text: only the values come from the

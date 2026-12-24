@@ -151,7 +151,7 @@ exits 2, listing the deployments, and points at `strata validate` when documents
 
 `graph edges --spans` gives each JSON edge a `span`, where its source file names the target, and `graph nodes
 --spans` gives each node a `name_span`, where its `meta.name` value is (and, with `--edges`, each edge its `span`).
-An editor links them (`editor-language-features.md` (work doc)). Without `--spans` neither key is present, so
+An editor links them ([editor-language-features.md](editor-language-features.md)). Without `--spans` neither key is present, so
 a consumer tells "no place" (`null`) from an older CLI (no key).
 
 ```json

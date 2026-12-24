@@ -211,7 +211,7 @@ With `--spans`, each fix also gets `edits`, `[{"span", "text"}]`, an empty
 ```
 
 The VS Code extension offers the fixes with edits in the light bulb; the
-design is in `editor-language-features.md` (work doc).
+design is in [editor-language-features.md](editor-language-features.md#quick-fixes).
 
 ## Related Decisions
 

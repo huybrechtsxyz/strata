@@ -1,6 +1,6 @@
 /**
- * quickFixes.test.ts — which of `strata validate`'s fixes the light bulb offers (docs/work/editor-language-features.md,
- * P6), without VS Code: `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
+ * quickFixes.test.ts — which of `strata validate`'s fixes the light bulb offers (docs/design/editor-language-features.md,
+ * "Quick fixes"), without VS Code: `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
  */
 
 import assert from 'node:assert/strict';

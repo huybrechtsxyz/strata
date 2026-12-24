@@ -1,6 +1,6 @@
 /**
- * quickFixes.ts — which of `strata validate`'s fixes the light bulb offers (docs/work/editor-language-features.md,
- * P6). Pure: no VS Code import, so `npm run test:unit` checks it without an editor.
+ * quickFixes.ts — which of `strata validate`'s fixes the light bulb offers (docs/design/editor-language-features.md,
+ * "Quick fixes"). Pure: no VS Code import, so `npm run test:unit` checks it without an editor.
  *
  * The CLI decides what a fix is and turns it into text edits (`validate --spans`); the extension only offers and
  * applies them. A fix without edits is not offered: the CLI found no tidy edit for how the file is written.

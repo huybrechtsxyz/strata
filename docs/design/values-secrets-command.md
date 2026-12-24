@@ -244,7 +244,7 @@ token a document can write and what it resolves to, read from the documents
 alone: no store is contacted, so it needs no credentials and runs in an editor
 on every save. Without `DEPLOYMENT`, every deployment that is not partial. The
 VS Code extension shows it on hover and offers it as completion
-(`editor-language-features.md` (work doc), P5);
+([editor-language-features.md](editor-language-features.md#token-hover-and-completion));
 `token_catalog.token_rows()` builds it.
 
 One row per token and deployment, with `token` (`var:REGION`), `kind`, `key`,

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""`strata values tokens` - what each value token can name, per deployment (docs/work/editor-language-features.md,
-"Design: token hover and completion").
+"""`strata values tokens` - what each value token can name, per deployment (docs/design/editor-language-features.md,
+"Token hover and completion").
 
 An editor shows it on a `${var:REGION}` (hover) and offers it after `${var:` (completion). Everything here is read
 from the documents: no store is contacted, so a value a store holds is given as the reference the store is asked

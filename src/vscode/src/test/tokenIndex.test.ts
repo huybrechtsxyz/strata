@@ -1,5 +1,5 @@
 /**
- * tokenIndex.test.ts — token hover and completion (docs/work/editor-language-features.md, P5), without VS Code:
+ * tokenIndex.test.ts — token hover and completion (docs/design/editor-language-features.md, "Token hover and completion"), without VS Code:
  * `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
  */
 

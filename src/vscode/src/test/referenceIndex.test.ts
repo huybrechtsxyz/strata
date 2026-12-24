@@ -1,5 +1,5 @@
 /**
- * referenceIndex.test.ts — the editor's reference links (docs/work/editor-language-features.md, P2), without VS
+ * referenceIndex.test.ts — the editor's reference links (docs/design/editor-language-features.md, "Reference navigation"), without VS
  * Code: `npm run test:unit` runs it with Node's own test runner over the compiled `out/`.
  */
 

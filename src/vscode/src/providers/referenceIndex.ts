@@ -1,6 +1,6 @@
 /**
  * referenceIndex.ts — the solution's references by file and by target, for the editor's links, Go to Definition and
- * Find All References (docs/work/editor-language-features.md, P2). Built from what the Graph view loads with
+ * Find All References (docs/design/editor-language-features.md, "Reference navigation"). Built from what the Graph view loads with
  * `strata graph nodes --edges --spans`; no CLI call of its own.
  *
  * Imports nothing from VS Code, so `npm run test:unit` covers it with Node's own test runner. Ranges are 0-based, the

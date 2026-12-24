@@ -3,7 +3,7 @@
 
 The location of an edge is a dotted path over the model (`spec.variables.2.value`); an editor needs the exact text.
 `utils.yaml_spans` finds the node; this module decides which text of it is the reference, and checks that the file
-names the target there (docs/work/editor-language-features.md, "CLI contract"):
+names the target there (docs/design/editor-language-features.md, "Spans"):
 
 - `reference` and `store`: the value, when it is the target's name; the name inside it, when it holds more; in a
   short form the model reads into a longer one (`- azure-main` for `- provider: azure-main`), the short value;

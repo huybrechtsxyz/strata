@@ -1,6 +1,6 @@
 /**
  * renameProvider.ts — F2 on a document's `meta.name`, or on a reference to it, renames the document and every
- * reference (docs/work/editor-language-features.md, P7).
+ * reference (docs/design/editor-language-features.md, "Rename").
  *
  * The CLI computes the edits (`strata graph rename`, without `--write`) from the files as saved, and refuses when it
  * would miss a reference; this provider applies them as one workspace edit, so Ctrl+Z undoes the rename in every

@@ -1,5 +1,5 @@
 /**
- * tokenAssist.ts — hover and completion for value tokens (docs/work/editor-language-features.md, P5):
+ * tokenAssist.ts — hover and completion for value tokens (docs/design/editor-language-features.md, "Token hover and completion"):
  *
  * - Hover (`strata.tokenHover`): on `${var:REGION}`, its value per deployment and the file that declares it, the
  *   selected deployment first.

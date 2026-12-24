@@ -1,5 +1,5 @@
 /**
- * documentRename.ts — what F2 does with `strata graph rename`'s answer (docs/work/editor-language-features.md, P7).
+ * documentRename.ts — what F2 does with `strata graph rename`'s answer (docs/design/editor-language-features.md, "Rename").
  * Pure: no VS Code import, so `npm run test:unit` checks it without an editor.
  *
  * The CLI decides what a rename changes, and refuses when it would miss a reference; the extension turns its edits

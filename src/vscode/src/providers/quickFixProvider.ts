@@ -1,6 +1,6 @@
 /**
- * quickFixProvider.ts — the light bulb on a problem from `strata validate` (docs/work/editor-language-features.md,
- * P6): the fixes the CLI gave with the problem, applied as the text edits it gave. Nothing here knows what a fix
+ * quickFixProvider.ts — the light bulb on a problem from `strata validate` (docs/design/editor-language-features.md,
+ * "Quick fixes"): the fixes the CLI gave with the problem, applied as the text edits it gave. Nothing here knows what a fix
  * means; `quickFixes.ts` picks which to offer.
  */
 

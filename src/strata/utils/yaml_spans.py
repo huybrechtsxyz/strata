@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where a value sits in a strata YAML file: the span an editor needs to link it (docs/work/editor-language-features.md).
+"""Where a value sits in a strata YAML file: the span an editor needs to link it (docs/design/editor-language-features.md).
 
 A document is found by its `kind` and `meta.name`, a value by the dotted location strata's walks give
 (`spec.variables.2.value`). PyYAML's composer keeps a start and end mark for every node; this module turns them into

@@ -8,28 +8,30 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
+The editor features below need strata 2.20; against an older CLI the extension asks once, then works as before:
+the Graph view without links, problems placed by key, and no hover, completion, quick fixes or rename.
+
 ### Added
 
-- **References are links in the editor.** With strata 2.20 or later, every reference in a solution file (a field
-  naming a document, a `${value:}` or `${artifact:}` token, a version pin) is underlined: Ctrl+click or F12 opens the
-  document it names at its `meta.name`, Alt+F12 peeks at it. Shift+F12 lists every place that names a document. The
+- **References are links in the editor.** Every reference in a solution file (a field naming a document, a
+  `${value:}` or `${artifact:}` token, a version pin) is underlined: Ctrl+click or F12 opens the document it names at
+  its `meta.name`, Alt+F12 peeks at it. Shift+F12 lists every place that names a document. The
   positions come from `strata graph nodes --edges --spans`, so a file with unsaved changes has no links until it is
   saved; a save reloads the Graph view. The new setting `strata.linkReferences` turns both off.
 - **Hover on a value token** (`${var:REGION}`, `${artifact:api.image_tag}`, `${deployment:tenant}`...) shows its value
   in each deployment, grouped where they agree, the selected deployment first, with a link to where it is declared.
-  Secrets show their store, never their value. `strata.tokenHover`; needs strata 2.20 or later.
+  Secrets show their store, never their value. `strata.tokenHover`.
 - **Completion of tokens.** `${` offers the kinds; `${var:`, `${secret:`, `${feature:`, `${deployment:`, `${artifact:`
   and `${output:` what each can name, with the selected deployment's value as the detail. `strata.tokenCompletion`.
-- **Problems land on the field they are about.** With strata 2.20 or later the extension asks `strata validate` where
-  each finding belongs, so a problem in the second document of a file, or about a field written twice, is underlined
-  where it is, and a missing field underlines its parent.
+- **Problems land on the field they are about.** The extension asks `strata validate` where each finding belongs,
+  so a problem in the second document of a file, or about a field written twice, is underlined where it is, and a
+  missing field underlines its parent.
 - **Quick fixes for problems.** Where `strata validate` gives a fix with a finding, the light bulb offers it: the
   name it suggests for an unknown reference, removing a stale or unused pin, a repeated version or an unread
-  parameter value. A file edited since the last validation offers none until it is saved. `strata.quickFixes`; needs
-  strata 2.20 or later.
+  parameter value. A file edited since the last validation offers none until it is saved. `strata.quickFixes`.
 - **Rename a document with F2.** On a document's `meta.name`, or on a reference to it, F2 renames the document and
   every reference in the solution, as one edit Ctrl+Z undoes. Strata refuses when it would miss a reference, and
-  says why; renaming a deployment asks first. Needs strata 2.20 or later and `strata.linkReferences`.
+  says why; renaming a deployment asks first. Follows `strata.linkReferences`.
 - **Reference counts above each document**, behind the new setting `strata.referenceCodeLens` (off by default):
   `N references` above a document's `meta.name` when something names it, which lists them inline, and
   **Reveal in Graph**, which selects the document in the Graph view.

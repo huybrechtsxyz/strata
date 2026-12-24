@@ -1,5 +1,5 @@
 /**
- * referenceNavigation.ts — references as links in the editor (docs/work/editor-language-features.md, P2):
+ * referenceNavigation.ts — references as links in the editor (docs/design/editor-language-features.md, "Reference navigation"):
  *
  * - Document links: every reference the CLI placed is underlined; Ctrl+click opens the document it names at its
  *   `meta.name`.
