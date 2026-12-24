@@ -168,12 +168,13 @@ def version_update(name: str, start_path: Path | None, check: bool, output: str,
         if output == "console":
             _print_rows(rows)
 
-        findings = _candidate_findings(rows, source=str(entry.source), check=check)
+        findings = _candidate_findings(rows, source=str(entry.source), document=str(entry.ref), check=check)
         if unused:
             findings.info(
                 f"Not offered, no document references {'it' if len(unused) == 1 else 'them'}: artifact "
                 f"{', '.join(repr(name) for name in unused)}. `strata validate` reports it as artifact_unused.",
                 source=str(entry.source),
+                document=str(entry.ref),
                 code="artifact_unused",
             )
         run.report(findings, root=context.root)
@@ -182,7 +183,9 @@ def version_update(name: str, start_path: Path | None, check: bool, output: str,
         run.ok = not (check and rows)
 
 
-def _candidate_findings(rows: list[ReconcileRow], *, source: str, check: bool) -> Diagnostics:
+def _candidate_findings(
+    rows: list[ReconcileRow], *, source: str, document: str | None = None, check: bool
+) -> Diagnostics:
     """One summary finding per kind of candidate, so the footer says what the command found.
 
     A stale pin is a warning and a missing pin informational; under `--check` both are errors.
@@ -197,16 +200,23 @@ def _candidate_findings(rows: list[ReconcileRow], *, source: str, check: bool) -
         record(
             f"{stale} stale pin{'s' if stale != 1 else ''}: the target no longer exists",
             source=source,
+            document=document,
             code="stale_pin",
         )
     if missing:
         record = diagnostics.error if check else diagnostics.info
-        record(f"{missing} target{'s' if missing != 1 else ''} with no pin yet", source=source, code="pin_candidate")
+        record(
+            f"{missing} target{'s' if missing != 1 else ''} with no pin yet",
+            source=source,
+            document=document,
+            code="pin_candidate",
+        )
     if needed:
         record = diagnostics.error if check else diagnostics.warning
         record(
             f"{needed} artifact{'s' if needed != 1 else ''} with no image_tag and no pin, so no tag at all",
             source=source,
+            document=document,
             code="pin_needed",
         )
     return diagnostics

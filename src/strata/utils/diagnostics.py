@@ -33,6 +33,47 @@ from enum import Enum
 from typing import Any
 
 
+class FixAction(str, Enum):
+    """What a fix does to the file (docs/design/validate-command.md, "Fixes")."""
+
+    REPLACE = "replace"
+    """Write `value` in place of the scalar at `location`, which reads `expected`."""
+
+    REMOVE = "remove"
+    """Delete the mapping entry or list item at `location`, its lines whole."""
+
+
+@dataclass(frozen=True)
+class Fix:
+    """One obvious change that settles a finding, offered to an editor as a quick fix and to an agent in JSON.
+
+    Stated in terms of the document, not the text: `strata validate --spans` turns it into text edits
+    (`YamlSpans.fix_edits()`), and gives none when the file is not written in a form the edit can keep tidy.
+    """
+
+    title: str
+    """What the fix does, as a command: `Replace with 'azure-main'`."""
+
+    action: FixAction
+    location: str
+    """The dotted path in the finding's document the fix changes."""
+
+    value: str | None = None
+    """The text a `replace` writes."""
+
+    expected: str | None = None
+    """The text a `replace` expects to find there: no edit is given when the file says something else."""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-serialisable mapping, omitting absent fields."""
+        result: dict[str, Any] = {"title": self.title, "action": self.action.value, "location": self.location}
+        for name in ("value", "expected"):
+            value = getattr(self, name)
+            if value is not None:
+                result[name] = value
+        return result
+
+
 class Severity(str, Enum):
     """How much a finding matters."""
 
@@ -81,6 +122,15 @@ class Diagnostic:
     judges the finding by this file instead of `source` (docs/design/scoped-validation.md). Not rendered: the message
     says `(for name)`."""
 
+    document: str | None = None
+    """The document in `source` the finding is about, `kind/name`, when the code that found it knows: a file may hold
+    several documents, and `location` is a path within one of them. Lets an editor place the finding exactly
+    (`strata validate --spans`)."""
+
+    fixes: tuple[Fix, ...] = ()
+    """Obvious changes that settle the finding, best first: the editor's quick fixes. Rendered in JSON only, as
+    `fixes`; the console shows the `hint`."""
+
     def __str__(self) -> str:
         """Render as `source: location: message [code]`, omitting empty parts."""
         parts = [part for part in (self.source, self.location) if part]
@@ -91,10 +141,12 @@ class Diagnostic:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable mapping, omitting absent fields."""
         result: dict[str, Any] = {"severity": self.severity.value, "message": self.message}
-        for name in ("source", "location", "code", "hint"):
+        for name in ("source", "document", "location", "code", "hint"):
             value = getattr(self, name)
             if value is not None:
                 result[name] = value
+        if self.fixes:
+            result["fixes"] = [fix.to_dict() for fix in self.fixes]
         return result
 
 
@@ -122,6 +174,8 @@ class Diagnostics:
         hint: str | None = None,
         related: tuple[str, ...] = (),
         subject: str | None = None,
+        document: str | None = None,
+        fixes: tuple[Fix, ...] = (),
     ) -> None:
         """Record one finding."""
         self.items.append(
@@ -129,11 +183,13 @@ class Diagnostics:
                 severity=severity,
                 message=message,
                 source=source,
+                document=document,
                 location=location,
                 code=code,
                 hint=hint,
                 related=related,
                 subject=subject,
+                fixes=fixes,
             )
         )
 
@@ -149,7 +205,14 @@ class Diagnostics:
         """Record an informational finding — never a failure."""
         self.add(Severity.INFO, message, **kwargs)
 
-    def extend(self, other: "Diagnostics", *, source: str | None = None, subject: str | None = None) -> None:
+    def extend(
+        self,
+        other: "Diagnostics",
+        *,
+        source: str | None = None,
+        subject: str | None = None,
+        document: str | None = None,
+    ) -> None:
         """Merge another bag into this one — the bottom-up push.
 
         Args:
@@ -160,11 +223,13 @@ class Diagnostics:
             subject: Attributed the same way to `Diagnostic.subject`: the file of
                 the document the findings were computed for, when a check judges
                 a shared document once per deployment.
+            document: Attributed to a finding that names no document, with
+                `source`: the `kind/name` of the document in that file.
         """
         for item in other.items:
-            # `replace()` keeps every other field, `hint` included: rebuilding the finding by hand once dropped it.
+            # `replace()` keeps every other field, `hint` and `fixes` included: rebuilding the finding by hand once dropped it.
             if source is not None and item.source is None:
-                item = replace(item, source=source)
+                item = replace(item, source=source, document=item.document or document)
             if subject is not None and item.subject is None:
                 item = replace(item, subject=subject)
             self.items.append(item)

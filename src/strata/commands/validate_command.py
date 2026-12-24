@@ -19,6 +19,7 @@ from pathlib import Path
 
 import click
 
+from strata.commands.json_output import JsonReporter
 from strata.commands.options import output_option, quiet_option, resolve_work_path, verbose_option
 from strata.commands.run import command_run
 from strata.controllers.artifact_usage import check_unused_artifacts
@@ -49,8 +50,20 @@ from strata.utils.diagnostics import Diagnostics
     help="Check only what this deployment needs, as 'build run' and 'deploy' do. Repeat for several. Findings on "
     "other documents are counted in one 'outside_scope' line, not reported.",
 )
+@click.option(
+    "--spans",
+    is_flag=True,
+    default=False,
+    help="JSON: give each finding the span of the field it is about (`span`), for an editor to underline it.",
+)
 def validate_command(
-    path: Path | None, output: str, quiet: bool, verbose: bool, strict: bool, deployments: tuple[str, ...]
+    path: Path | None,
+    output: str,
+    quiet: bool,
+    verbose: bool,
+    strict: bool,
+    deployments: tuple[str, ...],
+    spans: bool,
 ) -> None:
     """Validate every document in the solution.
 
@@ -66,8 +79,14 @@ def validate_command(
       2  not inside a solution, bad arguments, or --deployment names no deployment
       3  validation errors found
       1  system failure
+
+    With --spans, each JSON finding also has `span`: the value of the field
+    it is about, the key of a section, or for a missing field the key of its
+    nearest parent (1-based, columns in UTF-16 units); null where unknown.
     """
     with command_run("validate", output=output, quiet=quiet, verbose=verbose) as run:
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.spans = spans
         # Loading first means the header can name the solution. Validation is
         # a local file walk finishing well under a second; streaming progress
         # matters when a phase is genuinely slow (fetching remotes, deploying),

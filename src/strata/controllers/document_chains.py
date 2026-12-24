@@ -139,7 +139,13 @@ def chain_of(
     try:
         chain = resolve_chain(kind, name, index, cache, poisoned, visiting=[])
     except CircularExtendsError as exc:
-        diagnostics.error(str(exc), source=str(entry.source), location="spec.extends", code="circular_extends")
+        diagnostics.error(
+            str(exc),
+            source=str(entry.source),
+            document=str(entry.ref),
+            location="spec.extends",
+            code="circular_extends",
+        )
         return None
     if chain is None and name in poisoned:
         # Part of a cycle first detected while resolving a *different* document's chain; that occurrence already
@@ -148,6 +154,7 @@ def chain_of(
             f"{kind.value.capitalize()} '{name}': extends chain could not be resolved — "
             "part of a circular extends chain reported elsewhere",
             source=str(entry.source),
+            document=str(entry.ref),
             location="spec.extends",
             code="circular_extends",
         )
@@ -234,6 +241,7 @@ def check_name_rules(
             diagnostics.error(
                 f"{holder} {problem.location}: {problem.message} (for {name})",
                 source=str(holder_entry.source),
+                document=str(holder_entry.ref),
                 location=problem.location,
                 code=problem.code,
                 subject=str(entry.source),
@@ -245,6 +253,7 @@ def check_name_rules(
             f"{kind.value.capitalize()} '{name}' must be named '{expected}' by {rule_of} ('{rule}'). Rename the "
             f"{kind.value}, or fix the values in its parameter sets.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="meta.name",
             code="name_rule_mismatch",
         )
@@ -317,6 +326,7 @@ def _resolve(
             diagnostics.error(
                 f"{holder} {problem.location}: {problem.message} (for {name})",
                 source=str(holder_entry.source),
+                document=str(holder_entry.ref),
                 location=problem.location,
                 code=problem.code,
                 subject=str(entry.source),
@@ -336,6 +346,7 @@ def _resolve(
             diagnostics.error(
                 f"{kind.value.capitalize()} '{name}' as resolved ({through}): {finding.message}",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location=finding.location,
                 code=finding.code,
             )

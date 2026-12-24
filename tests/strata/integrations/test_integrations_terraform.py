@@ -287,3 +287,53 @@ def test_prepare_writes_default_output_files_to_disk(tmp_path: Path):
     assert not (tmp_path / "workspace.auto.tfvars.json").exists()
     assert not (tmp_path / "topologies.auto.tfvars.json").exists()
     assert not (tmp_path / "resx_virtualmachine.auto.tfvars.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# Whether a saved plan changes anything (an empty one is not applied)
+# ---------------------------------------------------------------------------
+
+
+def _resource(actions: list[str], **extra) -> dict:
+    return {"address": "null_resource.a", "change": {"actions": actions, **extra.pop("change", {})}, **extra}
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ({"format_version": "1.2", "applyable": False, "resource_changes": [_resource(["create"])]}, False),
+        ({"format_version": "1.2", "applyable": True}, True),
+        ({"format_version": "1.2"}, False),
+        ({"format_version": "1.2", "resource_changes": [_resource(["no-op"])], "output_changes": {}}, False),
+        ({"format_version": "1.2", "resource_changes": [_resource(["create"])]}, True),
+        ({"format_version": "1.2", "resource_changes": [_resource(["delete", "create"])]}, True),
+        ({"format_version": "1.2", "resource_changes": [_resource(["read"])]}, True),
+        (
+            {"format_version": "1.2", "resource_changes": [_resource(["no-op"], previous_address="null_resource.b")]},
+            True,
+        ),
+        (
+            {"format_version": "1.2", "resource_changes": [_resource(["no-op"], change={"importing": {"id": "x"}})]},
+            True,
+        ),
+        ({"format_version": "1.2", "output_changes": {"url": {"actions": ["update"]}}}, True),
+        ({"format_version": "1.2", "output_changes": {"url": {"actions": ["no-op"]}}}, False),
+        ({"resource_changes": []}, None),
+        ({"format_version": "1.2", "resource_changes": {"a": 1}}, None),
+        ({"format_version": "1.2", "resource_changes": [{"address": "x"}]}, None),
+        ({"format_version": "1.2", "output_changes": {"url": "changed"}}, None),
+    ],
+)
+def test_plan_has_changes_reads_the_json_plan(document: dict, expected: bool | None):
+    assert TerraformIntegration().plan_has_changes(json.dumps(document)) is expected
+
+
+@pytest.mark.parametrize("document", ["", "not json", "[]"])
+def test_plan_has_changes_is_unsure_of_anything_but_a_json_plan(document: str):
+    assert TerraformIntegration().plan_has_changes(document) is None
+
+
+def test_a_tool_without_a_json_plan_cannot_tell_whether_it_changes_anything():
+    from strata.integrations.helm import HelmIntegration
+
+    assert HelmIntegration().plan_has_changes('{"format_version": "1.2"}') is None

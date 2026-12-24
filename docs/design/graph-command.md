@@ -1,7 +1,7 @@
 # `strata graph` — Design
 
 - Status: current
-- Last updated: 2026-12-08
+- Last updated: 2026-12-18
 
 ## Overview
 
@@ -27,6 +27,7 @@ question per subcommand. Each takes `--path` (where to start looking for the sol
 | `graph nodes`                   | Every document, with how many edges leave it and point at it    | `data.nodes[]`      |
 | `graph reach DEPLOYMENT`        | Everything one deployment deploys                               | `data.reached[]`    |
 | `graph unreferenced`            | The documents nothing uses (cleanup candidates)                 | `data.unreferenced[]` |
+| `graph rename KIND/NAME NEW`    | The edits that rename a document and every reference to it      | `data.edits[]`      |
 
 The flat forms it replaced fail with exit 2 and a message naming the command to run instead: `strata graph PATH`
 (now `graph edges --path PATH`), `strata graph -o json` (now `graph edges -o json`), `strata graph --unreferenced`
@@ -34,13 +35,14 @@ The flat forms it replaced fail with exit 2 and a message naming the command to 
 subcommands. Bare `strata graph` does not show help and exit 0: a script that used to get the edge list would take
 that for success. `strata graph --help` shows the subcommands.
 
-All four are schema-only: they open the solution without `require_valid()` and resolve no more than they need. A
+The four queries are schema-only: they open the solution without `require_valid()` and resolve no more than they need. A
 graph of what points at what is meaningful even when another document is broken, and an AI exploring a
 half-written solution needs it most then. They exit 0 whatever they find (an unresolved reference is shown, not
 failed on; `strata validate` is the pass/fail), and 2 for a bad argument or outside a solution.
 
 Every JSON row that names a file carries `path`, relative to the solution root (absolute only for a file outside
-it), beside the absolute `source_path`. `path` is stable across machines and is the one to quote.
+it), beside the absolute `source_path`. `path` is stable across machines and is the one to quote. With `--spans`, `graph edges` and
+`graph nodes` also say where in the file (see [Spans](#spans)).
 
 ## Edges
 
@@ -145,6 +147,34 @@ exits 2, listing the deployments, and points at `strata validate` when documents
 `graph unreferenced` lists the documents nothing uses, with a `reason` per row. It is designed in
 [unreferenced-documents.md](unreferenced-documents.md), with the `strata validate` findings it mirrors.
 
+## Spans
+
+`graph edges --spans` gives each JSON edge a `span`, where its source file names the target, and `graph nodes
+--spans` gives each node a `name_span`, where its `meta.name` value is (and, with `--edges`, each edge its `span`).
+An editor links them ([editor-language-features.md](editor-language-features.md)). Without `--spans` neither key is present, so
+a consumer tells "no place" (`null`) from an older CLI (no key).
+
+```json
+"span": { "line": 7, "column": 14, "end_line": 7, "end_column": 18 }
+```
+
+- **Coordinates.** 1-based lines and columns, the end exclusive, in the file as saved. Columns count UTF-16 code
+  units, as VS Code and the Language Server Protocol do. Lines break at `\n`, `\r\n` and `\r`; a byte-order mark is
+  not counted.
+- **What a span covers.** A `reference` or `store` edge: the value naming the target, without quotes; the name alone
+  when the value holds more; the short value when the file uses a short form the model reads into a longer one
+  (`- azure-main` for `- provider: azure-main`). A `token` edge: the whole `${value:...}` or `${artifact:...}` token,
+  inside a longer or block scalar too; two tokens naming one target in one value get one span each, in order. A `pin`
+  edge: the pin's key.
+- **Only where the file names the target.** `utils/yaml_spans.py` composes each file once with PyYAML, finds the
+  document by `kind` and `meta.name`, and walks the edge's `location` (a key holding a dot is one segment);
+  `controllers/graph_spans.py` checks the text it lands on names the target. Otherwise `span` is `null`, never a
+  guess: a field inherited through `extends`, a list position a merge shifted, a name a parameter set fills in, a
+  file that does not parse.
+
+The walk costs nothing measurable beside strata's start-up: on haven (55 documents, 63 edges) `graph nodes --edges`
+takes the same time with and without `--spans`, and every edge and name is placed.
+
 ## The VS Code Graph view
 
 The extension's **Graph** view is a tree of the solution's documents, read from the commands above. It computes
@@ -242,6 +272,72 @@ refresh reports another CLI version, so an upgrade shows Layers without a reload
 The tree is built in `graphTree.ts`, which imports nothing from VS Code and is unit tested with `node:test`
 (`npm run test:unit`); `graphViewProvider.ts` loads the data and maps the tree to `TreeItem`s. Ids are stable across
 refreshes, so expansion survives one and `reveal` works.
+
+### Reference links in the editor
+
+The same load gives the editor its links. The one call asks `graph nodes --edges --spans`; a CLI before 2.20 rejects
+`--spans` as an unknown option, and the client asks again without it and stops asking for the session, so an older
+CLI still gets the one call, with no links. `referenceIndex.ts` (no VS Code import, unit tested like `graphTree.ts`)
+indexes the placed edges by source file and by target, and each document's `name_span` by file; edges without a span,
+unresolved ones and targets that are no document give no link. `referenceNavigation.ts` serves three providers for
+YAML files on disk:
+
+- **Document links:** each placed reference, opening the target file at its `meta.name` line (`#L<line>`), the
+  tooltip naming `kind/name` and its path.
+- **Go to Definition** (F12, and Peek with Alt+F12): the reference under the cursor, to the target's `meta.name`.
+- **Find All References** (Shift+F12): on a reference, the places naming its target; elsewhere, the places naming
+  the document the cursor is in. That document is the one between the file's `---` markers around the cursor, as
+  the open text has them.
+- **CodeLens** (`strata.referenceCodeLens`, off by default, as VS Code's own reference lenses are): above each placed
+  `meta.name`, `N references` when something names the document (it opens them inline) and `Reveal in Graph`. Most
+  deployments are named by nothing, so a count of 0 is not shown. The lenses follow each load of the graph.
+
+- **Rename** (F2) on a placed `meta.name` or a reference: `strata graph rename` (see [Rename](#rename)) gives the
+  edits, applied as one workspace edit (one Ctrl+Z, a preview with Shift+Enter). A refusal is shown as the CLI says
+  it; a warning (a deployment) asks first; other mentions are shown after. With a YAML file unsaved, it asks for a
+  save first: the CLI reads the files as saved.
+
+The spans describe the file as saved. A document with unsaved changes, or saved since the last load, gets no links
+and no definition, never one pointing at the wrong text. A save of a YAML file marks it so and reloads the graph a
+second after the last save, which also refreshes the tree. `strata.linkReferences` (default on) turns off both the
+providers and the reload.
+
+## Rename
+
+`strata graph rename KIND/NAME NEW_NAME [--write]` renames a document: its `meta.name`, and every place the solution
+names it. The places are the edges pointing at it (`build_reference_graph(conditional=True)`), placed by their
+spans (see [Spans](#spans)), so the rename is exactly as complete as the graph
+(`controllers/document_rename.py`):
+
+| Reference                                  | What changes                                   |
+| ------------------------------------------ | ---------------------------------------------- |
+| The document's `meta.name`                 | The value                                      |
+| A field naming it (`reference`, `store`)   | The value, or the name inside a longer one     |
+| A `${value:}` or `${artifact:}` token      | The name inside the token, nothing else of it  |
+| A `charts`, `artifacts` or `assets` pin    | The pin's key                                  |
+| An `images` pin                            | Nothing: its key is a service's name           |
+
+Without `--write`, the edits are listed (JSON `data.edits[]`: `path`, `span`, `text`, `document`, `location`,
+`via`), for a review or an editor; with it, they are made, each file keeping its line breaks and byte-order mark.
+`data.written` lists the files written.
+
+- **Refuses, writing nothing** (exit 3), when a reference is not written where the graph finds it (a name a
+  template or a parameter set fills in: `rename_reference_not_written`), when the document's own file does not
+  write `meta.name` (`rename_name_not_written`), or when a document did not load (`rename_solution_not_loaded`): a
+  rename that misses one reference leaves a broken solution. An inherited reference is no edge of its own (only
+  the base writes it), so `extends` does not block a rename.
+- **Usage errors** (exit 2): no such document, the new name taken by a document of the same kind, not a valid
+  `meta.name`, or the same.
+- **Other mentions** (`rename_other_mentions`, information; `data.mentions[]`): every other place a solution file
+  writes the old name as a word (a parameter set value, a label, a comment, another kind's document of that name).
+  They may or may not mean this document, so they are listed, not changed.
+- **Files are not moved.** strata finds a document by its content; a file or folder named after it is reported
+  (`rename_path_named_after`), and `strata validate` checks the path conventions after a move.
+- **A deployment** warns (`rename_deployment_identity`): its name keys its state, output and audit records, and
+  pipelines name it, so renamed it deploys as a new deployment.
+
+The VS Code extension runs it without `--write` on F2 and applies the edits as one workspace edit (see
+[Reference links in the editor](#reference-links-in-the-editor)).
 
 ## Consumers
 
@@ -407,3 +503,4 @@ file.
 - The extension tells a 2.17 CLI from an older one by the answer (a usage error on `--edges`), not by a version
   number, as it already did for the `graph` group; it re-asks when the CLI's version changes, so an upgrade
   needs no reload.
+- 2026-12-18: `graph rename`, and F2 in the VS Code extension.

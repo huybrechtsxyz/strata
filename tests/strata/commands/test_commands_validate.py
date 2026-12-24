@@ -352,3 +352,86 @@ def test_shipped_example_disallowed_variable_keys_flag_nothing(runner, tmp_path)
     flagged = [d for d in payload["diagnostics"] if d["code"] == "variable_key_looks_secret"]
     assert len(flagged) == 1
     assert "APPGW_CERT_SECRET_ID" in flagged[0]["message"]
+
+
+# ---------------------------------------------------------------------------
+# --spans: where each finding belongs, for an editor
+# ---------------------------------------------------------------------------
+
+_WORKSPACE = """apiVersion: strata.huybrechts.xyz/v2
+kind: workspace
+meta:
+  name: {name}
+spec:
+  provisioners:
+    - name: tf
+      tool: terraform
+      source:
+        source_path: terraform/main
+  providers:
+    - {provider}
+"""
+
+#: Two workspaces in one file; the second names a provider that does not exist, on line 25.
+TWO_WORKSPACES = (
+    _WORKSPACE.format(name="first", provider="azure-main")
+    + "---\n"
+    + _WORKSPACE.format(name="second", provider="nowhere")
+)
+
+#: Two workspaces in one file, neither with `provisioners`: a schema error per document.
+TWO_INCOMPLETE = """apiVersion: strata.huybrechts.xyz/v2
+kind: workspace
+meta:
+  name: first
+spec:
+  providers: [a]
+---
+apiVersion: strata.huybrechts.xyz/v2
+kind: workspace
+meta:
+  name: second
+spec:
+  providers: [b]
+"""
+
+
+def _spans_run(runner, root, *args):
+    return runner.invoke(cli, ["validate", str(root), "--output", "json", *args])
+
+
+def test_spans_place_a_finding_in_the_second_document_of_a_file(runner, solution):
+    (solution / "workspace.yaml").write_text(TWO_WORKSPACES, encoding="utf-8")
+    envelope = json.loads(_spans_run(runner, solution, "--spans").output)
+    # No provider exists at all: each workspace gets its own finding, in its own document.
+    unknown = {item["document"]: item for item in envelope["diagnostics"] if item.get("code") == "unknown_reference"}
+    assert unknown["workspace/first"]["span"] == {"line": 12, "column": 7, "end_line": 12, "end_column": 17}
+    finding = unknown["workspace/second"]
+    # `    - nowhere` on line 25: the name in the second document, not the first `providers:` of the file.
+    assert finding["span"] == {"line": 25, "column": 7, "end_line": 25, "end_column": 14}
+
+
+def test_spans_place_a_schema_error_on_the_nearest_parent_in_its_document(runner, solution):
+    (solution / "workspace.yaml").write_text(TWO_INCOMPLETE, encoding="utf-8")
+    envelope = json.loads(_spans_run(runner, solution, "--spans").output)
+    missing = {item["document"]: item for item in envelope["diagnostics"] if item.get("code") == "missing"}
+    # `provisioners` is missing: each finding lands on the `spec:` key of its own document.
+    assert missing["workspace/first"]["span"] == {"line": 5, "column": 1, "end_line": 5, "end_column": 5}
+    assert missing["workspace/second"]["source"] == "workspace.yaml (document 2)"
+    assert missing["workspace/second"]["span"] == {"line": 12, "column": 1, "end_line": 12, "end_column": 5}
+
+
+def test_without_spans_findings_have_no_span_key(runner, solution):
+    (solution / "workspace.yaml").write_text(TWO_WORKSPACES, encoding="utf-8")
+    envelope = json.loads(_spans_run(runner, solution).output)
+    assert envelope["diagnostics"] and all("span" not in item for item in envelope["diagnostics"])
+
+
+def test_spans_are_null_where_a_finding_has_no_place(runner, tmp_path):
+    root = tmp_path / "sln"
+    root.mkdir()
+    (root / "strata.yaml").write_text(MANIFEST, encoding="utf-8")
+    (root / "broken.yaml").write_text("kind: provider\nmeta: [unclosed\n", encoding="utf-8")
+    envelope = json.loads(_spans_run(runner, root, "--spans").output)
+    assert envelope["diagnostics"]
+    assert all(item["span"] is None for item in envelope["diagnostics"])

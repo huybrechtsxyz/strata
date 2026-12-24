@@ -628,6 +628,19 @@ class InfraIntegration(Integration):
         del path, plan_file, env, timeout
         return None
 
+    def plan_has_changes(self, document: str) -> bool | None:
+        """Whether the plan document `plan_document()` gave changes anything, so an empty plan is not applied.
+
+        A remote backend may refuse to apply a saved plan with no changes (Terraform Cloud: "Saved plan has no
+        changes"), and applying one does nothing anyway.
+
+        Returns:
+            `False` for a plan that changes nothing, `True` for one that does, `None` when the tool cannot tell
+            (the default): the plan is then applied.
+        """
+        del document
+        return None
+
     def plan_destroy(self, path: Path, **kwargs: Any) -> CommandResult:
         """Preview what `destroy()` would remove from `path`, changing nothing and writing no file.
 

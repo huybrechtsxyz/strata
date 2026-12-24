@@ -53,6 +53,24 @@ $ strata graph unreferenced
   module/spare  reached by no deployment  (modules/spare.yaml)
 ```
 
+## 4. Rename it everywhere
+
+```text
+$ strata graph rename artifact/example-api orders-api
+```
+
+lists every edit: the document's `meta.name`, each field naming it, the name inside `${value:}` and `${artifact:}`
+tokens, and version pin keys. Nothing is written until you add `--write`. Comments and other text that happen to hold
+the old name are listed as mentions, not changed. It refuses, writing nothing, when a reference has no place in a
+file it could edit.
+
+## In VS Code
+
+With the strata extension, the same answers are in the editor: Shift+F12 anywhere in a document lists every place
+that names it, F12 on a reference opens what it names, and F2 on a `meta.name` or a reference renames the document
+(Shift+Enter previews, Ctrl+Z undoes). `strata.referenceCodeLens` shows the count above each document. See
+[editor-language-features.md](../design/editor-language-features.md).
+
 ## For scripts and agents
 
 Every subcommand takes `--path` (where the solution is) and `--output json`. Rows carry `path`, relative to the

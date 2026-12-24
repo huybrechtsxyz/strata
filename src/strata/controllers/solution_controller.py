@@ -471,6 +471,8 @@ class SolutionController:
         raw_name = _raw_name(raw)
 
         kind_value = raw.get("kind")
+        # The document as written, for an editor to place a finding in a file of several (`validate --spans`).
+        document = f"{kind_value}/{raw_name}" if isinstance(kind_value, str) and raw_name else None
         try:
             kind = PlatformKind(kind_value)
         except ValueError:
@@ -478,6 +480,7 @@ class SolutionController:
             self.diagnostics.error(
                 f"unknown kind '{kind_value}'. Known kinds: {known}",
                 source=where,
+                document=document,
                 location="kind",
                 code="unknown_kind",
             )
@@ -489,6 +492,7 @@ class SolutionController:
             self.diagnostics.error(
                 "a nested 'solution' document is not allowed — the manifest at the root is the only one.",
                 source=where,
+                document=document,
                 location="kind",
                 code="nested_solution",
             )
@@ -501,7 +505,7 @@ class SolutionController:
         service = service_class(data=raw)
         result = service.validate()
         if not result.ok or service.model is None:
-            self.diagnostics.extend(result, source=where)
+            self.diagnostics.extend(result, source=where, document=document)
             self.failed.append(FailedDocument(path, kind.value, raw_name, "invalid"))
             return
 
@@ -512,5 +516,7 @@ class SolutionController:
             self.index.add(entry)
         except ValueError as exc:
             related = (str(existing.source),) if existing is not None else ()
-            self.diagnostics.error(str(exc), source=where, code="duplicate_document", related=related)
+            self.diagnostics.error(
+                str(exc), source=where, document=document, code="duplicate_document", related=related
+            )
             self.failed.append(FailedDocument(path, kind.value, name, "duplicate_document"))

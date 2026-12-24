@@ -1,7 +1,7 @@
 # `strata validate` Command — Design
 
 - Status: current — implemented
-- Last updated: 2026-11-29
+- Last updated: 2026-12-18
 
 ## Overview
 
@@ -31,6 +31,8 @@ command in v2 and the reference shape every future command (`build`,
   not ship a stale pin).
 - **`--deployment NAME`** (repeatable): check only what those deployments
   need, as `build run` and `deploy` do. See "Scoped to deployments" below.
+- **`--spans`**: in JSON, each finding also has `span`, where in its file it
+  belongs, for an editor to underline it. See "Where a finding belongs" below.
 - Exit codes: `0` valid, `1` system failure, `2` not inside a solution/bad
   arguments, `3` validation errors found.
 
@@ -128,6 +130,89 @@ notices through `CommandRun.carry()`. `validate --deployment` skips the
 unused-artifact lint, which judges every deployment. The design and the
 audits behind it are in [scoped-validation.md](scoped-validation.md).
 
+### Where a finding belongs
+
+A finding names its file (`source`) and a dotted path in a document
+(`location`). A file may hold several documents, so a finding the code
+computed for one names it too: `document`, `kind/name`, set wherever a check
+reports on an `IndexEntry` (`source=str(entry.source), document=str(entry.ref)`),
+by the loader from the raw `kind` and `meta.name`, and by
+`Diagnostics.extend(..., document=)` for findings a service made without
+one. The loader also names the second and later documents of a file
+`path (document N)` in `source`.
+
+With `--spans`, `JsonReporter` places each finding (`YamlSpans.finding_span()`):
+
+- **The document:** the position from a `(document N)` suffix; else
+  `document` when the file holds it; else the file's only document; else the
+  one document where the whole location exists. Otherwise `span` is `null`.
+- **The text:** a scalar's value (a short form the model reads into a longer
+  one, `- azure-main` for `- provider: azure-main`, is placed on that value);
+  a section's key; for a location the file does not write, such as a missing
+  required field, the key of its deepest parent that it does.
+- **Coordinates** as `graph --spans` gives them
+  ([graph-command.md](graph-command.md#spans)): 1-based, end exclusive,
+  columns in UTF-16 units.
+
+The VS Code extension asks for spans and uses them; a finding without one
+(an older CLI, or `null`) falls back to the extension's search for the key.
+
+### Fixes
+
+A finding with one obvious fix carries it in JSON as `fixes`, best first: a
+`Fix` (`utils/diagnostics.py`) with a `title`, an `action` and the `location`
+it changes, stated in terms of the document. The console shows the `hint`
+instead. Two actions:
+
+- **`replace`:** write `value` in place of the scalar at `location`, which
+  reads `expected`.
+- **`remove`:** delete the mapping entry or list item at `location`.
+
+| Code                         | Fix                                                              |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `unknown_reference`          | Replace with each name the message suggests ("did you mean")     |
+| `unknown_remote`             | The same, for a remote name                                      |
+| `remote_integration_unknown` | The same, for a remote's integration                             |
+| `stale_pin`                  | Remove the pin                                                   |
+| `version_pin_unused`         | Remove the pin                                                   |
+| `version_listed_twice`       | Remove the last repetition from `spec.version`                   |
+| `param_unused`               | Remove the value from `spec.values` (not a whole parameter set)  |
+
+A fix is only offered when it settles the finding without a decision the
+engineer must make: deleting a document, or choosing which of two conflicting
+pins wins, is left to the hint.
+
+With `--spans`, each fix also gets `edits`, `[{"span", "text"}]`, an empty
+`text` deleting the span (`YamlSpans.replacement()`, `YamlSpans.removal()`):
+
+- **A replacement** spans the scalar inside its quotes, and only when it reads
+  `expected` and `value` reads back as the same string in its style.
+- **A removal** spans whole lines, from the entry's first line to the start of
+  the line after its last; blank and comment lines after it stay, as they may
+  belong to the next entry.
+- **`edits` is `null`** where the file does not allow a tidy edit: a flow
+  collection (`[a, b]`), the only entry of its collection (its key would be
+  left empty), a first key sharing its line with a list dash, or a file whose
+  text no longer reads what the finding names.
+
+```json
+{
+  "code": "stale_pin",
+  "location": "spec.pins.artifacts.ghost",
+  "fixes": [
+    {
+      "title": "Remove the pin",
+      "action": "remove",
+      "location": "spec.pins.artifacts.ghost",
+      "edits": [{"span": {"line": 8, "column": 1, "end_line": 10, "end_column": 1}, "text": ""}]
+    }
+  ]
+}
+```
+
+The VS Code extension offers the fixes with edits in the light bulb; the
+design is in [editor-language-features.md](editor-language-features.md#quick-fixes).
+
 ## Related Decisions
 
 - [ADR-0015](../decisions/0015-solution-manifest-and-document-discovery.md) — discovery loader this command is built on
@@ -142,3 +227,4 @@ audits behind it are in [scoped-validation.md](scoped-validation.md).
 
 - `--schema-only` (an opt-out fast path skipping Phase 2's full solution load) was named in the module docstring as intended but was never built - there is currently no way to skip Phase 2.
 - Remote-qualified references (`@remote/name`) are not implemented - the index key already reserves a `remote` slot, always `None` today.
+- 2026-12-18: findings carry `fixes`, and `--spans` gives each its text edits, for the editor's quick fixes.

@@ -24,6 +24,11 @@ from strata.utils.transport import CommandResult
 
 TOKEN = "gate-token-value-1234567890"
 COMMIT = "a" * 40
+#: The saved plan as `show -json` prints it: one resource to create, so the apply runs.
+PLAN = {
+    "format_version": "1.2",
+    "resource_changes": [{"address": "null_resource.a", "change": {"actions": ["create"]}}],
+}
 
 
 def _write(root: Path, relative: str, content: str) -> None:
@@ -126,7 +131,7 @@ def terraform(monkeypatch):
     def _run(args, *, cwd=None, env=None, timeout=60, input=None, line_callback=None):
         calls.append(list(args))
         if args[1] == "show":  # the saved plan as JSON (never streamed)
-            return CommandResult(returncode=0, stdout='{"format_version": "1.2"}', stderr="")
+            return CommandResult(returncode=0, stdout=json.dumps(PLAN), stderr="")
         if line_callback is not None:
             line_callback("stdout", f"token is {TOKEN}")
         return CommandResult(returncode=0, stdout=f"token is {TOKEN}", stderr="")

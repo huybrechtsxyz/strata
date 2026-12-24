@@ -88,6 +88,10 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "strata.revealDocumentInGraph",
+        "title": "Reveal Document in Graph"
+      },
+      {
         "command": "strata.graphRevealTarget",
         "title": "Reveal Referenced Document in Graph",
         "icon": "$(target)"
@@ -236,6 +240,10 @@
           "when": "false"
         },
         {
+          "command": "strata.revealDocumentInGraph",
+          "when": "false"
+        },
+        {
           "command": "strata.checkIntegration",
           "when": "false"
         },
@@ -340,6 +348,31 @@
           "type": "boolean",
           "default": true,
           "description": "Re-validate the whole solution when a YAML file is saved."
+        },
+        "strata.linkReferences": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Make every reference in a solution file a link: Ctrl+click or F12 opens the document it names, Shift+F12 lists what names a document. Reloads the Graph view after a YAML file is saved, so the links match the file. Needs strata 2.20 or later."
+        },
+        "strata.referenceCodeLens": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show `N references` and `Reveal in Graph` above each document's `meta.name`. Needs `#strata.linkReferences#` and strata 2.20 or later."
+        },
+        "strata.tokenHover": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Hovering a value token (`${var:REGION}`, `${artifact:api.image_tag}`...) shows its value in each deployment and links to its declaration. Secrets are never shown. Needs strata 2.20 or later."
+        },
+        "strata.tokenCompletion": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Typing `${` offers the token kinds, and `${var:`, `${secret:`, `${feature:`, `${deployment:`, `${artifact:` and `${output:` what each can name. Needs strata 2.20 or later."
+        },
+        "strata.quickFixes": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "The light bulb on a problem offers the fix `strata validate` gives with it: a name it suggests for an unknown one, removing a stale pin or a repeated entry. Needs strata 2.20 or later."
         }
       }
     }
@@ -350,7 +383,7 @@
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
     "test": "vscode-test",
-    "test:unit": "node --test out/test/graphTree.test.js"
+    "test:unit": "node --test out/test/graphTree.test.js out/test/referenceIndex.test.js out/test/tokenIndex.test.js out/test/quickFixes.test.js out/test/documentRename.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

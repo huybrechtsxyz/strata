@@ -121,13 +121,20 @@ def _no_helm_version_probe(monkeypatch):
 def _show_answers_a_plan(monkeypatch):
     """These tests' fake tools print `ok` for every command; a real `terraform show -json` prints the saved plan as
     JSON (docs/design/ai-output-review.md, P1). The call still runs and is recorded; only its `ok` becomes a minimal
-    plan document, so no test here sees the "not a JSON plan" warning. test_deploy_plan_document.py covers P1."""
+    plan document, so no test here sees the "not a JSON plan" warning. test_deploy_plan_document.py covers P1.
+    The plan creates one resource: a plan with no changes is not applied."""
     real_show = TerraformIntegration.show
+    document = json.dumps(
+        {
+            "format_version": "1.2",
+            "resource_changes": [{"address": "null_resource.a", "change": {"actions": ["create"]}}],
+        }
+    )
 
     def _show(self, path, **kwargs):
         result = real_show(self, path, **kwargs)
         if kwargs.get("json_format", True) and result.is_successful and not result.stdout.lstrip().startswith("{"):
-            return CommandResult(returncode=0, stdout='{"format_version": "1.2"}', stderr=result.stderr)
+            return CommandResult(returncode=0, stdout=document, stderr=result.stderr)
         return result
 
     monkeypatch.setattr(TerraformIntegration, "show", _show)

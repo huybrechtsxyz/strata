@@ -10,6 +10,7 @@ other newer commands:
 - `graph nodes`: every document, with how many edges leave it and point at it, and what a view groups it by
   (tenant, tenants, layers, labels, tags); `--edges` adds the edges, for a view that wants both in one call.
 - `graph unreferenced`: the cleanup candidates (documents nothing uses).
+- `graph rename`: the edits that rename a document and every reference to it; `--write` makes them.
 
 Not a validator. `validate` already reports an unresolved reference as an
 error; this command's job is the opposite one: show the *shape* of a
@@ -39,8 +40,10 @@ from strata.commands.run import command_run
 from strata.controllers.artifact_usage import unreferenced_artifacts
 from strata.controllers.deployment_resolution import resolve_deployment_chains
 from strata.controllers.document_reachability import Node, cleanup_candidates, reference_edges, tenants_reaching
+from strata.controllers.document_rename import RenamePlan, apply_rename, plan_rename
 from strata.controllers.graph_controller import GraphEdge, GraphNode, build_nodes, build_reference_graph
 from strata.controllers.graph_query import Reached, parse_node_spec, query_edges, reach, spec_is_known
+from strata.controllers.graph_spans import edge_spans, name_spans
 from strata.controllers.semantic_checks import document_layers, path_convention_levels
 from strata.controllers.solution_context import SolutionContext, open_solution
 from strata.controllers.solution_controller import IndexEntry
@@ -49,6 +52,7 @@ from strata.models.deployment_model import DeploymentModel
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import UsageError
 from strata.utils.layout import display_path
+from strata.utils.yaml_spans import Span
 
 _PATH_HELP = "Where to start looking for the solution. Defaults to the current directory."
 
@@ -100,6 +104,8 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
     strata graph nodes         every document, with its in/out edge counts
     strata graph reach NAME    what one deployment reaches
     strata graph unreferenced  the documents nothing uses (cleanup candidates)
+    strata graph rename KIND/NAME NEW
+                               rename a document and every reference to it
     """
     if unreferenced:  # with no subcommand; with one, `resolve_command()` has already said so
         raise click.UsageError(
@@ -132,6 +138,12 @@ def graph_command(ctx: click.Context, unreferenced: bool) -> None:
     multiple=True,
     help="Only edges found this way (repeatable).",
 )
+@click.option(
+    "--spans",
+    is_flag=True,
+    default=False,
+    help="JSON: give each edge the span of its reference in the source file (`span`), for an editor to link it.",
+)
 @output_option
 @quiet_option
 @verbose_option
@@ -141,6 +153,7 @@ def graph_edges(
     to_text: str | None,
     depth: int | None,
     via: tuple[str, ...],
+    spans: bool,
     output: str,
     quiet: bool,
     verbose: bool,
@@ -157,6 +170,11 @@ def graph_edges(
     --from deployment/prd --depth 3
                                 and what those name, three levels down
     --to module --via pin       every pin on a module
+
+    With --spans, each JSON edge also has `span`: where the file names the
+    target (1-based lines and columns, end exclusive, columns in UTF-16
+    units), or null where it does not, such as a field inherited through
+    extends.
 
     \b
     Exit codes:
@@ -208,8 +226,19 @@ def graph_edges(
 
         run.report(findings, root=context.root, document_count=len(index))
         if isinstance(run.reporter, JsonReporter):
+            chosen = [edge for edge, _level in selected]
+            places = edge_spans(chosen) if spans else None
             run.reporter.data = {
-                "edges": [_edge_row(edge, context.root, level if querying else None) for edge, level in selected]
+                "edges": [
+                    _edge_row(
+                        edge,
+                        context.root,
+                        level if querying else None,
+                        with_span=places is not None,
+                        place=places[position] if places else None,
+                    )
+                    for position, (edge, level) in enumerate(selected)
+                ]
             }
         run.ok = True
 
@@ -263,6 +292,115 @@ def graph_reach(deployment: str, path: Path | None, output: str, quiet: bool, ve
         run.ok = True
 
 
+@graph_command.command("rename")
+@click.argument("document", metavar="KIND/NAME")
+@click.argument("new_name", metavar="NEW_NAME")
+@click.option("--path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
+@click.option("--write", is_flag=True, default=False, help="Make the edits in the files. Without it, only list them.")
+@output_option
+@quiet_option
+@verbose_option
+def graph_rename(
+    document: str, new_name: str, path: Path | None, write: bool, output: str, quiet: bool, verbose: bool
+) -> None:
+    """Rename a document and every reference to it.
+
+    Changes the document's meta.name and every place the solution names it:
+    a field, a store: artifact variable, the name inside a ${value:} or
+    ${artifact:} token, a version pin's key. An images pin is left: its key
+    is a service's name. Files are not moved.
+
+    Without --write it lists the edits (JSON: data.edits, each with its file
+    and span), for a review or an editor; with --write it makes them. It
+    refuses, and changes nothing, when a reference is not written in a file
+    (a name a template or a parameter set fills in), or when a document did
+    not load: a rename that misses a reference breaks the solution.
+
+    Other places the old name is written as a word (a parameter set value, a
+    label, a comment) are listed, not changed.
+
+    \b
+    strata graph rename provider/azure-main azure-west
+    strata graph rename artifact/api api-gateway --write
+
+    \b
+    Exit codes:
+      0  the edits are listed, or made with --write
+      3  the rename would miss a reference, or a document did not load
+      2  not inside a solution, no such document, the new name taken or
+         invalid, or bad arguments
+      1  system failure
+    """
+    with command_run("graph rename", output=output, quiet=quiet, verbose=verbose) as run:
+        spec = parse_node_spec(document)
+        if spec.name is None:
+            raise UsageError(f"'{document}': give the document as KIND/NAME, e.g. provider/azure-main.")
+        context = open_solution(resolve_work_path(path))
+        solution = context.controller.solution
+        index = context.controller.index
+        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root)
+
+        plan = plan_rename(index, PlatformKind(spec.kind), spec.name, new_name)
+        findings = Diagnostics()
+        if context.controller.failed:
+            findings.extend(context.diagnostics)
+            findings.error(
+                f"{len(context.controller.failed)} file(s) or document(s) did not load: a reference in them would be "
+                "missed.",
+                code="rename_solution_not_loaded",
+                hint="Fix what 'strata validate' reports, then rename.",
+            )
+            plan.edits = []
+        findings.extend(plan.diagnostics)
+
+        written: list[str] = []
+        if findings.ok and write:
+            written = apply_rename(plan)
+            run.step(f"renamed {spec.kind}/{spec.name} to {new_name} in {len(written)} file(s)")
+        elif findings.ok:
+            run.step(f"{len(plan.edits)} edit(s) in {len(plan.files)} file(s); --write makes them")
+        if output == "console":
+            _print_rename(plan, context.root, written=bool(written))
+
+        run.report(findings, root=context.root, document_count=len(index))
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.data = _rename_data(plan, context.root, written)
+        run.ok = findings.ok
+
+
+def _rename_data(plan: RenamePlan, root: Path, written: list[str]) -> dict[str, Any]:
+    return {
+        "kind": plan.kind,
+        "name": plan.name,
+        "new_name": plan.new_name,
+        "edits": [
+            {
+                "path": display_path(edit.path, root),
+                "span": edit.span.as_dict(),
+                "text": plan.new_name,
+                "document": edit.document,
+                "location": edit.location,
+                "via": edit.via,
+            }
+            for edit in plan.edits
+        ],
+        "mentions": [
+            {"path": display_path(mention.path, root), "span": mention.span.as_dict(), "line": mention.line}
+            for mention in plan.mentions
+        ],
+        "written": [display_path(path, root) for path in written],
+    }
+
+
+def _print_rename(plan: RenamePlan, root: Path, *, written: bool) -> None:
+    if not plan.edits:
+        return
+    click.echo(f"{plan.kind}/{plan.name} -> {plan.new_name}{'' if written else ' (not written: --write makes it)'}")
+    for edit in plan.edits:
+        place = f"{display_path(edit.path, root)}:{edit.span.line}:{edit.span.column}"
+        click.echo(f"  {place:<50} {edit.document} {edit.location}")
+
+
 @graph_command.command("nodes")
 @click.option("--path", type=click.Path(file_okay=False, path_type=Path), default=None, help=_PATH_HELP)
 @click.option(
@@ -272,10 +410,16 @@ def graph_reach(deployment: str, path: Path | None, output: str, quiet: bool, ve
     default=False,
     help="Also list every edge, as 'strata graph edges' does: both in one run.",
 )
+@click.option(
+    "--spans",
+    is_flag=True,
+    default=False,
+    help="JSON: give each node the span of its meta.name (`name_span`), and with --edges each edge its `span`.",
+)
 @output_option
 @quiet_option
 @verbose_option
-def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, verbose: bool) -> None:
+def graph_nodes(path: Path | None, with_edges: bool, spans: bool, output: str, quiet: bool, verbose: bool) -> None:
     """List every document of the solution, with how many edges leave it and point at it.
 
     A document with no edge is listed too. The counts are over the edges
@@ -287,6 +431,8 @@ def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, v
     the tenants of the deployments that reach it, the layer segments its
     folder gives under the configuration's spec.paths, its labels and tags,
     whether it is partial, and why 'strata graph unreferenced' lists it.
+    With --spans, each row also has `name_span`, where its meta.name value
+    is in the file, and each edge `span`, as 'strata graph edges --spans'.
 
     \b
     Exit codes:
@@ -325,12 +471,19 @@ def graph_nodes(path: Path | None, with_edges: bool, output: str, quiet: bool, v
 
         run.report(findings, root=context.root, document_count=len(index))
         if isinstance(run.reporter, JsonReporter):
-            data: dict[str, Any] = {
-                "nodes": [_node_row(node, context.root) for node in nodes],
-                "conventions": path_convention_levels(index),
-            }
+            rows = [_node_row(node, context.root) for node in nodes]
+            if spans:
+                for row, place in zip(rows, name_spans(nodes), strict=True):
+                    row["name_span"] = place.as_dict() if place else None
+            data: dict[str, Any] = {"nodes": rows, "conventions": path_convention_levels(index)}
             if with_edges:
-                data["edges"] = [_edge_row(edge, context.root) for edge in edges]
+                places = edge_spans(edges) if spans else None
+                data["edges"] = [
+                    _edge_row(
+                        edge, context.root, with_span=places is not None, place=places[position] if places else None
+                    )
+                    for position, edge in enumerate(edges)
+                ]
             run.reporter.data = data
         run.ok = True
 
@@ -419,14 +572,19 @@ def _cleanup_candidates(
     return sorted(candidates, key=lambda item: (item[0].ref.kind.value, item[0].ref.name))
 
 
-def _edge_row(edge: GraphEdge, root: Path, level: int | None = None) -> dict[str, Any]:
+def _edge_row(
+    edge: GraphEdge, root: Path, level: int | None = None, *, with_span: bool = False, place: Span | None = None
+) -> dict[str, Any]:
     """An edge for JSON: `GraphEdge` plus `path`, the source file relative to the solution root (absolute when it is
     outside it), the one to quote; `source_path` stays absolute. With `--from` or `--to`, `depth`: the level the
-    walk found it at (1: touching the document asked about)."""
+    walk found it at (1: touching the document asked about). With `--spans`, `span`: where the file names the target,
+    or `None`."""
     row = asdict(edge)
     row["path"] = display_path(edge.source_path, root)
     if level is not None:
         row["depth"] = level
+    if with_span:
+        row["span"] = place.as_dict() if place is not None else None
     return row
 
 

@@ -18,6 +18,10 @@ import { DiagnosticsProvider } from './providers/diagnosticsProvider';
 import { EdgeItem, GraphViewProvider } from './providers/graphViewProvider';
 import { IntegrationItem, IntegrationsViewProvider } from './providers/integrationsViewProvider';
 import { PoliciesViewProvider, PolicyItem } from './providers/policiesViewProvider';
+import { LINK_SETTING, REVEAL_COMMAND, ReferenceNavigation } from './providers/referenceNavigation';
+import { QuickFixProvider } from './providers/quickFixProvider';
+import { DocumentRenameProvider } from './providers/renameProvider';
+import { TokenAssist } from './providers/tokenAssist';
 import { StatusBarProvider } from './providers/statusBarProvider';
 import { Envelope, StrataClient } from './strataClient';
 
@@ -86,6 +90,25 @@ async function runReported<T>(
     }
 }
 
+/**
+ * After a YAML file is saved, load the graph again so the editor's links match the file as saved
+ * (`strata.linkReferences`). The saved file has no links until the load is done; saves close together load once.
+ */
+function refreshReferencesOnSave(graphView: GraphViewProvider, navigation: ReferenceNavigation): vscode.Disposable {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const subscription = vscode.workspace.onDidSaveTextDocument((document) => {
+        if (document.uri.scheme !== 'file' || !/\.ya?ml$/i.test(document.uri.fsPath)) return;
+        if (!vscode.workspace.getConfiguration('strata').get<boolean>(LINK_SETTING, true)) return;
+        navigation.markStale(document.uri.fsPath);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+            timer = undefined;
+            void graphView.refresh().then(() => navigation.clearStale());
+        }, 1000);
+    });
+    return vscode.Disposable.from(subscription, { dispose: () => timer && clearTimeout(timer) });
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) return;
@@ -95,7 +118,7 @@ export function activate(context: vscode.ExtensionContext): void {
     _diagnostics = new DiagnosticsProvider();
     _diagnostics.setClient(_client);
     _diagnostics.register(context);
-    context.subscriptions.push(_diagnostics);
+    context.subscriptions.push(_diagnostics, new QuickFixProvider(_diagnostics).register());
 
     _graphView = new GraphViewProvider(context.workspaceState);
     _graphView.setClient(_client);
@@ -103,6 +126,19 @@ export function activate(context: vscode.ExtensionContext): void {
     const graphTree = vscode.window.createTreeView('strataGraph', { treeDataProvider: _graphView });
     _graphView.setView(graphTree);
     context.subscriptions.push(_graphView, graphTree);
+
+    const graphView = _graphView;
+    const navigation = new ReferenceNavigation(() => graphView.references);
+    context.subscriptions.push(
+        navigation.register(),
+        new DocumentRenameProvider(navigation, _client, folder.uri.fsPath).register(),
+        refreshReferencesOnSave(graphView, navigation),
+        graphView.onDidLoadReferences(() => navigation.indexChanged()),
+        vscode.commands.registerCommand(REVEAL_COMMAND, async (kind: string, name: string) => {
+            await vscode.commands.executeCommand('workbench.view.extension.strata');
+            await graphView.revealDocument(kind, name);
+        }),
+    );
 
     _statusBar = new StatusBarProvider();
     _statusBar.setClient(_client);
@@ -116,7 +152,9 @@ export function activate(context: vscode.ExtensionContext): void {
     const selector = new DeploymentSelector(client, context.workspaceState);
     const integrationsView = new IntegrationsViewProvider(client, () => selector.current);
     const policiesView = new PoliciesViewProvider(client, () => selector.current);
+    const tokens = new TokenAssist(client, folder.uri.fsPath, () => selector.current);
     context.subscriptions.push(
+        tokens.register(),
         selector,
         integrationsView,
         policiesView,

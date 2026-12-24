@@ -108,6 +108,18 @@ parameters).
   itself accepts, so a pipeline split into plan/apply stages never
   silently loses audit coverage relative to a monolithic `deploy run`.
   `--force` stays the existing documented no-op.
+- **A plan with no changes is never applied**, by `deploy apply` or
+  `deploy run`: applying one does nothing, and Terraform Cloud refuses it
+  ("Saved plan has no changes"). The plan document `deploy plan` writes
+  beside the plan (`<step>.plan.json`, docs/design/ai-output-review.md)
+  decides, through `InfraIntegration.plan_has_changes()`: Terraform's
+  `applyable`, or failing that any resource or output change, a move or an
+  import. The step reports "no changes in the plan for step '<step>',
+  apply skipped" and its outputs are still collected. Without the document
+  (not carried to the `apply` job, or `show -json` failed), or when it
+  cannot tell, the plan is applied as before. Not `plan
+  -detailed-exitcode`: its exit code 2 for "changes" would be a failure to
+  every caller of `plan()`, and the document is already there.
 
 ### Naming: `check`, not `validate` (with a hidden alias)
 
@@ -147,7 +159,9 @@ section, not resolved here.
   invocation to the `deploy apply` invocation.** Trivial if both run
   sequentially against the same filesystem (one job, several steps); if
   they run in separate CI jobs/runners, the file must be passed as a
-  build artifact (upload after `plan`, download before `apply`).
+  build artifact (upload after `plan`, download before `apply`). Carry
+  `<step>.plan.json` with it: without it `deploy apply` cannot tell an
+  empty plan and applies it, which Terraform Cloud refuses.
 - **Terraform plan files are not portable across differing backend
   config/provider lock files** (an inherent Terraform constraint, not
   strata-specific) — `deploy apply` lets Terraform's own apply-time error

@@ -35,7 +35,13 @@ This extension brings those checks into the editor, so you see a mistake while y
 Save any YAML file and the extension runs `strata validate` across the **entire** solution, since
 a rename in one document can break references in five others. Schema errors, references to
 documents that don't exist, variables nothing provides and dangling version pins appear in the
-**Problems** panel, on the field that caused them.
+**Problems** panel, on the field that caused them, in the right document of a file that holds several. A missing
+field is underlined on its parent.
+
+Where one change obviously settles a problem, the light bulb (**Ctrl+.**) offers it, with strata 2.20 or later: the
+name strata suggests for a reference to one that doesn't exist, or removing a stale pin, a version listed twice, or a
+parameter value nothing reads. Strata decides the fix and the extension applies it as an ordinary edit, so
+**Ctrl+Z** undoes it. A file changed since the last validation offers no fix until you save it.
 
 ### See how your documents connect
 
@@ -52,6 +58,33 @@ documents nothing uses, with the reason: a cleanup list. To get to one document,
 every document by name, path and tenant and reveals the one you pick; **Filter** keeps the
 documents that match the words you type, with their groups. Use the view to answer *"what breaks if
 I rename this?"* before you rename it.
+
+### Follow a reference from the editor
+
+With strata 2.20 or later, every reference in a solution file is a link: the workspace a deployment names,
+an environment's base, a `${value:...}` or `${artifact:...}` token, a version pin. **Ctrl+click** it, or
+press **F12**, to open the document it names at its `meta.name`; **Alt+F12** peeks at it without leaving
+the file. **Shift+F12** lists every place that names a document: on a reference, the document it names;
+anywhere else in a document, that document. The links follow the file as saved: a file with unsaved
+changes shows none until you save it, and a save reloads the Graph view to match.
+
+**F2** on a document's `meta.name`, or on a reference to it, renames the document and every reference to it in
+the solution, tokens and version pins included, as one edit (**Shift+Enter** previews it; **Ctrl+Z** undoes it).
+Strata refuses, and says why, when it would miss a reference; renaming a deployment asks first, since its name is
+its identity at deploy time. Other places the old name is written, such as a comment, are named afterwards, not
+changed, and files are not moved. Save your YAML files before renaming.
+
+Turn on `strata.referenceCodeLens` to see, above each document's `meta.name`, how many places name it
+(click to list them inline) and **Reveal in Graph**.
+
+### See what a token resolves to
+
+With strata 2.20 or later, hover a value token, `${var:REGION}`, `${artifact:api.image_tag}`,
+`${deployment:tenant}`, to see its value in each deployment: deployments that agree share a row, the one
+picked in the status bar comes first, and each row links to the line that declares it. A deployment that
+cannot resolve the token is named. Secrets show their store and what it is asked for, never a value.
+Typing `${` offers the token kinds, and `${var:` (or `secret`, `feature`, `deployment`, `artifact`,
+`output`) what each can name. The values are read from the solution as saved, and reloaded after a save.
 
 ### Integrations and policies at a glance
 
@@ -135,6 +168,11 @@ exists. Every file it touches is listed in the **Strata** output channel.
 | ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------- |
 | `strata.cliPath`        | `"strata"` | The CLI to run. The default looks in the workspace `.venv`/`venv` first, then `PATH`. Example: `"uv run strata"`. |
 | `strata.validateOnSave` | `true`     | Re-validate the whole solution whenever a YAML file is saved.                                                     |
+| `strata.linkReferences` | `true`     | Make references links (Ctrl+click, F12, Shift+F12, F2), and reload the Graph view after a save so they match the file. |
+| `strata.referenceCodeLens` | `false` | Show `N references` and **Reveal in Graph** above each document's `meta.name`.                                   |
+| `strata.tokenHover`     | `true`     | Show a value token's value in each deployment on hover. Secrets are never shown.                                   |
+| `strata.tokenCompletion` | `true`    | Complete token kinds after `${` and keys after `${var:` and the other kinds.                                       |
+| `strata.quickFixes`     | `true`     | Offer the fixes `strata validate` gives in the light bulb.                                                         |
 
 ## Troubleshooting
 

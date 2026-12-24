@@ -36,6 +36,32 @@ export interface Diagnostic {
     code?: string;
     /** What to do about it, when strata knows (docs/design/diagnostic-guidance.md). */
     hint?: string;
+    /** The document in `source` it is about, `kind/name`, when strata knows (CLI 2.20). */
+    document?: string;
+    /**
+     * With `validate --spans` (CLI 2.20): the field it is about, or for a missing field its nearest parent; `null`
+     * where strata cannot tell. Absent from an older CLI.
+     */
+    span?: Span | null;
+    /** Obvious changes that settle it, best first (CLI 2.20): the editor's quick fixes. */
+    fixes?: Fix[];
+}
+
+/** A quick fix from `strata validate`: what it does, and with `--spans` the text edits that do it. */
+export interface Fix {
+    title: string;
+    action: 'replace' | 'remove';
+    location: string;
+    value?: string;
+    expected?: string;
+    /** With `--spans`: the edits; `null` where the file does not allow a tidy edit (a flow list, the only entry). */
+    edits?: TextEdit[] | null;
+}
+
+/** One text edit: put `text` in place of `span`; an empty `text` deletes. */
+export interface TextEdit {
+    span: Span;
+    text: string;
 }
 
 export interface Summary {
@@ -56,6 +82,67 @@ export interface Envelope<T> {
 }
 
 /** One edge from `strata graph edges`'s `data.edges` — mirrors `GraphEdge` in graph_controller.py. */
+/**
+ * Where a reference or a document name sits in its file (`strata graph ... --spans`, CLI 2.20): 1-based lines and
+ * columns, the end exclusive, columns in UTF-16 units as VS Code counts them.
+ */
+export interface Span {
+    line: number;
+    column: number;
+    end_line: number;
+    end_column: number;
+}
+
+/** One place `strata graph rename` writes the new name (CLI 2.20): `path` is relative to the solution root. */
+export interface RenameEdit {
+    path: string;
+    span: Span;
+    text: string;
+    document: string;
+    location: string;
+    via: string;
+}
+
+/** `strata graph rename`'s `data`: the edits, and the other places the old name is written. */
+export interface RenameData {
+    kind: string;
+    name: string;
+    new_name: string;
+    edits: RenameEdit[];
+    mentions: { path: string; span: Span; line: string }[];
+    written: string[];
+}
+
+/** Where a token's value is declared: `values tokens`' `source`. */
+export interface TokenSource {
+    kind: string;
+    name: string;
+    /** Relative to the solution root, absolute when outside it. */
+    path: string;
+}
+
+/** One token as one deployment resolves it (`strata values tokens`, CLI 2.20). */
+export interface TokenRow {
+    /** `kind:key`, as written between `${` and `}`. */
+    token: string;
+    kind: string;
+    key: string;
+    deployment: string;
+    store: string | null;
+    /** The value when the documents hold it; never a secret's. */
+    value: string | null;
+    /** What the store is asked for; masked for a constant secret. */
+    ref: string | null;
+    description: string | null;
+    source: TokenSource | null;
+    span?: Span | null;
+}
+
+export interface TokenData {
+    deployments: string[];
+    tokens: TokenRow[];
+}
+
 export interface GraphEdge {
     source_kind: string;
     source_name: string;
@@ -73,6 +160,11 @@ export interface GraphEdge {
      * `reference`.
      */
     via?: GraphEdgeVia;
+    /**
+     * With `--spans` (CLI 2.20): where the source file names the target; `null` where it does not (a field inherited
+     * through `extends`). Absent from an older CLI, or a call without `--spans`.
+     */
+    span?: Span | null;
 }
 
 export type GraphEdgeVia = 'reference' | 'store' | 'pin' | 'token';
@@ -128,6 +220,8 @@ export interface GraphNodeRow {
     labels?: Record<string, unknown> | null;
     tags?: unknown[] | null;
     unreferenced?: string | null;
+    /** With `--spans` (CLI 2.20): where the document's `meta.name` value is; `null` when the file does not write it. */
+    name_span?: Span | null;
 }
 
 /** One `spec.paths` convention's segments, for the levels of a grouping by layers (CLI 2.17). */
@@ -329,6 +423,13 @@ interface ExecFileError extends Error {
 }
 
 export class StrataClient {
+    /** Whether the CLI takes `graph nodes --spans`: unknown until asked, `false` once it refused this session. */
+    private _spans: boolean | undefined;
+    /** The same for `validate --spans`. */
+    private _validateSpans: boolean | undefined;
+    /** Whether the CLI has `values tokens`: unknown until first asked. */
+    private _tokens: boolean | undefined;
+
     constructor(private readonly cwd: string) { }
 
     /** Run one `strata` subcommand and parse its JSON envelope. */
@@ -360,9 +461,28 @@ export class StrataClient {
         }
     }
 
-    /** `strata validate [path]` — the whole solution, never one file (v2 has no `-f`). */
+    /**
+     * `strata validate [path] --spans` — the whole solution, never one file (v2 has no `-f`), each finding placed in
+     * its file. A CLI before 2.20 rejects `--spans`: it is asked again without, and not asked for spans again this
+     * session.
+     */
     async validate(path?: string): Promise<Envelope<Record<string, never>>> {
-        return this.run<Record<string, never>>(['validate', ...(path ? [path] : [])]);
+        const spans = this._validateSpans !== false;
+        try {
+            const envelope = await this.run<Record<string, never>>([
+                'validate',
+                ...(path ? [path] : []),
+                ...(spans ? ['--spans'] : []),
+            ]);
+            if (spans) this._validateSpans = true;
+            return envelope;
+        } catch (err) {
+            if (spans && err instanceof StrataCLIError && /no such option:?\s*['"]?--spans/i.test(err.stderr)) {
+                this._validateSpans = false;
+                return this.validate(path);
+            }
+            throw err;
+        }
     }
 
     /**
@@ -435,16 +555,58 @@ export class StrataClient {
      * envelope), and one from before 2.16 reads `nodes` as a PATH and answers as `graph`. Any other failure is thrown.
      */
     async graphView(path?: string): Promise<Envelope<GraphNodesData> | 'unsupported' | 'tooLarge'> {
+        const spans = this._spans !== false;
         try {
             const envelope = await this.run<GraphNodesData>(
-                ['graph', 'nodes', '--edges', ...(path ? ['--path', path] : [])],
+                ['graph', 'nodes', '--edges', ...(spans ? ['--spans'] : []), ...(path ? ['--path', path] : [])],
                 GRAPH_VIEW_MAX_BUFFER,
             );
+            if (spans && envelope.command === 'graph nodes') this._spans = true;
             return envelope.command === 'graph nodes' ? envelope : 'unsupported';
         } catch (err) {
+            // A CLI before 2.20 knows `--edges` but not `--spans`: ask again without it, and stop asking this session.
+            if (spans && err instanceof StrataCLIError && /no such option:?\s*['"]?--spans/i.test(err.stderr)) {
+                this._spans = false;
+                return this.graphView(path);
+            }
             if (err instanceof StrataCLIError && /no such option/i.test(err.stderr)) return 'unsupported';
             // More than even its larger buffer holds: the separate calls each answer less.
             if (err instanceof StrataCLIError && err.tooLarge) return 'tooLarge';
+            throw err;
+        }
+    }
+
+    /**
+     * `strata values tokens --spans`: what every token can name, per deployment that is not partial, read from the
+     * documents alone. `'unsupported'` from a CLI before 2.20, which has no such command (exit 2, no envelope); it is
+     * not asked again this session.
+     */
+    async valueTokens(): Promise<Envelope<TokenData> | 'unsupported'> {
+        if (this._tokens === false) return 'unsupported';
+        try {
+            const envelope = await this.run<TokenData>(['values', 'tokens', '--spans'], GRAPH_VIEW_MAX_BUFFER);
+            this._tokens = true;
+            return envelope;
+        } catch (err) {
+            if (err instanceof StrataCLIError && /no such command:?\s*['"]?tokens/i.test(err.stderr)) {
+                this._tokens = false;
+                return 'unsupported';
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * `strata graph rename KIND/NAME NEW_NAME` without `--write`: the edits that rename the document and every
+     * reference to it. A refusal (exit 2 or 3) is an envelope with `ok: false` and its findings. `'unsupported'` from
+     * a CLI before 2.20, whose `graph` group reads `rename` as an old flat `PATH` and fails without an envelope.
+     */
+    async renameDocument(kind: string, name: string, newName: string): Promise<Envelope<RenameData> | 'unsupported'> {
+        try {
+            const envelope = await this.run<RenameData>(['graph', 'rename', `${kind}/${name}`, newName]);
+            return envelope.command === 'graph rename' ? envelope : 'unsupported';
+        } catch (err) {
+            if (err instanceof StrataCLIError && /was replaced by|no such command/i.test(err.stderr)) return 'unsupported';
             throw err;
         }
     }

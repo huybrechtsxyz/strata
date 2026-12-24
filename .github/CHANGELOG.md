@@ -8,6 +8,48 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-24
+
+### Added
+
+- **The VS Code extension works inside the YAML editor.** With this CLI, references are links (Ctrl+click, F12,
+  Shift+F12 for every place naming a document), problems sit on the field they are about, value tokens show their
+  value per deployment on hover and complete as you type, the light bulb offers the fixes `strata validate` gives, and
+  F2 renames a document with every reference to it. All of it comes from the CLI answers below. See the extension's
+  changelog.
+- **`strata graph edges --spans` and `strata graph nodes --spans`** say where each reference sits in its file: a
+  `span` per edge (1-based lines and columns, columns in UTF-16 units, as editors count them) covering the value,
+  token or pin key that names the target, and a `name_span` per document for its `meta.name`. `null` where the file
+  does not name the target, such as a field inherited through `extends`. The VS Code extension uses them to link
+  references.
+- **`strata validate --spans`** places each finding in its file: `span` covers the field's value, a section's key, or
+  for a missing field the key of its nearest parent, in the right document of a file of several. Findings now name
+  that document too, as `document` (`kind/name`), wherever the check knows it.
+- **`strata values tokens [DEPLOYMENT]...`** lists what each value token can name, per deployment, from the documents
+  alone: `${var:}`, `${secret:}` and `${feature:}` keys with their value or store reference, `${deployment:}`
+  built-ins, `${artifact:NAME.FIELD}` as each deployment pins it, and the steps `${output:}` can name. No store is
+  contacted and no secret is shown. `--spans` places each declaration. The VS Code extension uses it for hover and
+  completion.
+- **`strata validate` findings carry `fixes`** in JSON when one change obviously settles them: the name a "did you
+  mean" suggests for an unknown reference, remote or remote integration; removing a stale or unused pin, a version
+  listed twice, or a parameter value nothing reads. With `--spans`, each fix gives the text edits that make it. The
+  VS Code extension offers them as quick fixes.
+- **`strata graph rename KIND/NAME NEW_NAME [--write]`** renames a document and every reference to it: its
+  `meta.name`, fields naming it, the name inside `${value:}` and `${artifact:}` tokens, and version pin keys (not an
+  `images` pin, which names a service). Without `--write` it lists the edits. It refuses, writing nothing, when a
+  reference is not written in a file, and lists the other places the old name is written instead of changing them.
+  The VS Code extension uses it for F2.
+
+### Fixed
+
+- **`strata deploy run` and `strata deploy apply` no longer apply a Terraform or OpenTofu plan with no changes.**
+  Terraform Cloud refuses one ("Saved plan has no changes"), so a deployment against it failed on every run that had
+  nothing to change. The step now says "no changes in the plan, apply skipped" and still collects its outputs for
+  the steps after it. The saved plan's JSON document (`<step>.plan.json`) decides: without one, or when it cannot
+  tell, the plan is applied as before.
+- **VS Code: findings in the second and later documents of a file** were filed on a file named
+  `path (document N)`, so the editor never showed them. They now show on the file, on the field they are about.
+
 ## [2.19.0] - 2026-12-16
 
 ### Added
@@ -1248,7 +1290,8 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.19.0...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.20.0...HEAD
+[2.20.0]: https://github.com/huybrechtsxyz/strata/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/huybrechtsxyz/strata/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/huybrechtsxyz/strata/compare/v2.18.0...v2.18.1
 [2.18.0]: https://github.com/huybrechtsxyz/strata/compare/v2.17.0...v2.18.0

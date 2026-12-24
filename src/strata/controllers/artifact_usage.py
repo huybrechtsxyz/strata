@@ -130,6 +130,7 @@ def check_unused_artifacts(context: SolutionContext) -> Diagnostics:
                 f"Artifact '{name}' ({artifact.spec.image_name}) is referenced ({', '.join(uses)}) but no deployment "
                 "reaches it yet, so no deployment runs it. Fine for an image staged before its first deployment.",
                 source=str(entry.source),
+                document=str(entry.ref),
                 location="meta.name",
                 code="artifact_unused",
             )
@@ -139,6 +140,7 @@ def check_unused_artifacts(context: SolutionContext) -> Diagnostics:
             "no module service artifact, no ${artifact:" + name + ".FIELD} token and no version pin names it. "
             "Reference it, or remove it.",
             source=str(entry.source),
+            document=str(entry.ref),
             location="meta.name",
             code="artifact_unused",
         )
