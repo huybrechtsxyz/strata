@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How To: Find What Uses a Document Before You Change It &mdash; strata 2.19.0 documentation</title>
+  <title>How To: Find What Uses a Document Before You Change It &mdash; strata 2.20.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=2e0f1e25"></script>
+      <script src="../_static/documentation_options.js?v=50d84e18"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -69,6 +69,8 @@
 <li class="toctree-l2"><a class="reference internal" href="#find-what-names-it">1. Find what names it</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#see-what-a-deployment-gets-from-it">2. See what a deployment gets from it</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#check-before-you-delete">3. Check before you delete</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#rename-it-everywhere">4. Rename it everywhere</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#in-vs-code">In VS Code</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#for-scripts-and-agents">For scripts and agents</a></li>
 </ul>
 </li>
@@ -188,6 +190,23 @@ name. <code class="docutils literal notranslate"><span class="pre">strata</span>
   module/spare  reached by no deployment  (modules/spare.yaml)
 </pre></div>
 </div>
+</section>
+<section id="rename-it-everywhere">
+<span id="4-rename-it-everywhere"></span><h2>4. Rename it everywhere<a class="headerlink" href="#rename-it-everywhere" title="Link to this heading"></a></h2>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>$ strata graph rename artifact/example-api orders-api
+</pre></div>
+</div>
+<p>lists every edit: the document’s <code class="docutils literal notranslate"><span class="pre">meta.name</span></code>, each field naming it, the name inside <code class="docutils literal notranslate"><span class="pre">${value:}</span></code> and <code class="docutils literal notranslate"><span class="pre">${artifact:}</span></code>
+tokens, and version pin keys. Nothing is written until you add <code class="docutils literal notranslate"><span class="pre">--write</span></code>. Comments and other text that happen to hold
+the old name are listed as mentions, not changed. It refuses, writing nothing, when a reference has no place in a
+file it could edit.</p>
+</section>
+<section id="in-vs-code">
+<h2>In VS Code<a class="headerlink" href="#in-vs-code" title="Link to this heading"></a></h2>
+<p>With the strata extension, the same answers are in the editor: Shift+F12 anywhere in a document lists every place
+that names it, F12 on a reference opens what it names, and F2 on a <code class="docutils literal notranslate"><span class="pre">meta.name</span></code> or a reference renames the document
+(Shift+Enter previews, Ctrl+Z undoes). <code class="docutils literal notranslate"><span class="pre">strata.referenceCodeLens</span></code> shows the count above each document. See
+<span class="xref myst">editor-language-features.md</span>.</p>
 </section>
 <section id="for-scripts-and-agents">
 <h2>For scripts and agents<a class="headerlink" href="#for-scripts-and-agents" title="Link to this heading"></a></h2>
