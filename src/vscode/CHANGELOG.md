@@ -8,6 +8,8 @@ version with no section here made no change to the extension. For 1.x, see the
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-24
+
 The editor features below need strata 2.20; against an older CLI the extension asks once, then works as before:
 the Graph view without links, problems placed by key, and no hover, completion, quick fixes or rename.
 

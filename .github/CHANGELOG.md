@@ -8,6 +8,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-24
+
 ### Added
 
 - **The VS Code extension works inside the YAML editor.** With this CLI, references are links (Ctrl+click, F12,
@@ -1288,7 +1290,8 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.19.0...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.20.0...HEAD
+[2.20.0]: https://github.com/huybrechtsxyz/strata/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/huybrechtsxyz/strata/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/huybrechtsxyz/strata/compare/v2.18.0...v2.18.1
 [2.18.0]: https://github.com/huybrechtsxyz/strata/compare/v2.17.0...v2.18.0
