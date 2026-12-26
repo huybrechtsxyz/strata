@@ -68,7 +68,7 @@ from strata.models.attributeconfig_model import AttributeConfigModel
 from strata.models.common_models import ModuleReferenceModel, PlatformKind, SourceModel
 from strata.models.configuration_model import ConfigurationModel, ConfigurationSecurityModel, PathConventionModel
 from strata.models.deployment_model import AnyDeploymentModel, DeploymentModel, DeploymentVerifyModel
-from strata.models.dns_model import DnsModel
+from strata.models.dns_model import DnsModel, dns_domain_key
 from strata.models.environment_model import EnvironmentModel
 from strata.models.integration_model import Capability, IntegrationModel
 from strata.models.module_model import ModuleModel
@@ -3141,12 +3141,16 @@ def _check_dns_records(index: DocumentIndex) -> Diagnostics:
     """
     diagnostics = Diagnostics()
     zone_sources: dict[str, list[str]] = {}
+    zone_names: dict[str, str] = {}
     for entry in index.all_of(PlatformKind.DNS):
         dns = cast(DnsModel, entry.model)
         for zone in dns.spec.zones:
-            zone_sources.setdefault(zone.name, []).append(str(entry.source))
+            key = dns_domain_key(zone.name)
+            zone_names.setdefault(key, zone.name)
+            zone_sources.setdefault(key, []).append(str(entry.source))
 
-    for zone_name, sources in zone_sources.items():
+    for key, sources in zone_sources.items():
+        zone_name = zone_names[key]
         if len(sources) > 1:
             diagnostics.warning(
                 f"DNS zone '{zone_name}' is declared in {len(sources)} documents: "

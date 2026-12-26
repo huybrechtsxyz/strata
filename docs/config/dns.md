@@ -12,7 +12,9 @@ DNS zones and records. A single file can declare multiple independently-tagged z
     - `type` — `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `SRV`, `NS`, `PTR`, `CAA`
     - `value` — a literal, or a `${var:}`/`${secret:}`/`${feature:}`/`${output:STEP.KEY}`/
       `${value:kind.name.path}` token
-    - `priority` — only valid for `MX`/`SRV` records
+    - `name` — `@` for the zone itself, a short name (`www`, `_dmarc`), or the full name
+      (`www.example.com`, with or without the trailing dot); passed to Terraform as written
+    - `priority` — `0`–`65535`, lower is preferred; only valid for `MX`/`SRV` records
   - `configuration` — raw provisioner passthrough
   - `default_tags` / `custom_tags` — cloud tags
   - `custom` — free-form data
@@ -22,10 +24,12 @@ DNS zones and records. A single file can declare multiple independently-tagged z
 - Within one zone, records are rejected if they exactly duplicate another
   record's `(name, type, value)`, or if a `CNAME` shares its `name` with any
   other record (including another `CNAME`) — invalid in DNS itself, not just
-  a strata convention. A record whose `value` still carries an unresolved
+  a strata convention. Names are compared as DNS compares them: case is ignored,
+  and `@`, the zone's domain and a full name (`www.example.com.`) mean the same
+  as the short form. Values are compared as written. A record whose `value` still carries an unresolved
   `${...}` token is skipped for the duplicate-value check (its real value
   isn't known until build/deploy time).
-- The same zone domain (`name`) declared by two or more documents produces a
+- The same zone domain (`name`, case and a trailing dot ignored) declared by two or more documents produces a
   `strata validate` warning (`dns_zone_declared_twice`) — provisioning both
   will likely conflict depending on provider/apply order.
 

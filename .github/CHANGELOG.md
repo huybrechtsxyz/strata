@@ -8,6 +8,16 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **`kind: dns`: an `MX` or `SRV` record with priority `0`** was rejected. `0` is valid and common (Microsoft 365's
+  `MX` uses it); `priority` now takes `0` to `65535`.
+- **`kind: dns`: names written another way escaped the record checks.** A `CNAME` `www` next to an `A` record
+  `www.example.com.`, or the same record on `@` and on `example.com`, passed `strata validate`. Record names are now
+  compared as DNS compares them: case ignored, and `@`, the zone's domain and a full name, with or without the
+  trailing dot, mean the same as the short form. Zone names are compared the same way, within a document and for
+  `dns_zone_declared_twice`.
+
 ## [2.20.0] - 2026-12-24
 
 ### Added

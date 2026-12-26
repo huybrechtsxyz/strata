@@ -17,6 +17,28 @@ from strata.utils.names import check_unique_names
 from strata.utils.value_tokens import has_value_tokens, validate_value_tokens
 
 
+def dns_domain_key(domain: str) -> str:
+    """A zone's domain as DNS compares it: without a trailing dot, case ignored."""
+    return domain.strip().rstrip(".").lower()
+
+
+def dns_owner_key(name: str, zone: str) -> str:
+    """A record's name as DNS compares it, relative to its zone: case ignored, a trailing dot dropped, and
+    `@`, the zone's own domain and a name ending in `.<zone>` written the way the short form would be.
+
+    `www`, `WWW`, `www.example.com` and `www.example.com.` are the same name in zone `example.com`; `@`,
+    `example.com` and `example.com.` are the zone itself. A name that ends in the zone's domain is read as
+    already complete, as DNS providers read it, not as `www.example.com.example.com`.
+    """
+    owner = dns_domain_key(name)
+    domain = dns_domain_key(zone)
+    if owner in ("@", domain):
+        return "@"
+    if owner.endswith("." + domain):
+        return owner[: -len(domain) - 1]
+    return owner
+
+
 class DnsRecordType(str, Enum):
     """DNS record type."""
 
@@ -75,10 +97,11 @@ class DnsRecordModel(PlatformBaseModel):
     ttl: int | None = Field(None, ge=1, description="Record-level TTL override in seconds (>=1 if set)")
     priority: int | None = Field(
         None,
-        ge=1,
+        ge=0,
         le=65535,
-        description="Priority, 1-65535. Only valid for MX and SRV records.\n\n"
-        "Design notes: Priority for MX/SRV records (1-65535 if set)",
+        description="Priority, 0-65535 (lower is preferred). Only valid for MX and SRV records.\n\n"
+        "Design notes: Priority for MX/SRV records (0-65535 if set; 0 is valid and common, e.g. "
+        "Microsoft 365's MX)",
     )
     description: str | None = Field(
         None, min_length=1, description="Description of the DNS record, optionally for provider"
@@ -130,6 +153,8 @@ class DnsZoneModel(PlatformBaseModel):
         "A record is a duplicate when its name, type and value are all the same. Records whose "
         "value contains a token are skipped in this comparison.",
         "A `CNAME` record's name cannot be shared with any other record in the zone, including another `CNAME`.",
+        "Names are compared as DNS compares them: case ignored, and `@`, the zone's domain and a full name "
+        "(`www.example.com`, with or without the trailing dot) mean the same as the short form.",
     )
 
     name: str = Field(..., min_length=1, description="Domain name for this zone, e.g. 'huybrechts.xyz'")
@@ -186,6 +211,10 @@ class DnsZoneModel(PlatformBaseModel):
         another ``CNAME`` — that's invalid in DNS itself, not just a strata
         convention (RFC 1034 §3.6.2).
 
+        Names are compared through ``dns_owner_key()``, so ``www``, ``WWW`` and
+        ``www.example.com.`` are one name, and ``@`` is the zone's own domain.
+        The value is compared as written.
+
         Cross-document duplication (the same zone domain declared twice, each
         individually valid) needs the whole-solution index and is a separate,
         later check — see ``_check_dns_records()`` in
@@ -197,20 +226,22 @@ class DnsZoneModel(PlatformBaseModel):
         seen_literal: set[tuple[str, str, str]] = set()
         records_by_name: dict[str, list[DnsRecordModel]] = {}
         for record in self.records:
+            owner = dns_owner_key(record.name, self.name)
             if not has_value_tokens(record.value):
-                literal_key = (record.name, record.type.value, record.value)
+                literal_key = (owner, record.type.value, record.value)
                 if literal_key in seen_literal:
                     raise ValueError(
                         f"Duplicate DNS record in zone '{self.name}': name='{record.name}', "
                         f"type='{record.type.value}', value='{record.value}'"
                     )
                 seen_literal.add(literal_key)
-            records_by_name.setdefault(record.name, []).append(record)
+            records_by_name.setdefault(owner, []).append(record)
 
-        for name, records in records_by_name.items():
+        for records in records_by_name.values():
             if len(records) > 1 and any(record.type is DnsRecordType.CNAME for record in records):
+                written = ", ".join(sorted({f"'{record.name}'" for record in records}))
                 raise ValueError(
-                    f"CNAME conflict in zone '{self.name}' for name '{name}': a CNAME record cannot "
+                    f"CNAME conflict in zone '{self.name}' for name {written}: a CNAME record cannot "
                     "share its name with any other record, including another CNAME"
                 )
         return self
@@ -227,7 +258,9 @@ class DnsSpecModel(PlatformBaseModel):
     Phase 2, not an internal declared-keys list.
     """
 
-    schema_rules: ClassVar[tuple[str, ...]] = ("Zone names must be unique within the document.",)
+    schema_rules: ClassVar[tuple[str, ...]] = (
+        "Zone names must be unique within the document, case and a trailing dot ignored.",
+    )
 
     provider: str | None = Field(None, description="DNS provider name, e.g. 'inwx', 'cloudflare', 'route53'")
     zones: list[DnsZoneModel] = Field(..., min_length=1, description="List of DNS zones (at least one required)")
@@ -236,7 +269,7 @@ class DnsSpecModel(PlatformBaseModel):
     def validate_unique_zone_names(self) -> "DnsSpecModel":
         """Validate that all zone names are unique."""
         if self.zones:
-            check_unique_names([zone.name for zone in self.zones], "zone names")
+            check_unique_names([dns_domain_key(zone.name) for zone in self.zones], "zone names")
         return self
 
 
