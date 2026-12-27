@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a zone file into a `kind: dns` document — `strata dns import` (docs/work/dns-import-export.md).
+"""Read a zone file into a `kind: dns` document — `strata dns import` (docs/design/dns-zone-files.md).
 
 The zone file is read by `dnspython`, which handles the format: `$ORIGIN` and `$TTL`, parentheses across lines,
 quoted and split strings, escapes, relative and absolute names, and a blank owner inheriting the previous one.

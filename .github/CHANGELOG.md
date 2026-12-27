@@ -24,6 +24,11 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   `$TTL`, full names, no SOA), for a DNS host's import screen, a backup or a review. One zone to stdout, several with
   `--output-dir`. A record whose value needs a store, a secret or a step's output, or is not a valid record, stops the
   export. See [docs/config/dns.md](../docs/config/dns.md#writing-zone-files).
+- **How to bring an existing DNS zone into strata and check it for drift**
+  ([docs/how-to/dns-zone-files.md](../docs/how-to/dns-zone-files.md)): capture the zone, import it, review the
+  document, claim it from a workspace, compare it with what is served, run that comparison nightly in GitHub Actions,
+  and export it again. The design of the three commands is
+  [docs/design/dns-zone-files.md](../docs/design/dns-zone-files.md).
 
 ### Fixed
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for reading a zone file into a `kind: dns` document (docs/work/dns-import-export.md, P1).
+"""Tests for reading a zone file into a `kind: dns` document (docs/design/dns-zone-files.md).
 
 Every zone here is made up: example.com and example.net (RFC 2606), addresses from 192.0.2.0/24 and
 2001:db8::/32 (RFC 5737, RFC 3849).

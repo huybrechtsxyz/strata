@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the zones a deployment declares as zone files — `strata dns export` (docs/work/dns-import-export.md, P3).
+"""Write the zones a deployment declares as zone files — `strata dns export` (docs/design/dns-zone-files.md).
 
 Values are resolved as `strata dns diff` resolves them: from the documents alone (`token_values()`). A record that
 needs a store, a secret or a step's output stops the export, named: a zone file with a hole in it is worse than

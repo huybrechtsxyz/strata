@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the zones a deployment declares with zone files — `strata dns diff` (docs/work/dns-import-export.md, P2).
+"""Compare the zones a deployment declares with zone files — `strata dns diff` (docs/design/dns-zone-files.md).
 
 The declared side is the deployment's `kind: dns` documents, through its workspace's `dns_zones`, with each record's
 value tokens resolved from the documents alone, as `strata values tokens` resolves them (`token_rows()`): no store

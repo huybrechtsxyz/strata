@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`strata dns` — work with zone files (docs/work/dns-import-export.md).
+"""`strata dns` — work with zone files (docs/design/dns-zone-files.md).
 
 `dns import` reads a zone file (a `dig AXFR` capture, or a DNS host's export) and prints a `kind: dns` document.
 It needs no solution and never changes one: the team reviews the YAML and commits it.

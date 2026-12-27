@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for `strata dns import` (docs/work/dns-import-export.md, P1). Zones and addresses are made up."""
+"""Tests for `strata dns import`, `diff` and `export` (docs/design/dns-zone-files.md). Zones and addresses are made up."""
 
 import json
 from pathlib import Path

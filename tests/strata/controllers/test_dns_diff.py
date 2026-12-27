@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for how `strata dns diff` compares values and resolves tokens (docs/work/dns-import-export.md, P2).
+"""Tests for how `strata dns diff` compares values and resolves tokens (docs/design/dns-zone-files.md).
 
 The whole command, on a solution, is tested in tests/strata/commands/test_commands_dns.py. Zones and addresses
 here are made up (RFC 2606, RFC 5737, RFC 3849).
