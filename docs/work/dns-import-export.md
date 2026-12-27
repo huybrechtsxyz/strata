@@ -1,6 +1,6 @@
 # DNS Import, Export and Diff — Work
 
-- Status: in progress — P1 (`dns import`) and P2 (`dns diff`) built; export to do
+- Status: in progress — P1 to P3 built (`dns import`, `dns diff`, `dns export`); the how-to is left
 - Last updated: 2026-12-27
 
 ## Overview
@@ -26,17 +26,17 @@ reads or writes: it ties strata to one host and says nothing the zone file does 
 
 ## Current Design / Progress
 
-P1, `strata dns import`, and P2, `strata dns diff`, are built
-([dns_command.py](../../src/strata/commands/dns_command.py), [dns_import.py](../../src/strata/controllers/dns_import.py),
-[dns_diff.py](../../src/strata/controllers/dns_diff.py)) and described in [docs/config/dns.md](../config/dns.md).
-`dns export` is the proposed shape below.
+The three commands are built ([dns_command.py](../../src/strata/commands/dns_command.py),
+[dns_import.py](../../src/strata/controllers/dns_import.py), [dns_diff.py](../../src/strata/controllers/dns_diff.py),
+[dns_export.py](../../src/strata/controllers/dns_export.py)) and described in [docs/config/dns.md](../config/dns.md).
+The sections below record the design and where the build differs from the first draft.
 
 ### Commands: a `strata dns` group
 
 ```
 strata dns import ZONE_FILE [--zone DOMAIN] [--name NAME] [--provider NAME] [--include-ns] [--output-path PATH]
 strata dns diff   DEPLOYMENT --against ZONE_FILE [--against ZONE_FILE]... [--zone DOMAIN] [--exit-code]
-strata dns export DEPLOYMENT [ZONE]... [--output PATH]
+strata dns export DEPLOYMENT [ZONE]... [--output-dir DIR]
 ```
 
 A noun group, as `integration`, `policy`, `values` and `graph` are
@@ -130,6 +130,14 @@ at the top and full names with a trailing dot, so the file reads the same wherev
 unless declared: the host adds its own. A record that cannot be resolved without a store, secret or output stops the
 export and is named: a zone file with a hole in it is worse than none.
 
+- **Where it goes.** One zone to stdout. A zone file holds one zone, so several zones need `--output-dir`, which
+  writes `<zone>.zone` for each and never replaces a file; `--output PATH` from the draft could only take one.
+- **Checked by `dnspython`.** Every record's data is built through `dnspython`, so a value that is not a valid record
+  (an `A` that is not an address, an `MX` without `priority`) stops the export like an unresolved token (exit `3`).
+- **Host names in values are written in full** (`mail.example.com.`), since `kind: dns` writes them without the dot.
+  A host name written relative to the zone in a document would come out wrong; open question 3 still stands.
+- **A TXT value over 255 characters** is split into 255-byte strings, as a DKIM key needs.
+
 ## Related Decisions
 
 - [ADR-0005](../decisions/0005-dns-model-design-decisions.md): the `kind: dns` model these commands read and write.
@@ -146,7 +154,7 @@ export and is named: a zone file with a hole in it is worse than none.
    through `DnsModel`.
 2. **P2 — `dns diff`.** Done (2026-12-27). Values from `token_rows()`, the record matching, console and JSON output,
    `--exit-code`.
-3. **P3 — `dns export`.** The writer, and a round-trip test: export, then import, gives the same records.
+3. **P3 — `dns export`.** Done (2026-12-27). The writer, and a round-trip test: export, then import, gives the same records.
 4. **Then:** a how-to ("Bring an existing zone into strata", "Check a zone for drift"), `docs/config/dns.md`, the
    changelog. The VS Code extension needs nothing.
 
@@ -174,6 +182,8 @@ export and is named: a zone file with a hole in it is worse than none.
 
 ## Changelog
 
+- 2026-12-27: P3 built: `strata dns export`, `--output-dir` instead of `--output PATH` (one file per zone), every record
+  checked by `dnspython`, round trip through import tested. Left: the how-to.
 - 2026-12-27: P2 built: `strata dns diff`. No `[ZONE]...` (each file's zone picks the declared one, `--against`
   repeatable), no `--format` (`-o json`), `--exit-code` gives `3`, not `1`. The zone-file reader is shared with import
   (`read_zone_file()`).

@@ -20,6 +20,10 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   resolved from the documents alone; a record that needs a store, a secret or a step's output is listed as not
   compared. `--exit-code` exits 3 on any difference, to fail a scheduled pipeline on drift. See
   [docs/config/dns.md](../docs/config/dns.md#comparing-with-the-zone-that-is-served).
+- **`strata dns export DEPLOYMENT [ZONE]...`** writes the zones a deployment declares as zone files (`$ORIGIN`,
+  `$TTL`, full names, no SOA), for a DNS host's import screen, a backup or a review. One zone to stdout, several with
+  `--output-dir`. A record whose value needs a store, a secret or a step's output, or is not a valid record, stops the
+  export. See [docs/config/dns.md](../docs/config/dns.md#writing-zone-files).
 
 ### Fixed
 

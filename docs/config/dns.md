@@ -112,6 +112,25 @@ zone example.com  (dns/example-dns against example.com.zone)
 - The exit code is `0` whatever differs, as `git diff` does; with `--exit-code` it is `3` when a record is missing,
   extra or changed, so a scheduled pipeline fails on drift. `-o json` carries every list in `data.zones[]`.
 
+## Writing zone files
+
+`strata dns export DEPLOYMENT [ZONE]...` writes the zones a deployment declares as zone files, for a DNS host's
+import screen, a backup or a review:
+
+```bash
+strata dns export app-prd example.com > example.com.zone
+strata dns export app-prd --output-dir zones/
+```
+
+- Each file has `$ORIGIN` and `$TTL` at the top and every name in full with its trailing dot. A record has a TTL only
+  when it sets its own. Host names in values are written in full: `mail.example.com` becomes `mail.example.com.`.
+- No SOA, and no `NS` for the zone itself unless the document declares it: the host adds its own.
+- Values are resolved as `strata dns diff` resolves them. A record that needs a store, a secret or a step's output
+  stops the export (exit `3`) and is named: no file is written with a hole in it. So does a value that is not a valid
+  record, such as an `A` that is not an address, or an `MX` without `priority`.
+- One zone goes to stdout; more than one needs `--output-dir`, which writes `<zone>.zone` per zone and never
+  replaces a file.
+
 ## Notes
 
 - v1's `output_key` field (binding a record's value to a preceding deployment stage's provisioner

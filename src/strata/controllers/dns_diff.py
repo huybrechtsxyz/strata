@@ -142,7 +142,7 @@ class DnsDiff:
 
 
 @dataclass(frozen=True)
-class _Declared:
+class DeclaredZone:
     zone: DnsZoneModel
     document: str
 
@@ -159,8 +159,8 @@ def diff_deployment_zones(context: SolutionContext, deployment: str, files: Sequ
         UsageError: `deployment` is not a deployment or has no workspace, or a file's zone is not one the deployment
             declares.
     """
-    declared = _declared_zones(context, deployment)
-    values = _token_values(context, deployment)
+    declared = declared_zones(context, deployment)
+    values = token_values(context, deployment)
     result = DnsDiff(deployment=deployment, zones=[])
     for name, zone_file in files:
         match = declared.get(dns_domain_key(zone_file.zone))
@@ -188,22 +188,22 @@ def diff_deployment_zones(context: SolutionContext, deployment: str, files: Sequ
     return result
 
 
-def _declared_zones(context: SolutionContext, deployment: str) -> dict[str, _Declared]:
+def declared_zones(context: SolutionContext, deployment: str) -> dict[str, DeclaredZone]:
     """The zones the deployment's workspace lists in `dns_zones`, by domain as DNS compares it."""
     _, workspace = resolve_deployment_workspace(context, deployment)
     index = context.controller.index
-    zones: dict[str, _Declared] = {}
+    zones: dict[str, DeclaredZone] = {}
     for document_name in workspace.spec.dns_zones or []:
         entry = index.get(PlatformKind.DNS, document_name)
         if entry is None:
             continue
         document = cast(DnsModel, entry.model)
         for zone in document.spec.zones:
-            zones.setdefault(dns_domain_key(zone.name), _Declared(zone, document_name))
+            zones.setdefault(dns_domain_key(zone.name), DeclaredZone(zone, document_name))
     return zones
 
 
-def _token_values(context: SolutionContext, deployment: str) -> dict[str, str]:
+def token_values(context: SolutionContext, deployment: str) -> dict[str, str]:
     """`kind:key` -> value, for every token the documents hold a value for. Never a secret's."""
     return {
         row.token: row.value
@@ -212,7 +212,7 @@ def _token_values(context: SolutionContext, deployment: str) -> dict[str, str]:
     }
 
 
-def _diff_zone(declared: _Declared, file_name: str, zone_file: ZoneFile, values: dict[str, str]) -> ZoneDiff:
+def _diff_zone(declared: DeclaredZone, file_name: str, zone_file: ZoneFile, values: dict[str, str]) -> ZoneDiff:
     zone = declared.zone
     diff = ZoneDiff(zone=dns_domain_key(zone.name), document=declared.document, file=file_name)
     zone_ttl = zone.ttl or 3600
@@ -226,7 +226,7 @@ def _diff_zone(declared: _Declared, file_name: str, zone_file: ZoneFile, values:
             ttl=declared_record.ttl or zone_ttl,
             priority=declared_record.priority,
         )
-        resolved, unknown = _resolve(declared_record.value, values)
+        resolved, unknown = resolve_tokens(declared_record.value, values)
         if unknown:
             diff.not_compared.append(NotCompared(shown, tuple(unknown)))
             continue
@@ -292,7 +292,7 @@ def _comparable_value(record_type: str, value: str) -> str:
     return text
 
 
-def _resolve(value: str, values: dict[str, str]) -> tuple[str, list[str]]:
+def resolve_tokens(value: str, values: dict[str, str]) -> tuple[str, list[str]]:
     """`value` with every token the documents can resolve substituted, and the tokens they cannot."""
     unknown = [f"${{{kind}:{key}}}" for kind, key in extract_value_tokens(value) if f"{kind}:{key}" not in values]
     if unknown:

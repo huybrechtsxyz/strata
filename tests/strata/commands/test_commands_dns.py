@@ -9,6 +9,7 @@ from click.testing import CliRunner
 
 from strata.commands.cli import cli
 from strata.commands.exit_codes import EXIT_SUCCESS, EXIT_USAGE, EXIT_VALIDATION
+from strata.controllers.dns_import import read_zone_file
 from strata.models.dns_model import DnsModel
 
 _ZONE = """\
@@ -273,3 +274,160 @@ def test_the_console_marks_each_difference(tmp_path: Path) -> None:
     assert any(line.startswith("  + ftp") for line in lines)
     assert any(line.startswith("  ~ @") and "priority 10 declared, 20 in the file" in line for line in lines)
     assert any(line.startswith("  ? api") and "${output:network.public_ip}  (not compared)" in line for line in lines)
+
+
+# --- strata dns export -----------------------------------------------------------------
+
+_DKIM = "v=DKIM1; k=rsa; p=" + "A" * 300
+
+#: Every value resolvable from the documents, every modeled type, a TTL override and a DKIM key over 255 characters.
+_EXPORTABLE = f"""  zones:
+    - name: example.com
+      ttl: 3600
+      records:
+        - name: "@"
+          type: A
+          value: "${{var:PUBLIC_IP}}"
+        - name: "@"
+          type: AAAA
+          value: "2001:db8::10"
+        - name: www
+          type: CNAME
+          value: example.com
+          ttl: 300
+        - name: "@"
+          type: MX
+          value: mail.example.com
+          priority: 0
+        - name: _sip._tcp
+          type: SRV
+          value: 60 5060 sip.example.com
+          priority: 10
+        - name: "@"
+          type: CAA
+          value: '0 issue "letsencrypt.org"'
+        - name: sub
+          type: NS
+          value: ns.example.net
+        - name: 10.2.0.192.in-addr
+          type: PTR
+          value: host.example.com
+        - name: default._domainkey
+          type: TXT
+          value: "{_DKIM}"
+        - name: "@"
+          type: TXT
+          value: 'v=spf1 include:_spf.example.net "quoted" ~all'
+    - name: example.net
+      records:
+        - name: www
+          type: A
+          value: 192.0.2.40
+"""
+
+
+def _exportable(tmp_path: Path) -> Path:
+    root = _solution(tmp_path)
+    _write(root, "dns/example.yaml", "dns", "example-dns", _EXPORTABLE)
+    return root
+
+
+def test_export_writes_one_zone_to_stdout(tmp_path: Path) -> None:
+    root = _exportable(tmp_path)
+
+    result = CliRunner().invoke(cli, ["dns", "export", "app-prd", "example.com", "--path", str(root)])
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    lines = result.stdout.splitlines()
+    assert "$ORIGIN example.com." in lines
+    assert "$TTL 3600" in lines
+    assert "example.com.\t\tIN\tA\t192.0.2.10" in lines
+    assert "www.example.com.\t300\tIN\tCNAME\texample.com." in lines
+    assert "example.com.\t\tIN\tMX\t0 mail.example.com." in lines
+    assert not any("\tSOA\t" in line for line in lines)
+
+
+def test_export_then_import_gives_the_same_records(tmp_path: Path) -> None:
+    root = _exportable(tmp_path)
+    exported = CliRunner().invoke(cli, ["dns", "export", "app-prd", "example.com", "--path", str(root)])
+    assert exported.exit_code == EXIT_SUCCESS, exported.output
+
+    imported = read_zone_file(exported.stdout)
+
+    records = {(record.name, record.type, record.value, record.ttl, record.priority) for record in imported.records}
+    assert records == {
+        ("@", "A", "192.0.2.10", 3600, None),
+        ("@", "AAAA", "2001:db8::10", 3600, None),
+        ("www", "CNAME", "example.com", 300, None),
+        ("@", "MX", "mail.example.com", 3600, 0),
+        ("_sip._tcp", "SRV", "60 5060 sip.example.com", 3600, 10),
+        ("@", "CAA", '0 issue "letsencrypt.org"', 3600, None),
+        ("sub", "NS", "ns.example.net", 3600, None),
+        ("10.2.0.192.in-addr", "PTR", "host.example.com", 3600, None),
+        ("default._domainkey", "TXT", _DKIM, 3600, None),
+        ("@", "TXT", 'v=spf1 include:_spf.example.net "quoted" ~all', 3600, None),
+    }
+
+
+def test_several_zones_need_an_output_dir(tmp_path: Path) -> None:
+    root = _exportable(tmp_path)
+
+    result = CliRunner().invoke(cli, ["dns", "export", "app-prd", "--path", str(root)])
+
+    assert result.exit_code == EXIT_USAGE
+    assert "--output-dir" in result.stderr
+
+
+def test_output_dir_writes_one_file_per_zone_and_never_overwrites(tmp_path: Path) -> None:
+    root = _exportable(tmp_path)
+    target = tmp_path / "zones"
+
+    first = CliRunner().invoke(cli, ["dns", "export", "app-prd", "--output-dir", str(target), "--path", str(root)])
+    again = CliRunner().invoke(cli, ["dns", "export", "app-prd", "--output-dir", str(target), "--path", str(root)])
+
+    assert first.exit_code == EXIT_SUCCESS, first.output
+    assert sorted(path.name for path in target.iterdir()) == ["example.com.zone", "example.net.zone"]
+    assert read_zone_file((target / "example.net.zone").read_text(encoding="utf-8")).zone == "example.net"
+    assert again.exit_code == EXIT_USAGE
+
+
+def test_a_record_the_documents_cannot_resolve_stops_the_export(tmp_path: Path) -> None:
+    root = _solution(tmp_path)
+
+    result = CliRunner().invoke(cli, ["dns", "export", "app-prd", "-o", "json", "--path", str(root)])
+
+    assert result.exit_code == EXIT_VALIDATION
+    messages = [item["message"] for item in json.loads(result.stdout)["diagnostics"]]
+    assert any("record api A: ${output:network.public_ip} cannot be resolved" in message for message in messages)
+    assert any("record vault A: ${var:VAULT_IP} cannot be resolved" in message for message in messages)
+
+
+def test_an_unknown_zone_is_a_usage_error(tmp_path: Path) -> None:
+    root = _exportable(tmp_path)
+
+    result = CliRunner().invoke(cli, ["dns", "export", "app-prd", "example.org", "--path", str(root)])
+
+    assert result.exit_code == EXIT_USAGE
+    assert "does not declare zone 'example.org'" in result.stderr
+
+
+def test_a_value_that_is_not_a_valid_record_stops_the_export(tmp_path: Path) -> None:
+    root = _solution(tmp_path)
+    broken = """  zones:
+    - name: example.com
+      records:
+        - name: www
+          type: A
+          value: not-an-address
+        - name: "@"
+          type: MX
+          value: mail.example.com
+"""
+    _write(root, "dns/example.yaml", "dns", "example-dns", broken)
+
+    result = CliRunner().invoke(cli, ["dns", "export", "app-prd", "-o", "json", "--path", str(root)])
+
+    assert result.exit_code == EXIT_VALIDATION
+    messages = [item["message"] for item in json.loads(result.stdout)["diagnostics"]]
+    assert any("'not-an-address' is not a valid A record" in message for message in messages)
+    assert any("an MX record needs a priority" in message for message in messages)

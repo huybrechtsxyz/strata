@@ -5,6 +5,7 @@
 It needs no solution and never changes one: the team reviews the YAML and commits it.
 
 `dns diff` compares the zones a deployment declares with zone files, record by record, from the documents alone.
+`dns export` writes them as zone files, for a host's import screen, a backup or a review.
 """
 
 import sys
@@ -19,13 +20,15 @@ from strata.commands.options import output_option, quiet_option, verbose_option
 from strata.commands.run import command_run
 from strata.commands.solution_open import open_valid
 from strata.controllers.dns_diff import DiffRecord, ZoneDiff, diff_deployment_zones
+from strata.controllers.dns_export import export_deployment_zones
 from strata.controllers.dns_import import ZoneFile, import_zone_text, read_zone_file
+from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import SystemError, UsageError
 
 
 @click.group("dns")
 def dns_command() -> None:
-    """Work with zone files: bring an existing zone in, or compare a deployment's zones with one."""
+    """Work with zone files: bring an existing zone in, compare a deployment's zones with one, or write them out."""
 
 
 @dns_command.command("import")
@@ -231,6 +234,105 @@ def dns_diff_command(
                 "deployment": result.deployment,
                 "differs": result.differs,
                 "zones": [zone_diff.as_dict() for zone_diff in result.zones],
+            }
+
+
+@dns_command.command("export")
+@click.argument("deployment")
+@click.argument("zones", nargs=-1, metavar="[ZONE]...")
+@click.option(
+    "--output-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="Write one ZONE.zone file per zone into this directory instead of stdout. Needed for more than one zone. "
+    "An existing file is not overwritten.",
+)
+@click.option(
+    "--path",
+    "start_path",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="Where to start looking for the solution. Defaults to the current directory.",
+)
+@output_option
+@quiet_option
+@verbose_option
+def dns_export_command(
+    deployment: str,
+    zones: tuple[str, ...],
+    output_dir: Path | None,
+    start_path: Path | None,
+    output: str,
+    quiet: bool,
+    verbose: bool,
+) -> None:
+    """Write the zones DEPLOYMENT declares as zone files.
+
+    The zones are the kind: dns documents in DEPLOYMENT's workspace dns_zones; ZONE limits it to those domains.
+    Value tokens are resolved from the documents alone, as 'strata dns diff' resolves them. A record whose value
+    needs a store, a secret or a step's output stops the export, named: no file is written with a hole in it.
+
+    Each file has $ORIGIN and $TTL at the top and every name in full with its trailing dot; a record has a TTL only
+    when it sets its own. No SOA, and no NS for the zone itself unless declared: the DNS host adds its own. Host
+    names in values are written in full ('mail.example.com' becomes 'mail.example.com.'), and every record is
+    checked as DNS reads it.
+
+    One zone goes to stdout, with the run's report on stderr; more than one needs --output-dir. With -o json,
+    data.zones[] carries zone, document, records and, with --output-dir, the file written; without it, the text.
+
+    \b
+    Exit codes:
+      0  written
+      2  bad arguments, an unknown DEPLOYMENT or ZONE, no zone declared, several zones without --output-dir,
+         or a file that already exists
+      3  a record cannot be resolved from the documents or is not a valid record; or the solution is invalid
+      1  system failure (a file cannot be written)
+    """
+    to_stdout = output == "console" and output_dir is None
+    with command_run(
+        "dns export", output=output, quiet=quiet, verbose=verbose, stream=sys.stderr if to_stdout else None
+    ) as run:
+        context = open_valid(run, start_path, deployment)
+        solution = context.controller.solution
+        run.describe(solution=solution.meta.name if solution else "(unnamed)", root=context.root, deployment=deployment)
+
+        exports = export_deployment_zones(context, deployment, zones)
+        if output_dir is None and len(exports) > 1:
+            listed = ", ".join(export.zone for export in exports)
+            raise UsageError(
+                f"Deployment '{deployment}' declares {len(exports)} zones ({listed}): name one, or give --output-dir."
+            )
+
+        written: dict[str, Path] = {}
+        if output_dir is not None:
+            targets = {export.zone: output_dir / f"{export.zone}.zone" for export in exports}
+            existing = [str(target) for target in targets.values() if target.exists()]
+            if existing:
+                raise UsageError(f"Not overwriting {', '.join(existing)}: strata dns export does not replace a file.")
+            try:
+                output_dir.mkdir(parents=True, exist_ok=True)
+                for export in exports:
+                    targets[export.zone].write_text(export.text, encoding="utf-8")
+                    written[export.zone] = targets[export.zone]
+                    run.step(f"Wrote {targets[export.zone]} ({export.record_count} records)")
+            except OSError as error:
+                raise SystemError(f"Cannot write to {output_dir}: {error}") from error
+        elif to_stdout:
+            click.echo(exports[0].text, nl=False)
+
+        run.report(Diagnostics(), root=context.root)
+        if isinstance(run.reporter, JsonReporter):
+            run.reporter.data = {
+                "deployment": deployment,
+                "zones": [
+                    {
+                        "zone": export.zone,
+                        "document": export.document,
+                        "records": export.record_count,
+                        **({"file": str(written[export.zone])} if export.zone in written else {"text": export.text}),
+                    }
+                    for export in exports
+                ],
             }
 
 

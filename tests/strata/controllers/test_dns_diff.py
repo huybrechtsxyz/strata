@@ -7,7 +7,7 @@ here are made up (RFC 2606, RFC 5737, RFC 3849).
 
 import pytest
 
-from strata.controllers.dns_diff import DiffRecord, _key, _resolve
+from strata.controllers.dns_diff import DiffRecord, _key, resolve_tokens
 
 
 @pytest.mark.parametrize(
@@ -39,14 +39,14 @@ def test_txt_and_caa_are_compared_as_written(record_type: str, declared: str, se
 
 
 def test_a_token_the_documents_hold_is_substituted() -> None:
-    assert _resolve("${var:PUBLIC_IP}", {"var:PUBLIC_IP": "192.0.2.10"}) == ("192.0.2.10", [])
+    assert resolve_tokens("${var:PUBLIC_IP}", {"var:PUBLIC_IP": "192.0.2.10"}) == ("192.0.2.10", [])
 
 
 def test_a_token_the_documents_do_not_hold_is_listed_once() -> None:
     value = "${output:network.ip} ${output:network.ip} ${var:KNOWN}"
 
-    assert _resolve(value, {"var:KNOWN": "x"}) == (value, ["${output:network.ip}"])
+    assert resolve_tokens(value, {"var:KNOWN": "x"}) == (value, ["${output:network.ip}"])
 
 
 def test_an_escaped_token_stands_for_itself() -> None:
-    assert _resolve("v=$${literal} ${var:A}", {"var:A": "1"}) == ("v=${literal} 1", [])
+    assert resolve_tokens("v=$${literal} ${var:A}", {"var:A": "1"}) == ("v=${literal} 1", [])
