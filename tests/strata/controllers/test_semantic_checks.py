@@ -3109,6 +3109,30 @@ spec:
     assert {finding.source, *finding.related} == {str(root / "dns.yaml"), str(root / "dns-other-tenant.yaml")}
 
 
+def test_dns_zone_declared_twice_is_caught_whatever_its_case_or_trailing_dot(tmp_path):
+    root = _base_solution(tmp_path)
+    _write(
+        root,
+        "dns-other-tenant.yaml",
+        """apiVersion: strata.huybrechts.xyz/v2
+kind: dns
+meta:
+  name: example-again
+spec:
+  zones:
+    - name: Example.COM.
+      records:
+        - name: www
+          type: A
+          value: "5.6.7.8"
+""",
+    )
+
+    context = _resolve(root)
+    [finding] = [d for d in context.diagnostics.warnings if d.code == "dns_zone_declared_twice"]
+    assert {finding.source, *finding.related} == {str(root / "dns.yaml"), str(root / "dns-other-tenant.yaml")}
+
+
 def test_dns_zone_declared_once_is_not_flagged(tmp_path):
     context = _resolve(_base_solution(tmp_path))
     assert not any(d.code == "dns_zone_declared_twice" for d in context.diagnostics.warnings)
