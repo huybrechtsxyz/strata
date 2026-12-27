@@ -8,6 +8,14 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **`strata dns import ZONE_FILE`** reads a zone file (a `dig AXFR` capture, or a DNS host's export) and prints it as
+  a `kind: dns` document, validated, to review and commit. Names become relative to the zone, a split `TXT` record is
+  joined, host names lose their trailing dot, and the SOA, the zone's own `NS` records and types `kind: dns` does not
+  model are left out with a note. See [docs/config/dns.md](../docs/config/dns.md#importing-an-existing-zone).
+  strata now depends on `dnspython`.
+
 ### Fixed
 
 - **`kind: dns`: an `MX` or `SRV` record with priority `0`** was rejected. `0` is valid and common (Microsoft 365's

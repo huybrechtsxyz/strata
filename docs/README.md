@@ -128,6 +128,7 @@ Full, current kind list and implementation status:
 | `strata deploy verify DEPLOYMENT`     | Run the deployment's verify checks against what is deployed now; changes nothing                |
 | `strata deploy output DEPLOYMENT`     | Recorded step outputs, like `terraform output`; needs the workspace's `output_store`            |
 | `strata deploy report DEPLOYMENT`     | Handover document: outputs, secrets by location (never value), images                           |
+| `strata dns import ZONE_FILE`         | Read a zone file (`dig AXFR`, a DNS host's export) into a `kind: dns` document                  |
 | `strata version`                      | Show the strata version                                                                         |
 
 Common options accepted by most commands:

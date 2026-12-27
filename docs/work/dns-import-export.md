@@ -1,6 +1,6 @@
 # DNS Import, Export and Diff — Work
 
-- Status: draft — design, nothing built
+- Status: in progress — P1 (`dns import`) built; diff and export to do
 - Last updated: 2026-12-27
 
 ## Overview
@@ -26,12 +26,15 @@ reads or writes: it ties strata to one host and says nothing the zone file does 
 
 ## Current Design / Progress
 
-Nothing built. The proposed shape follows.
+P1, `strata dns import`, is built ([dns_command.py](../../src/strata/commands/dns_command.py),
+[dns_import.py](../../src/strata/controllers/dns_import.py)) and described in
+[docs/config/dns.md](../config/dns.md#importing-an-existing-zone). `dns diff` and `dns export` are the proposed shape
+below.
 
 ### Commands: a `strata dns` group
 
 ```
-strata dns import ZONE_FILE [--zone DOMAIN] [--name NAME] [--provider NAME] [--include-ns] [--output PATH]
+strata dns import ZONE_FILE [--zone DOMAIN] [--name NAME] [--provider NAME] [--include-ns] [--output-path PATH]
 strata dns diff   DEPLOYMENT [ZONE]... --against ZONE_FILE [--format text|json] [--exit-code]
 strata dns export DEPLOYMENT [ZONE]... [--output PATH]
 ```
@@ -73,10 +76,14 @@ file someone handed over (`dns.zone.from_file(..., allow_include=False)`).
 
 ### `dns import`
 
-Reads a zone file and prints a `kind: dns` document (or writes it with `--output`). It never changes a solution's
-files; the team reviews and commits the YAML.
+Reads a zone file and prints a `kind: dns` document (or writes it with `--output-path`, never over an existing
+file; `--output` is the global `console|json` choice). It never changes a solution's files; the team reviews and
+commits the YAML.
 
-- **Zone.** From `$ORIGIN`, else the SOA's owner, else `--zone`. One zone per file, as `dig AXFR` gives it.
+- **Zone.** `--zone`, else the file's first `$ORIGIN`, else the owner of an SOA written in full (as `dig AXFR`
+  prints it). An explicit `--zone` wins: it is how a file with neither is read. One zone per file; a record outside
+  the zone is an error, not dropped (`dns.zone.from_text()` drops it silently, so the reader is
+  `dns.zonefile.Reader` with the root as its zone).
 - **Names.** Relative to the zone: `@` for the zone itself, `www` for `www.example.com.`, `import.finance` for a
   deeper name. Lowercase. Records keep the file's order, grouped as the file groups them.
 - **TTL.** The zone's `ttl` is the most common record TTL, so the fewest records carry one; a record with another TTL
@@ -91,7 +98,7 @@ files; the team reviews and commits the YAML.
   `--include-ns` (the host owns those too; a delegation's `NS` below the zone is kept); a type the model has no member
   for (`DS`, `TLSA`, `SSHFP`, `HTTPS`, `SVCB`, …), named with its count.
 - **Then validated.** The document goes through `DnsModel` before it is printed, so an import never prints YAML that
-  `strata validate` refuses.
+  `strata validate` refuses. A `CNAME` beside another record is refused earlier, by `dnspython` while reading.
 
 ### `dns diff`
 
@@ -128,7 +135,7 @@ export and is named: a zone file with a hole in it is worse than none.
 
 ### Phases
 
-1. **P1 — `dns import`.** `dnspython` as a dependency, the mapping above; tests on real exports (an AXFR with split TXT,
+1. **P1 — `dns import`.** Done (2026-12-27). `dnspython` as a dependency, the mapping above; tests on real exports (an AXFR with split TXT,
    relative and absolute names, `$TTL`, parentheses, a blank owner inheriting the previous one) and a round trip
    through `DnsModel`.
 2. **P2 — `dns diff`.** Value resolution shared with `values tokens`, the record matching, text and JSON output,
@@ -140,9 +147,10 @@ export and is named: a zone file with a hole in it is worse than none.
 ### Open questions
 
 1. **Getting `dnspython` onto the local package feed.** Decided (2026-12-27): zone files are read and written with
-   `dnspython`, not a reader of our own (see "Reading and writing zone files"). CI installs from PyPI; the
-   `Dev-PyPI-OSS` ProGet feed this development machine uses does not carry it yet, so P1 cannot be run or tested here
-   until it does. Request it on the feed before P1 starts.
+   `dnspython`, not a reader of our own (see "Reading and writing zone files"). CI installs from PyPI. The
+   `Dev-PyPI-OSS` ProGet feed this development machine uses does not carry it yet; for P1 it was installed into the
+   local `.venv` from a wheel checked against PyPI's hash. Still to request on the feed, or a `uv sync` here removes
+   it.
 2. **Record types.** `DnsRecordType` has no `DS`, `TLSA`, `SSHFP`, `HTTPS` or `SVCB`. Import skips them and says so.
    Adding types to the model is its own change, with what Terraform's `strata.dns` then carries.
 3. **Trailing dots in values.** Today a value is passed to Terraform as written, and teams write `infomaniak.com`
@@ -160,6 +168,8 @@ export and is named: a zone file with a hole in it is worse than none.
 
 ## Changelog
 
+- 2026-12-27: P1 built: `strata dns import`, `--output-path` instead of `--output` (taken by `-o console|json`),
+  `--zone` first in the zone's order, a record outside the zone an error. `dnspython` installed locally from a wheel.
 - 2026-12-27: Zone files through `dnspython`, a normal dependency, instead of a reader of our own; `$INCLUDE`
   refused on import. Open: the package is not on the local ProGet feed yet.
 - 2026-12-27: Created. Commands as a `strata dns` group; zone files only, no host CSV; nothing in `strata build`,

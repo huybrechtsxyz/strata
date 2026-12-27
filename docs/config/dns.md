@@ -56,6 +56,30 @@ spec:
         environment: example
 ```
 
+## Importing an existing zone
+
+`strata dns import ZONE_FILE` reads a zone file and prints a `kind: dns` document for it, to commit after review.
+The file is a `dig AXFR` capture or a DNS host's export:
+
+```bash
+dig AXFR example.com @ns1.dnshost.example > example.com.zone
+strata dns import example.com.zone --provider inwx --output-path config/dns/example-com.yaml
+```
+
+- **The zone** is `--zone`, else the file's `$ORIGIN`, else its SOA. One zone per file; a record outside it is an
+  error.
+- **Names** become relative to the zone and lowercase: `@`, `www`, `_sip._tcp`. The file's order is kept.
+- **TTL**: the zone's `ttl` is the one most records use; a record with another TTL keeps its own.
+- **Values**: `MX` and `SRV` priority goes to `priority`; an `SRV` value is `weight port target`; a `TXT` record
+  split into several strings (a DKIM key) is joined; host names lose their trailing dot; `CAA` is kept as written.
+- **Left out, with a note**: the SOA, the zone's own `NS` records (`--include-ns` keeps them; a delegation's `NS`
+  below the zone is kept), and types `kind: dns` does not model (`DS`, `TLSA`, `SSHFP`, `HTTPS`, `SVCB`, ...).
+- `$INCLUDE` is refused. The document is validated before it is printed, so it passes `strata validate`.
+
+The document goes to stdout, with the run's report on stderr, or to `--output-path` (an existing file is not
+overwritten). `--name` sets `meta.name` (default: the zone, dots as dashes); `-o json` carries the document in
+`data`.
+
 ## Notes
 
 - v1's `output_key` field (binding a record's value to a preceding deployment stage's provisioner
