@@ -15,6 +15,11 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   joined, host names lose their trailing dot, and the SOA, the zone's own `NS` records and types `kind: dns` does not
   model are left out with a note. See [docs/config/dns.md](../docs/config/dns.md#importing-an-existing-zone).
   strata now depends on `dnspython`.
+- **`strata dns diff DEPLOYMENT --against ZONE_FILE`** compares the zones a deployment declares with a zone file
+  record by record: declared but missing, in the file but not declared, and a different TTL or priority. Values are
+  resolved from the documents alone; a record that needs a store, a secret or a step's output is listed as not
+  compared. `--exit-code` exits 3 on any difference, to fail a scheduled pipeline on drift. See
+  [docs/config/dns.md](../docs/config/dns.md#comparing-with-the-zone-that-is-served).
 
 ### Fixed
 

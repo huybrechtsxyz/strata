@@ -54,6 +54,7 @@ Exit codes: 0 success, 1 system failure, 2 usage error, 3 validation failure (th
 | `strata integration check NAME` | Is an integration ready: enabled, tool on PATH, right version, and (where supported) credentials accepted. NAME is a document or a type; `--deployment` resolves credentials. |
 | `strata integration list [--deployment D]` | Every integration's local readiness; with `--deployment`, what it is used for, failing when a used one is not ready. Offline. |
 | `strata dns import ZONE_FILE` | Turn an existing zone (a `dig AXFR` capture or a DNS host's export) into a `kind: dns` document on stdout (report on stderr), or `--output-path FILE`. The zone is `--zone`, else `$ORIGIN`, else the SOA. Leaves out the SOA, the zone's own NS (`--include-ns` keeps them) and unmodeled types, each with a note; `$INCLUDE` refused. Validated before printing. Needs no solution and changes none. |
+| `strata dns diff DEPLOYMENT --against ZONE_FILE` | Compare the zones a deployment declares with what a DNS host serves (a `dig AXFR` capture or export): `-` declared but missing, `+` extra, `~` TTL or priority differs, `?` not compared (the value needs a store, secret or step output; values are resolved from the documents only). SOA and the zone's own NS left out. `--exit-code` exits 3 on any difference. |
 | `strata sln init NAME` / `strata sln update` | Create or refresh the scaffold files, including this skill. |
 
 Run `strata <command> --help` for the full option list. A deployment is always named positionally

@@ -87,51 +87,39 @@ def import_zone_text(
         UsageError: No zone could be found, or the file does not parse.
         ValidationError: The records do not make a valid `kind: dns` document.
     """
-    domain = _zone_domain(text, zone, source)
-    origin = dns.name.from_text(domain)
-    rrsets = _read_rrsets(text, origin, source)
-
-    outside = sorted(
-        {rrset.name.to_text(omit_final_dot=True) for rrset in rrsets if not rrset.name.is_subdomain(origin)}
-    )
-    if outside:
-        diagnostics = Diagnostics()
-        for owner in outside:
-            diagnostics.error(
-                f"{source}: '{owner}' is not in zone '{domain}'. A zone file holds one zone; "
-                "check --zone, or split the file.",
-                code="dns_import_outside_zone",
-            )
-        raise ValidationError(diagnostics, f"{source} has records outside zone '{domain}'")
+    zone_file = read_zone_file(text, source=source, zone=zone)
+    domain = zone_file.zone
 
     diagnostics = Diagnostics()
     records: list[dict[str, Any]] = []
     ttls: list[int] = []
     skipped: Counter[str] = Counter()
-    for rdataset in rrsets:
-        owner_text = dns_owner_key(rdataset.name.to_text(), domain)
-        type_text = dns.rdatatype.to_text(rdataset.rdtype)
-        if rdataset.rdtype == dns.rdatatype.SOA:
-            diagnostics.info(
-                "Skipped the SOA record: the DNS host writes its own.",
-                code="dns_import_soa_skipped",
-            )
+    soa_skipped = False
+    ns_skipped = 0
+    for record in zone_file.records:
+        if record.type == "SOA":
+            soa_skipped = True
             continue
-        if rdataset.rdtype == dns.rdatatype.NS and owner_text == "@" and not include_ns:
-            diagnostics.info(
-                f"Skipped {len(rdataset)} NS record(s) of the zone itself: the DNS host owns them. "
-                "Pass --include-ns to keep them.",
-                code="dns_import_ns_skipped",
-            )
+        if record.type == "NS" and record.name == "@" and not include_ns:
+            ns_skipped += 1
             continue
-        record_type = _MODELED_TYPES.get(rdataset.rdtype)
-        if record_type is None:
-            skipped[type_text] += len(rdataset)
+        if not record.modeled:
+            skipped[record.type] += 1
             continue
-        for rdata in rdataset:
-            records.append({"name": owner_text, "type": record_type.value, **_value_of(record_type, rdata)})
-            ttls.append(rdataset.ttl)
+        entry: dict[str, Any] = {"name": record.name, "type": record.type, "value": record.value}
+        if record.priority is not None:
+            entry["priority"] = record.priority
+        records.append(entry)
+        ttls.append(record.ttl)
 
+    if soa_skipped:
+        diagnostics.info("Skipped the SOA record: the DNS host writes its own.", code="dns_import_soa_skipped")
+    if ns_skipped:
+        diagnostics.info(
+            f"Skipped {ns_skipped} NS record(s) of the zone itself: the DNS host owns them. "
+            "Pass --include-ns to keep them.",
+            code="dns_import_ns_skipped",
+        )
     for type_text, count in sorted(skipped.items()):
         diagnostics.warning(
             f"Skipped {count} {type_text} record(s): kind: dns has no {type_text} type yet.",
@@ -139,9 +127,9 @@ def import_zone_text(
         )
 
     zone_ttl = _most_common(ttls)
-    for record, ttl in zip(records, ttls, strict=True):
+    for written, ttl in zip(records, ttls, strict=True):
         if ttl != zone_ttl:
-            record["ttl"] = ttl
+            written["ttl"] = ttl
 
     zone_entry: dict[str, Any] = {"name": domain}
     if zone_ttl is not None:
@@ -160,6 +148,75 @@ def import_zone_text(
     }
     _validate(document, source)
     return ZoneImport(zone=domain, document=document, record_count=len(records), diagnostics=diagnostics)
+
+
+@dataclass(frozen=True)
+class FileRecord:
+    """One record of a zone file, as `kind: dns` would write it."""
+
+    #: Relative to the zone and lowercase: `@`, `www`, `_sip._tcp`.
+    name: str
+    #: The DNS type as text: `A`, `MX`, `SOA`, `DS`...
+    type: str
+    #: The value as `kind: dns` holds it for a modeled type (see `_value_of()`); the record's text otherwise.
+    value: str
+    ttl: int
+    #: `MX` preference or `SRV` priority.
+    priority: int | None = None
+    #: Whether `kind: dns` has this type.
+    modeled: bool = True
+
+
+@dataclass(frozen=True)
+class ZoneFile:
+    """A zone file, read: its zone and every record in it, in the file's order."""
+
+    #: The zone's domain, without a trailing dot.
+    zone: str
+    records: list[FileRecord]
+
+
+def read_zone_file(text: str, *, source: str = "<zone file>", zone: str | None = None) -> ZoneFile:
+    """Read every record of a zone file, the SOA and the zone's own `NS` included, for import and diff.
+
+    Args:
+        text: The zone file's content.
+        source: The file's name, for messages.
+        zone: The zone's domain. Taken from the file's first `$ORIGIN`, else its SOA, when omitted.
+
+    Raises:
+        UsageError: No zone could be found, or the file does not parse.
+        ValidationError: A record is outside the zone.
+    """
+    domain = _zone_domain(text, zone, source)
+    origin = dns.name.from_text(domain)
+    rrsets = _read_rrsets(text, origin, source)
+
+    outside = sorted(
+        {rrset.name.to_text(omit_final_dot=True) for rrset in rrsets if not rrset.name.is_subdomain(origin)}
+    )
+    if outside:
+        diagnostics = Diagnostics()
+        for owner in outside:
+            diagnostics.error(
+                f"{source}: '{owner}' is not in zone '{domain}'. A zone file holds one zone; "
+                "check --zone, or split the file.",
+                code="dns_import_outside_zone",
+            )
+        raise ValidationError(diagnostics, f"{source} has records outside zone '{domain}'")
+
+    records: list[FileRecord] = []
+    for rdataset in rrsets:
+        owner = dns_owner_key(rdataset.name.to_text(), domain)
+        type_text = dns.rdatatype.to_text(rdataset.rdtype)
+        record_type = _MODELED_TYPES.get(rdataset.rdtype)
+        for rdata in rdataset:
+            if record_type is None:
+                records.append(FileRecord(owner, type_text, rdata.to_text(), rdataset.ttl, modeled=False))
+                continue
+            value = _value_of(record_type, rdata)
+            records.append(FileRecord(owner, type_text, value["value"], rdataset.ttl, value.get("priority")))
+    return ZoneFile(zone=domain, records=records)
 
 
 def document_name(domain: str) -> str:

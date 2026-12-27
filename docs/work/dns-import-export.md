@@ -1,6 +1,6 @@
 # DNS Import, Export and Diff — Work
 
-- Status: in progress — P1 (`dns import`) built; diff and export to do
+- Status: in progress — P1 (`dns import`) and P2 (`dns diff`) built; export to do
 - Last updated: 2026-12-27
 
 ## Overview
@@ -26,16 +26,16 @@ reads or writes: it ties strata to one host and says nothing the zone file does 
 
 ## Current Design / Progress
 
-P1, `strata dns import`, is built ([dns_command.py](../../src/strata/commands/dns_command.py),
-[dns_import.py](../../src/strata/controllers/dns_import.py)) and described in
-[docs/config/dns.md](../config/dns.md#importing-an-existing-zone). `dns diff` and `dns export` are the proposed shape
-below.
+P1, `strata dns import`, and P2, `strata dns diff`, are built
+([dns_command.py](../../src/strata/commands/dns_command.py), [dns_import.py](../../src/strata/controllers/dns_import.py),
+[dns_diff.py](../../src/strata/controllers/dns_diff.py)) and described in [docs/config/dns.md](../config/dns.md).
+`dns export` is the proposed shape below.
 
 ### Commands: a `strata dns` group
 
 ```
 strata dns import ZONE_FILE [--zone DOMAIN] [--name NAME] [--provider NAME] [--include-ns] [--output-path PATH]
-strata dns diff   DEPLOYMENT [ZONE]... --against ZONE_FILE [--format text|json] [--exit-code]
+strata dns diff   DEPLOYMENT --against ZONE_FILE [--against ZONE_FILE]... [--zone DOMAIN] [--exit-code]
 strata dns export DEPLOYMENT [ZONE]... [--output PATH]
 ```
 
@@ -114,8 +114,14 @@ what the file has that the document does not, and what differs (TTL, priority).
 - **The SOA and the zone's own `NS`** are left out of the comparison unless the document declares them.
 - **The file** is any zone file: `dig AXFR @ns zone > zone.txt`, or a host's export. Asking a name server directly is
   open question 5.
-- **Exit code.** `0` by default, whatever the result, as `git diff` does; with `--exit-code`, `1` when anything
-  differs. A scheduled pipeline uses it to fail on drift.
+- **Which zone.** Each file's zone (`$ORIGIN`, else its SOA, else `--zone`) picks the declared zone it is compared
+  with, so there is no `[ZONE]...` argument: `--against` is repeatable, one file per zone. A file whose zone the
+  deployment does not declare is a usage error naming the zones it does.
+- **Output.** `-`, `+`, `~` and `?` lines per zone on the console; `-o json` carries the lists in `data.zones[]`, so
+  there is no `--format`.
+- **Exit code.** `0` by default, whatever the result, as `git diff` does; with `--exit-code`, `3` when a record is
+  missing, extra or changed. `3` and not `git diff`'s `1`: in strata `1` is a system failure, and `3` is what
+  `deploy status --check` gives for drift. Records not compared are not a difference.
 
 ### `dns export`
 
@@ -138,7 +144,7 @@ export and is named: a zone file with a hole in it is worse than none.
 1. **P1 — `dns import`.** Done (2026-12-27). `dnspython` as a dependency, the mapping above; tests on real exports (an AXFR with split TXT,
    relative and absolute names, `$TTL`, parentheses, a blank owner inheriting the previous one) and a round trip
    through `DnsModel`.
-2. **P2 — `dns diff`.** Value resolution shared with `values tokens`, the record matching, text and JSON output,
+2. **P2 — `dns diff`.** Done (2026-12-27). Values from `token_rows()`, the record matching, console and JSON output,
    `--exit-code`.
 3. **P3 — `dns export`.** The writer, and a round-trip test: export, then import, gives the same records.
 4. **Then:** a how-to ("Bring an existing zone into strata", "Check a zone for drift"), `docs/config/dns.md`, the
@@ -163,11 +169,14 @@ export and is named: a zone file with a hole in it is worse than none.
    timeout into a command that is otherwise offline. Leaning: not in this work; a later `--server` option if asked.
 6. **Several zones in one file.** `dig AXFR` gives one zone; some hosts export all zones to one file. Import takes one
    zone per file unless that comes up.
-7. **Drift beyond DNS.** `dns diff --exit-code` is the first drift check in strata. The broader "drift exit code" idea
-   in [editor-and-cli-ideas.md](editor-and-cli-ideas.md) should use the same exit code convention.
+7. **Drift beyond DNS.** `dns diff --exit-code` exits `3` on drift, as `deploy status --check` does. The broader
+   "drift exit code" idea in [editor-and-cli-ideas.md](editor-and-cli-ideas.md) should use the same code.
 
 ## Changelog
 
+- 2026-12-27: P2 built: `strata dns diff`. No `[ZONE]...` (each file's zone picks the declared one, `--against`
+  repeatable), no `--format` (`-o json`), `--exit-code` gives `3`, not `1`. The zone-file reader is shared with import
+  (`read_zone_file()`).
 - 2026-12-27: P1 built: `strata dns import`, `--output-path` instead of `--output` (taken by `-o console|json`),
   `--zone` first in the zone's order, a record outside the zone an error. `dnspython` installed locally from a wheel.
 - 2026-12-27: Zone files through `dnspython`, a normal dependency, instead of a reader of our own; `$INCLUDE`

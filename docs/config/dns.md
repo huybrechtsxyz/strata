@@ -80,6 +80,38 @@ The document goes to stdout, with the run's report on stderr, or to `--output-pa
 overwritten). `--name` sets `meta.name` (default: the zone, dots as dashes); `-o json` carries the document in
 `data`.
 
+## Comparing with the zone that is served
+
+`strata dns diff DEPLOYMENT --against ZONE_FILE` compares the zones a deployment declares (its workspace's
+`dns_zones`) with a zone file, record by record. Capture what the host serves with `dig AXFR`, or take its export:
+
+```bash
+dig AXFR example.com @ns1.dnshost.example > example.com.zone
+strata dns diff app-prd --against example.com.zone --exit-code
+```
+
+```text
+zone example.com  (dns/example-dns against example.com.zone)
+  - old    A   192.0.2.99
+  + ftp    A   192.0.2.30
+  ~ @      MX  10 mail.example.com  (priority 10 declared, 20 in the file)
+  ? api    A   ${output:network.public_ip}  (not compared)
+  3 record(s) the same
+```
+
+- `-` is declared but not in the file, `+` is in the file but not declared, `~` is in both with another TTL or
+  priority, `?` is not compared.
+- **Values** are resolved from the documents alone, as `strata values tokens` resolves them. A record whose value
+  needs a store, a secret or a step's output is `?`: nothing outside the solution is read.
+- **Records match** as DNS compares them: names and host names without case or trailing dot, addresses in canonical
+  form, `TXT` and `CAA` as written. A record without `ttl` has the zone's.
+- **Left out**: the SOA, the zone's own `NS` records unless the document declares them, and types `kind: dns` does
+  not model (noted with their count).
+- Each file's zone (`$ORIGIN`, else its SOA, else `--zone`) picks the declared zone; `--against` is repeatable, one
+  file per zone.
+- The exit code is `0` whatever differs, as `git diff` does; with `--exit-code` it is `3` when a record is missing,
+  extra or changed, so a scheduled pipeline fails on drift. `-o json` carries every list in `data.zones[]`.
+
 ## Notes
 
 - v1's `output_key` field (binding a record's value to a preceding deployment stage's provisioner
