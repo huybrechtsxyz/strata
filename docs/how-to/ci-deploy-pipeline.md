@@ -98,12 +98,12 @@ credentials.
 
 ## 2. Install strata
 
-strata needs Python 3.12 or later (tested on 3.12, 3.13 and 3.14). While v2 is in release-candidate, **pin the version**: an unpinned
-`pip install xyz-strata` still resolves to the last v1 release.
+strata needs Python 3.12 or later (tested on 3.12, 3.13 and 3.14). **Pin the version**, so the pipeline runs the
+strata your solution was tested with, and an upgrade is a change you review.
 
 ```yaml
 - uses: astral-sh/setup-uv@v8.1.0
-- run: uv tool install "xyz-strata==2.0.0rc2"
+- run: uv tool install "xyz-strata==${STRATA_VERSION}"
 ```
 
 `setup-uv` puts `~/.local/bin` on `PATH`, so `strata` is available to the following steps. If your
@@ -133,6 +133,80 @@ variant holds and why.
 
 If your pipeline installs packages through Aikido Safe Chain, a freshly released strata is held back
 for 48 hours; see [aikido-safe-chain.md](aikido-safe-chain.md).
+
+### Make the install faster
+
+Installing strata means downloading strata and its dependencies (pydantic, rich, the CycloneDX library, dnspython
+and others) on every run. Keeping uv's download cache between runs turns the next install into a copy from disk.
+That gains most when packages come through a slow corporate mirror or a package firewall. On a hosted runner that
+reaches PyPI directly, uv is already quick and the gain is smaller.
+
+Put the strata version in the cache key. Without it, the cache saved for the old version is restored after an
+upgrade and never replaced, so every run downloads the new version's packages again.
+
+**GitHub Actions.** `setup-uv` keeps uv's cache in the GitHub Actions cache by default on GitHub-hosted runners
+(`enable-cache: auto`). Its key is built from the runner, the Python version and the files that match
+`cache-dependency-glob`, so add the strata version:
+
+```yaml
+env:
+  STRATA_VERSION: "2.21.0"            # the version your solution uses
+
+steps:
+  - uses: astral-sh/setup-uv@v8.1.0
+    with:
+      enable-cache: true              # also on self-hosted runners, where `auto` turns it off
+      cache-suffix: strata-${{ env.STRATA_VERSION }}
+      cache-dependency-glob: ""       # the key is the strata version, not the repository's Python files
+  - name: Install strata
+    run: uv tool install "xyz-strata==${STRATA_VERSION}"
+```
+
+`auto` also skips the cache for release, tag-push, `pull_request_target` and `workflow_run` events; `true` uses it
+for those too.
+
+**Azure DevOps.** Azure Pipelines has no built-in uv task, so install uv with pip and keep its cache with the `Cache@2`
+task. The key names the agent's OS and the strata version; `restoreKeys` lets the first run after an upgrade
+start from the previous version's cache, so it only downloads what changed:
+
+```yaml
+variables:
+  STRATA_VERSION: "2.21.0"                    # the version your solution uses
+  UV_CACHE_DIR: $(Pipeline.Workspace)/.uv-cache
+
+steps:
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: "3.13"
+
+  - task: Cache@2
+    displayName: Restore the strata install cache
+    inputs:
+      key: 'uv | "$(Agent.OS)" | strata | "$(STRATA_VERSION)"'
+      restoreKeys: |
+        uv | "$(Agent.OS)" | strata
+      path: $(UV_CACHE_DIR)
+
+  - script: |
+      python -m pip install --quiet "uv==0.14.0"
+      uv tool install "xyz-strata==$(STRATA_VERSION)"
+      echo "##vso[task.prependpath]$HOME/.local/bin"
+    displayName: Install strata
+```
+
+The cache is saved at the end of the job, only when the exact key was not found. A pipeline variable is passed to
+scripts as an environment variable, so `uv` reads `UV_CACHE_DIR` without more wiring. The `prependpath` line puts
+`strata` on `PATH` for the steps after this one. On a Windows agent, use `%USERPROFILE%\.local\bin` instead. If
+your agents reach PyPI through an Azure Artifacts feed, authenticate pip and uv to it first, as your other Python
+pipelines do.
+
+**Skip the install.** Two other ways avoid installing strata at all:
+
+- **The container image.** Run the job in `ghcr.io/huybrechtsxyz/strata:<version>` (or `-full`): GitHub's
+  `container:` on the job, or a container job in Azure DevOps. Pulling the image takes time too, but a self-hosted
+  agent keeps it after the first pull.
+- **A self-hosted runner or agent.** Install strata once on the machine. `uv tool install` with a version that is
+  already installed does nothing, so the install step can stay in the pipeline and costs almost nothing.
 
 ## 3. Give the pipeline its credentials
 
@@ -173,7 +247,7 @@ permissions:
 
 env:
   DEPLOYMENT: prd-deployment      # meta.name of the kind: deployment document
-  STRATA_VERSION: "2.0.0rc2"
+  STRATA_VERSION: "2.21.0"        # the version your solution uses
 
 jobs:
   deploy:
@@ -183,6 +257,10 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: true      # see "Make the install faster"
+          cache-suffix: strata-${{ env.STRATA_VERSION }}
+          cache-dependency-glob: ""
       - name: Install strata
         run: uv tool install "xyz-strata==${STRATA_VERSION}"
 
