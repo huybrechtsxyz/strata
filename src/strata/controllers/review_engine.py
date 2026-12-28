@@ -19,8 +19,6 @@ from pathlib import Path
 from types import EllipsisType
 from typing import Any, Generic, Protocol, TypeVar, cast
 
-from jsonschema import Draft202012Validator
-
 from strata.controllers.plan_review import AiNote, AiSection, PlanReview
 from strata.controllers.review_instructions import InstructionsError, read_instructions
 from strata.controllers.review_redaction import RedactionError, check_payload, check_text, review_payload
@@ -188,6 +186,9 @@ def check_answer(answer: ReviewAnswer, schema: Mapping[str, Any]) -> None:
     Raises:
         ReviewUnavailableError: `invalid_answer`, naming where it fails, never what it says.
     """
+    # jsonschema imports in about 1.5 s (rfc3987_syntax builds a grammar), so it is imported where it is used.
+    from jsonschema import Draft202012Validator
+
     errors = sorted(Draft202012Validator(schema).iter_errors(dict(answer.data)), key=lambda e: list(e.path))
     if errors:
         where = "/".join(str(part) for part in errors[0].absolute_path) or "the answer"

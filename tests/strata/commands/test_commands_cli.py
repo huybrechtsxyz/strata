@@ -89,3 +89,20 @@ def test_module_execution_runs_this_strata():
     )
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert result.stdout.strip() == get_version()
+
+
+#: Imported only by the code that needs them: `jsonschema` takes about 1.5 s to
+#: import and the CycloneDX validator about 2 s, which every command, `--version`
+#: included, paid at start before.
+SLOW_TO_IMPORT = ("jsonschema", "cyclonedx.validation")
+
+
+@pytest.mark.slow
+def test_starting_the_cli_does_not_import_slow_libraries():
+    """`import strata.commands.cli` leaves the slow libraries to the commands that use them."""
+    probe = (
+        f"import sys, strata.commands.cli; print(' '.join(name for name in {SLOW_TO_IMPORT!r} if name in sys.modules))"
+    )
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=False)
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    assert result.stdout.strip() == "", f"imported at start: {result.stdout.strip()}"
