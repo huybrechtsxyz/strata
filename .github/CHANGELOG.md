@@ -14,6 +14,9 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
   starting on a Windows machine, before reading a single document. `jsonschema` and the CycloneDX validator are now
   imported only by the commands that use them, and the version is read from strata's own package metadata instead
   of searching every installed package. Measured on the same machine: `strata --version` takes 2.3 s instead of 5.2 s.
+- **Each command loads only its own code.** `strata --version` no longer imports any command, and a command imports
+  only its own module, not every other command's controllers. `strata --version` takes 0.4 s instead of 2.3 s;
+  other commands start about 0.5 s sooner. `strata --help` still loads every command, to show each description.
 
 ## [2.21.0] - 2026-12-28
 

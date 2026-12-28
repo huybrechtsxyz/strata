@@ -7,7 +7,8 @@ import sys
 import pytest
 from click.testing import CliRunner
 
-from strata.commands.cli import EXIT_SUCCESS, EXIT_USAGE, cli
+from strata.commands.cli import COMMAND_MODULES, cli
+from strata.commands.exit_codes import EXIT_SUCCESS, EXIT_USAGE
 from strata.utils.version import get_version
 
 
@@ -98,11 +99,43 @@ SLOW_TO_IMPORT = ("jsonschema", "cyclonedx.validation")
 
 
 @pytest.mark.slow
-def test_starting_the_cli_does_not_import_slow_libraries():
-    """`import strata.commands.cli` leaves the slow libraries to the commands that use them."""
+def test_loading_every_command_does_not_import_slow_libraries():
+    """The commands' modules leave the slow libraries to the code that uses them."""
     probe = (
-        f"import sys, strata.commands.cli; print(' '.join(name for name in {SLOW_TO_IMPORT!r} if name in sys.modules))"
+        "import importlib, sys; from strata.commands.cli import COMMAND_MODULES; "
+        "[importlib.import_module(module) for module in COMMAND_MODULES.values()]; "
+        f"print(' '.join(name for name in {SLOW_TO_IMPORT!r} if name in sys.modules))"
     )
     result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=False)
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert result.stdout.strip() == "", f"imported at start: {result.stdout.strip()}"
+
+
+@pytest.mark.slow
+def test_starting_the_cli_imports_no_command_and_no_controller():
+    """`strata --version` and the like load only the entry point (about 0.4 s instead of 2 s)."""
+    probe = (
+        "import sys, strata.commands.cli; "
+        "print(' '.join(sorted(name for name in sys.modules "
+        "if name.endswith('_command') or name.startswith('strata.controllers.'))))"
+    )
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=False)
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    assert result.stdout.strip() == "", f"imported at start: {result.stdout.strip()}"
+
+
+@pytest.mark.parametrize(("name", "module"), sorted(COMMAND_MODULES.items()))
+def test_each_lazy_command_is_declared_under_its_name(name, module):
+    """The table's name is the name the command's module declares."""
+    import importlib
+
+    command = getattr(importlib.import_module(module), module.rsplit(".", 1)[1])
+    assert command.name == name
+
+
+def test_help_lists_every_command(runner):
+    """Listing commands for help loads each one, so none is missing from it."""
+    result = runner.invoke(cli, ["--help"])
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    for name in COMMAND_MODULES:
+        assert f"  {name} " in result.output

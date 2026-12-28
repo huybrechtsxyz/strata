@@ -1,18 +1,33 @@
 #!/usr/bin/env python3
 """Tests for failure classification and its exit-code rendering."""
 
+import importlib
+import pkgutil
+
 import pytest
 
+import strata
 from strata.commands.exit_codes import (
     EXIT_CODE_BY_ERROR,
     EXIT_FAILURE,
     EXIT_SUCCESS,
     EXIT_USAGE,
     EXIT_VALIDATION,
+    error_key,
     exit_code_for,
 )
 from strata.utils.diagnostics import Diagnostics
 from strata.utils.errors import StrataError, SystemError, UsageError, ValidationError
+
+
+def _import_every_module() -> None:
+    """Import all of strata, so every error type is declared.
+
+    `exit_codes` names the errors without importing them, so without this only
+    the modules some other test happened to import would be checked.
+    """
+    for module in pkgutil.walk_packages(strata.__path__, "strata."):
+        importlib.import_module(module.name)
 
 
 def _all_error_types(base: type = StrataError) -> list[type]:
@@ -63,8 +78,26 @@ def test_every_error_type_is_mapped():
     This is the guard that justifies keeping the code out of the exception:
     the table is separate, so it needs a test proving it stays exhaustive.
     """
-    unmapped = [e.__name__ for e in _all_error_types() if e not in EXIT_CODE_BY_ERROR]
+    _import_every_module()
+    unmapped = [error_key(e) for e in _all_error_types() if error_key(e) not in EXIT_CODE_BY_ERROR]
     assert not unmapped, f"Unmapped failure types: {unmapped}. Add them to EXIT_CODE_BY_ERROR."
+
+
+@pytest.mark.parametrize("name", sorted(EXIT_CODE_BY_ERROR))
+def test_every_mapped_name_is_an_error_type(name):
+    """A renamed or moved error would otherwise lose its code without a word."""
+    module_name, _, class_name = name.rpartition(".")
+    error_type = getattr(importlib.import_module(module_name), class_name, None)
+    assert isinstance(error_type, type), f"{name} is not declared"
+    assert issubclass(error_type, StrataError)
+    assert error_key(error_type) == name
+
+
+def test_an_error_raised_from_a_controller_gets_its_code():
+    """Named, not imported: a raised error is still recognised."""
+    from strata.controllers.deployment_output_store import OutputRecordNotFoundError
+
+    assert exit_code_for(OutputRecordNotFoundError("x")) == EXIT_USAGE
 
 
 def test_a_subclass_inherits_its_parents_code():
