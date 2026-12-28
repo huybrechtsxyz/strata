@@ -36,7 +36,6 @@ from itertools import combinations
 from pathlib import Path, PureWindowsPath
 from typing import Any, cast
 
-from jsonschema.exceptions import SchemaError
 from referencing.exceptions import Unresolvable
 
 from strata.controllers.artifact_tokens import artifact_token_values, helm_delivered_artifacts
@@ -1116,6 +1115,10 @@ def _check_attributeconfigs(index: DocumentIndex, resolved: dict[str, Deployment
     """
     diagnostics = Diagnostics()
     for entry in index.all_of(PlatformKind.ATTRIBUTECONFIG):
+        # jsonschema imports in about 1.5 s (rfc3987_syntax builds a grammar), so it is imported where it is used,
+        # only when a solution has attributeconfig documents.
+        from jsonschema.exceptions import SchemaError
+
         attributeconfig = cast(AttributeConfigModel, entry.model)
 
         try:

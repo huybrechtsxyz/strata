@@ -29,13 +29,16 @@ this module's callers, never silently swallowed.
 """
 
 from collections.abc import Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import ValidationError
 from referencing import Registry
 
 from strata.models.common_models import PlatformBaseModel
+
+if TYPE_CHECKING:
+    # jsonschema imports in about 1.5 s (rfc3987_syntax builds a grammar), so it is imported where it is used.
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import ValidationError
 
 #: Diagnostic code for a schema that fails to compile, or that (at
 #: evaluation time) turns out to reference an external resource. Exported so
@@ -59,18 +62,20 @@ _CODE_BY_VALIDATOR: dict[str, str] = {
 _FALLBACK_CODE = "attributeconfig_validation_error"
 
 
-def build_validator(schema: dict[str, Any]) -> Draft202012Validator:
+def build_validator(schema: dict[str, Any]) -> "Draft202012Validator":
     """Compile `schema` into a validator that cannot fetch remote `$ref`s.
 
     Raises:
         jsonschema.exceptions.SchemaError: `schema` is not a valid JSON
             Schema document. Callers report this as `attributeconfig_invalid`.
     """
+    from jsonschema import Draft202012Validator
+
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema, registry=Registry())
 
 
-def translate_validation_error(error: ValidationError) -> tuple[str, str, str]:
+def translate_validation_error(error: "ValidationError") -> tuple[str, str, str]:
     """Map one validation failure to `(code, message, location)`.
 
     `location` is dot-joined from `error.absolute_path` (empty for an

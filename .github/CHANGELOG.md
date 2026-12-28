@@ -8,6 +8,13 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Changed
+
+- **strata starts in less than half the time.** Every command, `strata --version` included, spent about 5 s
+  starting on a Windows machine, before reading a single document. `jsonschema` and the CycloneDX validator are now
+  imported only by the commands that use them, and the version is read from strata's own package metadata instead
+  of searching every installed package. Measured on the same machine: `strata --version` takes 2.3 s instead of 5.2 s.
+
 ## [2.21.0] - 2026-12-28
 
 ### Added

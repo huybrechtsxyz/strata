@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Tests for version resolution and the single-source-of-truth rule."""
 
+import tomllib
+from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as metadata_version
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from strata.utils.version import (
     PACKAGE_NAME,
+    PUBLISHED_DISTRIBUTION,
     UNKNOWN_VERSION,
     get_distribution_name,
     get_version,
@@ -136,6 +140,7 @@ def test_temporary_distribution_name_is_not_hardcoded():
 
 def test_version_survives_a_distribution_rename(monkeypatch):
     """Renaming the distribution must not require a code change."""
+    monkeypatch.setattr("strata.utils.version._provides_package", lambda name: False)
     monkeypatch.setattr(
         "strata.utils.version.packages_distributions",
         lambda: {PACKAGE_NAME: ["strata"]},
@@ -157,5 +162,57 @@ def test_version_comes_from_package_metadata():
 
 def test_missing_package_reports_unknown_rather_than_guessing(monkeypatch):
     """Running from a source checkout must not invent a version number."""
+    monkeypatch.setattr("strata.utils.version._provides_package", lambda name: False)
     monkeypatch.setattr("strata.utils.version.packages_distributions", dict)
     assert get_version() == UNKNOWN_VERSION
+
+
+def _distribution(top_level=None, files=()):
+    """A stand-in for `importlib.metadata.distribution()`."""
+    return SimpleNamespace(
+        read_text=lambda name: top_level if name == "top_level.txt" else None,
+        files=[Path(file) for file in files],
+    )
+
+
+def test_published_distribution_is_the_name_in_pyproject():
+    """The name tried first is the one the package is published under."""
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert PUBLISHED_DISTRIBUTION == pyproject["project"]["name"]
+
+
+@pytest.mark.parametrize(
+    "installed",
+    [_distribution(top_level="strata\n"), _distribution(files=["strata/__init__.py", "strata/cli.py"])],
+    ids=["top_level", "files"],
+)
+def test_published_distribution_is_used_without_searching(monkeypatch, installed):
+    """When the published name provides `strata`, no environment-wide search runs."""
+    monkeypatch.setattr("strata.utils.version.distribution", lambda name: installed)
+    monkeypatch.setattr(
+        "strata.utils.version.packages_distributions", lambda: pytest.fail("searched every distribution")
+    )
+    assert get_distribution_name() == PUBLISHED_DISTRIBUTION
+
+
+@pytest.mark.parametrize(
+    "installed",
+    [_distribution(top_level="other\n"), _distribution(files=["other/__init__.py"])],
+    ids=["top_level", "files"],
+)
+def test_published_name_that_provides_something_else_is_not_trusted(monkeypatch, installed):
+    """A distribution under that name that is not strata leads to the search."""
+    monkeypatch.setattr("strata.utils.version.distribution", lambda name: installed)
+    monkeypatch.setattr("strata.utils.version.packages_distributions", lambda: {PACKAGE_NAME: ["renamed-strata"]})
+    assert get_distribution_name() == "renamed-strata"
+
+
+def test_published_name_not_installed_leads_to_the_search(monkeypatch):
+    """Installed under another name: the search finds it."""
+
+    def missing(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr("strata.utils.version.distribution", missing)
+    monkeypatch.setattr("strata.utils.version.packages_distributions", lambda: {PACKAGE_NAME: ["renamed-strata"]})
+    assert get_distribution_name() == "renamed-strata"

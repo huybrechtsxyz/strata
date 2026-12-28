@@ -27,7 +27,6 @@ from cyclonedx.model.bom import Bom
 from cyclonedx.model.component import Component, ComponentType
 from cyclonedx.output.json import JsonV1Dot6
 from cyclonedx.schema import SchemaVersion
-from cyclonedx.validation.json import JsonStrictValidator
 from packageurl import PackageURL
 
 from strata import __version__
@@ -141,6 +140,9 @@ def write_sbom(
     components = _declared_not_rendered(_merge_by_purl(collected), graph, diagnostics)
 
     bom_json = _build_cyclonedx_json(components, graph, commit)
+
+    # The CycloneDX validator imports in about 2 s (jsonschema and its format checkers), so only a build pays for it.
+    from cyclonedx.validation.json import JsonStrictValidator
 
     validation_error = JsonStrictValidator(SchemaVersion.V1_6).validate_str(bom_json)
     if validation_error is not None:
