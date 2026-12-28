@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DNS (kind: dns) &mdash; strata 2.20.0 documentation</title>
+  <title>DNS (kind: dns) &mdash; strata 2.21.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=50d84e18"></script>
+      <script src="../_static/documentation_options.js?v=210d0441"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -63,6 +63,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/declare-subnets.html">How To: Declare subnets by size and create them where they belong</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deploy-to-aks-with-argo-cd.html">How To: Deploy to AKS with Argo CD</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/dns-zone-files.html">How To: Bring an Existing DNS Zone into strata and Check It for Drift</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
@@ -91,6 +92,9 @@
 <li class="toctree-l2"><a class="reference internal" href="#schema">Schema</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#validation">Validation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#example">Example</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#importing-an-existing-zone">Importing an existing zone</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#comparing-with-the-zone-that-is-served">Comparing with the zone that is served</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#writing-zone-files">Writing zone files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#notes">Notes</a></li>
 </ul>
 </li>
@@ -158,7 +162,9 @@
 <li><p><code class="docutils literal notranslate"><span class="pre">type</span></code> — <code class="docutils literal notranslate"><span class="pre">A</span></code>, <code class="docutils literal notranslate"><span class="pre">AAAA</span></code>, <code class="docutils literal notranslate"><span class="pre">CNAME</span></code>, <code class="docutils literal notranslate"><span class="pre">MX</span></code>, <code class="docutils literal notranslate"><span class="pre">TXT</span></code>, <code class="docutils literal notranslate"><span class="pre">SRV</span></code>, <code class="docutils literal notranslate"><span class="pre">NS</span></code>, <code class="docutils literal notranslate"><span class="pre">PTR</span></code>, <code class="docutils literal notranslate"><span class="pre">CAA</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">value</span></code> — a literal, or a <code class="docutils literal notranslate"><span class="pre">${var:}</span></code>/<code class="docutils literal notranslate"><span class="pre">${secret:}</span></code>/<code class="docutils literal notranslate"><span class="pre">${feature:}</span></code>/<code class="docutils literal notranslate"><span class="pre">${output:STEP.KEY}</span></code>/
 <code class="docutils literal notranslate"><span class="pre">${value:kind.name.path}</span></code> token</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">priority</span></code> — only valid for <code class="docutils literal notranslate"><span class="pre">MX</span></code>/<code class="docutils literal notranslate"><span class="pre">SRV</span></code> records</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">name</span></code> — <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> for the zone itself, a short name (<code class="docutils literal notranslate"><span class="pre">www</span></code>, <code class="docutils literal notranslate"><span class="pre">_dmarc</span></code>), or the full name
+(<code class="docutils literal notranslate"><span class="pre">www.example.com</span></code>, with or without the trailing dot); passed to Terraform as written</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">priority</span></code> — <code class="docutils literal notranslate"><span class="pre">0</span></code>–<code class="docutils literal notranslate"><span class="pre">65535</span></code>, lower is preferred; only valid for <code class="docutils literal notranslate"><span class="pre">MX</span></code>/<code class="docutils literal notranslate"><span class="pre">SRV</span></code> records</p></li>
 </ul>
 </li>
 <li><p><code class="docutils literal notranslate"><span class="pre">configuration</span></code> — raw provisioner passthrough</p></li>
@@ -174,10 +180,12 @@
 <li><p>Within one zone, records are rejected if they exactly duplicate another
 record’s <code class="docutils literal notranslate"><span class="pre">(name,</span> <span class="pre">type,</span> <span class="pre">value)</span></code>, or if a <code class="docutils literal notranslate"><span class="pre">CNAME</span></code> shares its <code class="docutils literal notranslate"><span class="pre">name</span></code> with any
 other record (including another <code class="docutils literal notranslate"><span class="pre">CNAME</span></code>) — invalid in DNS itself, not just
-a strata convention. A record whose <code class="docutils literal notranslate"><span class="pre">value</span></code> still carries an unresolved
+a strata convention. Names are compared as DNS compares them: case is ignored,
+and <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>, the zone’s domain and a full name (<code class="docutils literal notranslate"><span class="pre">www.example.com.</span></code>) mean the same
+as the short form. Values are compared as written. A record whose <code class="docutils literal notranslate"><span class="pre">value</span></code> still carries an unresolved
 <code class="docutils literal notranslate"><span class="pre">${...}</span></code> token is skipped for the duplicate-value check (its real value
 isn’t known until build/deploy time).</p></li>
-<li><p>The same zone domain (<code class="docutils literal notranslate"><span class="pre">name</span></code>) declared by two or more documents produces a
+<li><p>The same zone domain (<code class="docutils literal notranslate"><span class="pre">name</span></code>, case and a trailing dot ignored) declared by two or more documents produces a
 <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code> warning (<code class="docutils literal notranslate"><span class="pre">dns_zone_declared_twice</span></code>) — provisioning both
 will likely conflict depending on provider/apply order.</p></li>
 </ul>
@@ -204,6 +212,79 @@ will likely conflict depending on provider/apply order.</p></li>
 <span class="w">        </span><span class="nt">environment</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">example</span>
 </pre></div>
 </div>
+</section>
+<section id="importing-an-existing-zone">
+<h2>Importing an existing zone<a class="headerlink" href="#importing-an-existing-zone" title="Link to this heading"></a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">dns</span> <span class="pre">import</span> <span class="pre">ZONE_FILE</span></code> reads a zone file and prints a <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code> document for it, to commit after review.
+The file is a <code class="docutils literal notranslate"><span class="pre">dig</span> <span class="pre">AXFR</span></code> capture or a DNS host’s export:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dig<span class="w"> </span>AXFR<span class="w"> </span>example.com<span class="w"> </span>@ns1.dnshost.example<span class="w"> </span>&gt;<span class="w"> </span>example.com.zone
+strata<span class="w"> </span>dns<span class="w"> </span>import<span class="w"> </span>example.com.zone<span class="w"> </span>--provider<span class="w"> </span>inwx<span class="w"> </span>--output-path<span class="w"> </span>config/dns/example-com.yaml
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>The zone</strong> is <code class="docutils literal notranslate"><span class="pre">--zone</span></code>, else the file’s <code class="docutils literal notranslate"><span class="pre">$ORIGIN</span></code>, else its SOA. One zone per file; a record outside it is an
+error.</p></li>
+<li><p><strong>Names</strong> become relative to the zone and lowercase: <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>, <code class="docutils literal notranslate"><span class="pre">www</span></code>, <code class="docutils literal notranslate"><span class="pre">_sip._tcp</span></code>. The file’s order is kept.</p></li>
+<li><p><strong>TTL</strong>: the zone’s <code class="docutils literal notranslate"><span class="pre">ttl</span></code> is the one most records use; a record with another TTL keeps its own.</p></li>
+<li><p><strong>Values</strong>: <code class="docutils literal notranslate"><span class="pre">MX</span></code> and <code class="docutils literal notranslate"><span class="pre">SRV</span></code> priority goes to <code class="docutils literal notranslate"><span class="pre">priority</span></code>; an <code class="docutils literal notranslate"><span class="pre">SRV</span></code> value is <code class="docutils literal notranslate"><span class="pre">weight</span> <span class="pre">port</span> <span class="pre">target</span></code>; a <code class="docutils literal notranslate"><span class="pre">TXT</span></code> record
+split into several strings (a DKIM key) is joined; host names lose their trailing dot; <code class="docutils literal notranslate"><span class="pre">CAA</span></code> is kept as written.</p></li>
+<li><p><strong>Left out, with a note</strong>: the SOA, the zone’s own <code class="docutils literal notranslate"><span class="pre">NS</span></code> records (<code class="docutils literal notranslate"><span class="pre">--include-ns</span></code> keeps them; a delegation’s <code class="docutils literal notranslate"><span class="pre">NS</span></code>
+below the zone is kept), and types <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code> does not model (<code class="docutils literal notranslate"><span class="pre">DS</span></code>, <code class="docutils literal notranslate"><span class="pre">TLSA</span></code>, <code class="docutils literal notranslate"><span class="pre">SSHFP</span></code>, <code class="docutils literal notranslate"><span class="pre">HTTPS</span></code>, <code class="docutils literal notranslate"><span class="pre">SVCB</span></code>, …).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">$INCLUDE</span></code> is refused. The document is validated before it is printed, so it passes <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code>.</p></li>
+</ul>
+<p>The document goes to stdout, with the run’s report on stderr, or to <code class="docutils literal notranslate"><span class="pre">--output-path</span></code> (an existing file is not
+overwritten). <code class="docutils literal notranslate"><span class="pre">--name</span></code> sets <code class="docutils literal notranslate"><span class="pre">meta.name</span></code> (default: the zone, dots as dashes); <code class="docutils literal notranslate"><span class="pre">-o</span> <span class="pre">json</span></code> carries the document in
+<code class="docutils literal notranslate"><span class="pre">data</span></code>.</p>
+</section>
+<section id="comparing-with-the-zone-that-is-served">
+<h2>Comparing with the zone that is served<a class="headerlink" href="#comparing-with-the-zone-that-is-served" title="Link to this heading"></a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">dns</span> <span class="pre">diff</span> <span class="pre">DEPLOYMENT</span> <span class="pre">--against</span> <span class="pre">ZONE_FILE</span></code> compares the zones a deployment declares (its workspace’s
+<code class="docutils literal notranslate"><span class="pre">dns_zones</span></code>) with a zone file, record by record. Capture what the host serves with <code class="docutils literal notranslate"><span class="pre">dig</span> <span class="pre">AXFR</span></code>, or take its export:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dig<span class="w"> </span>AXFR<span class="w"> </span>example.com<span class="w"> </span>@ns1.dnshost.example<span class="w"> </span>&gt;<span class="w"> </span>example.com.zone
+strata<span class="w"> </span>dns<span class="w"> </span>diff<span class="w"> </span>app-prd<span class="w"> </span>--against<span class="w"> </span>example.com.zone<span class="w"> </span>--exit-code
+</pre></div>
+</div>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>zone example.com  (dns/example-dns against example.com.zone)
+  - old    A   192.0.2.99
+  + ftp    A   192.0.2.30
+  ~ @      MX  10 mail.example.com  (priority 10 declared, 20 in the file)
+  ? api    A   ${output:network.public_ip}  (not compared)
+  3 record(s) the same
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">-</span></code> is declared but not in the file, <code class="docutils literal notranslate"><span class="pre">+</span></code> is in the file but not declared, <code class="docutils literal notranslate"><span class="pre">~</span></code> is in both with another TTL or
+priority, <code class="docutils literal notranslate"><span class="pre">?</span></code> is not compared.</p></li>
+<li><p><strong>Values</strong> are resolved from the documents alone, as <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">values</span> <span class="pre">tokens</span></code> resolves them. A record whose value
+needs a store, a secret or a step’s output is <code class="docutils literal notranslate"><span class="pre">?</span></code>: nothing outside the solution is read.</p></li>
+<li><p><strong>Records match</strong> as DNS compares them: names and host names without case or trailing dot, addresses in canonical
+form, <code class="docutils literal notranslate"><span class="pre">TXT</span></code> and <code class="docutils literal notranslate"><span class="pre">CAA</span></code> as written. A record without <code class="docutils literal notranslate"><span class="pre">ttl</span></code> has the zone’s.</p></li>
+<li><p><strong>Left out</strong>: the SOA, the zone’s own <code class="docutils literal notranslate"><span class="pre">NS</span></code> records unless the document declares them, and types <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code> does
+not model (noted with their count).</p></li>
+<li><p>Each file’s zone (<code class="docutils literal notranslate"><span class="pre">$ORIGIN</span></code>, else its SOA, else <code class="docutils literal notranslate"><span class="pre">--zone</span></code>) picks the declared zone; <code class="docutils literal notranslate"><span class="pre">--against</span></code> is repeatable, one
+file per zone.</p></li>
+<li><p>The exit code is <code class="docutils literal notranslate"><span class="pre">0</span></code> whatever differs, as <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">diff</span></code> does; with <code class="docutils literal notranslate"><span class="pre">--exit-code</span></code> it is <code class="docutils literal notranslate"><span class="pre">3</span></code> when a record is missing,
+extra or changed, so a scheduled pipeline fails on drift. <code class="docutils literal notranslate"><span class="pre">-o</span> <span class="pre">json</span></code> carries every list in <code class="docutils literal notranslate"><span class="pre">data.zones[]</span></code>.</p></li>
+</ul>
+</section>
+<section id="writing-zone-files">
+<h2>Writing zone files<a class="headerlink" href="#writing-zone-files" title="Link to this heading"></a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">dns</span> <span class="pre">export</span> <span class="pre">DEPLOYMENT</span> <span class="pre">[ZONE]...</span></code> writes the zones a deployment declares as zone files, for a DNS host’s
+import screen, a backup or a review:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>strata<span class="w"> </span>dns<span class="w"> </span><span class="nb">export</span><span class="w"> </span>app-prd<span class="w"> </span>example.com<span class="w"> </span>&gt;<span class="w"> </span>example.com.zone
+strata<span class="w"> </span>dns<span class="w"> </span><span class="nb">export</span><span class="w"> </span>app-prd<span class="w"> </span>--output-dir<span class="w"> </span>zones/
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Each file has <code class="docutils literal notranslate"><span class="pre">$ORIGIN</span></code> and <code class="docutils literal notranslate"><span class="pre">$TTL</span></code> at the top and every name in full with its trailing dot. A record has a TTL only
+when it sets its own. Host names in values are written in full: <code class="docutils literal notranslate"><span class="pre">mail.example.com</span></code> becomes <code class="docutils literal notranslate"><span class="pre">mail.example.com.</span></code>.</p></li>
+<li><p>No SOA, and no <code class="docutils literal notranslate"><span class="pre">NS</span></code> for the zone itself unless the document declares it: the host adds its own.</p></li>
+<li><p>Values are resolved as <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">dns</span> <span class="pre">diff</span></code> resolves them. A record that needs a store, a secret or a step’s output
+stops the export (exit <code class="docutils literal notranslate"><span class="pre">3</span></code>) and is named: no file is written with a hole in it. So does a value that is not a valid
+record, such as an <code class="docutils literal notranslate"><span class="pre">A</span></code> that is not an address, or an <code class="docutils literal notranslate"><span class="pre">MX</span></code> without <code class="docutils literal notranslate"><span class="pre">priority</span></code>.</p></li>
+<li><p>One zone goes to stdout; more than one needs <code class="docutils literal notranslate"><span class="pre">--output-dir</span></code>, which writes <code class="docutils literal notranslate"><span class="pre">&lt;zone&gt;.zone</span></code> per zone and never
+replaces a file.</p></li>
+</ul>
 </section>
 <section id="notes">
 <h2>Notes<a class="headerlink" href="#notes" title="Link to this heading"></a></h2>

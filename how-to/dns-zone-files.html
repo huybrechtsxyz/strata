@@ -1,0 +1,307 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="../">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How To: Bring an Existing DNS Zone into strata and Check It for Drift &mdash; strata 2.21.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
+      <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+
+  
+      <script src="../_static/jquery.js?v=5d32c60e"></script>
+      <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="../_static/documentation_options.js?v=210d0441"></script>
+      <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
+      <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../_static/copybutton.js?v=f281be69"></script>
+    <script src="../_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="How To: Hand Over a Deployment Without Sharing Secrets" href="deployment-handover.html" />
+    <link rel="prev" title="How To: Deploy to AKS with Argo CD" href="deploy-to-aks-with-argo-cd.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="../index.html" class="icon icon-home">
+            strata
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Getting Started:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../README.html">strata</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../GLOSSARY.html">Strata Glossary</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How-To Guides:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="aikido-safe-chain.html">How To: Install strata in a pipeline that uses Aikido Safe Chain</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ansible-provisioner.html">How To: Run an Ansible Playbook as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">ansible</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="azure-certificates.html">How To: Get a TLS Certificate onto an Azure Application Gateway / WAF</a></li>
+<li class="toctree-l1"><a class="reference internal" href="azure-private-dns-zones.html">How To: Model Azure Private DNS Zones (VNet Links + Externally-Owned Zones)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="catch-secrets-declared-as-variables.html">How To: Catch secrets declared as variables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ci-deploy-pipeline.html">How To: Run strata in a CI pipeline</a></li>
+<li class="toctree-l1"><a class="reference internal" href="composite-variable-fragments.html">How To: Compose One Variable’s Value From Several Files (Per-Customer/Per-Ring Fragments)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="declare-subnets.html">How To: Declare subnets by size and create them where they belong</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-to-aks-with-argo-cd.html">How To: Deploy to AKS with Argo CD</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">How To: Bring an Existing DNS Zone into strata and Check It for Drift</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#capture-the-zone">1. Capture the zone</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#import-it">2. Import it</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#review-the-document">3. Review the document</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#use-it-in-a-workspace">4. Use it in a workspace</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#check-the-zone-for-drift">5. Check the zone for drift</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#fail-a-nightly-pipeline-on-drift">6. Fail a nightly pipeline on drift</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#write-the-zone-out">7. Write the zone out</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
+<li class="toctree-l1"><a class="reference internal" href="generate-per-instance-terraform-blocks.html">How To: Generate Repeated Per-Instance Terraform Blocks (Providers/Modules) From One Composite Value</a></li>
+<li class="toctree-l1"><a class="reference internal" href="migrate-v1-workspace-topology-provisioning.html">How To: Migrate a v1 <code class="docutils literal notranslate"><span class="pre">workspace.yaml</span></code> (Topology/Provisioning Decoupling)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="parameterised-deployment-bases.html">How To: Write one deployment base for many spokes with parameter sets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sbom-generation.html">How To: Use the SBOM (CycloneDX)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="script-provisioner.html">How To: Run a Script as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">script</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security-gates.html">How To: Gate deploys on security findings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="share-version-pins-across-workspaces.html">How To: Share version pins between products in one ring</a></li>
+<li class="toctree-l1"><a class="reference internal" href="structured-properties-with-attributeconfig.html">How To: Model your own structured data in <code class="docutils literal notranslate"><span class="pre">properties</span></code> and enforce its shape</a></li>
+<li class="toctree-l1"><a class="reference internal" href="verify-a-deploy.html">How To: Check That a Deployed App Actually Works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="wait-for-argo-cd.html">How To: Wait for Argo CD After a GitOps Push</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Configuration Files:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../config/readme.html">Configuration Files</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/solution.html">Solution (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">solution</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/configuration.html">Configuration (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">configuration</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/provider.html">Provider (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">provider</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/providerconfig.html">ProviderConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">providerconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/resource.html">Resource (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">resource</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/network.html">Network (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">network</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/firewall.html">Firewall (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">firewall</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/dns.html">DNS (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/topologyconfig.html">TopologyConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">topologyconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/attributeconfig.html">AttributeConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">attributeconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/workspace.html">Workspace (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">workspace</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/module.html">Module (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">module</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/namespace.html">Namespace (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">namespace</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/tenant.html">Tenant (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">tenant</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/environment.html">Environment (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">environment</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/deployment.html">Deployment (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">deployment</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/version.html">Version (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">version</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/artifact.html">Artifact (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">artifact</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/asset.html">Asset (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">asset</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/parameterset.html">Parameter set (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">parameterset</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/integration.html">Integration (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">integration</span></code>)</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Integrations:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/README.html">Integrations — How to Configure Each One</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/infisical.html">Infisical (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">infisical</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/azure-keyvault.html">Azure Key Vault (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">azure-keyvault</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/azure-appconfig.html">Azure App Configuration (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">azure-appconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/git.html">Git (<code class="docutils literal notranslate"><span class="pre">capabilities:</span> <span class="pre">[sources]</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/chart-registries.html">Chart registries (<code class="docutils literal notranslate"><span class="pre">capabilities:</span> <span class="pre">[sources]</span></code>)</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../index.html">strata</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="../index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">How To: Bring an Existing DNS Zone into strata and Check It for Drift</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="../_sources/how-to/dns-zone-files.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="how-to-bring-an-existing-dns-zone-into-strata-and-check-it-for-drift">
+<h1>How To: Bring an Existing DNS Zone into strata and Check It for Drift<a class="headerlink" href="#how-to-bring-an-existing-dns-zone-into-strata-and-check-it-for-drift" title="Link to this heading"></a></h1>
+<p>A team that adopts strata already has zones at a DNS host. This guide takes one of them into a <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code> document
+without typing the records by hand, then checks on a schedule that what the host serves still matches the document.
+It ends with writing the zone back out, for a host’s import screen or a backup.</p>
+<p>Everything goes through the RFC 1035 zone file, the format every DNS host and tool reads and writes: <code class="docutils literal notranslate"><span class="pre">dig</span> <span class="pre">AXFR</span></code> prints
+one, and Cloudflare, Route 53 and Azure DNS import one. The reference is
+<a class="reference internal" href="../config/dns.html"><span class="std std-doc">docs/config/dns.md</span></a>; the example zone is <code class="docutils literal notranslate"><span class="pre">example.com</span></code>.</p>
+<section id="capture-the-zone">
+<span id="1-capture-the-zone"></span><h2>1. Capture the zone<a class="headerlink" href="#capture-the-zone" title="Link to this heading"></a></h2>
+<p>Ask the zone’s primary name server for a zone transfer:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dig<span class="w"> </span>AXFR<span class="w"> </span>example.com<span class="w"> </span>@ns1.dnshost.example<span class="w"> </span>&gt;<span class="w"> </span>example.com.zone
+</pre></div>
+</div>
+<p>The transfer only works from an address the name server allows. Most hosts let you add one in their panel; allow
+yours for this, and keep the list short: anyone allowed can read every record in the zone. Without a transfer, use
+the host’s own zone file export (often under “Export” or “BIND file”) instead. A host’s CSV is not a zone file and
+strata does not read it.</p>
+</section>
+<section id="import-it">
+<span id="2-import-it"></span><h2>2. Import it<a class="headerlink" href="#import-it" title="Link to this heading"></a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>strata<span class="w"> </span>dns<span class="w"> </span>import<span class="w"> </span>example.com.zone<span class="w"> </span>--provider<span class="w"> </span>inwx<span class="w"> </span>--output-path<span class="w"> </span>config/dns/example-com.yaml
+</pre></div>
+</div>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>  info     Skipped the SOA record: the DNS host writes its own. [dns_import_soa_skipped]
+  info     Skipped 2 NS record(s) of the zone itself: the DNS host owns them. Pass --include-ns to keep them. [dns_import_ns_skipped]
+  warning  Skipped 1 DS record(s): kind: dns has no DS type yet. [dns_import_type_unsupported]
+</pre></div>
+</div>
+<p>The document holds every other record, named relative to the zone (<code class="docutils literal notranslate"><span class="pre">&#64;</span></code>, <code class="docutils literal notranslate"><span class="pre">www</span></code>, <code class="docutils literal notranslate"><span class="pre">_sip._tcp</span></code>), with the zone’s <code class="docutils literal notranslate"><span class="pre">ttl</span></code>
+set to the TTL most records use. <code class="docutils literal notranslate"><span class="pre">--provider</span></code> is the <code class="docutils literal notranslate"><span class="pre">spec.provider</span></code> your Terraform module expects; <code class="docutils literal notranslate"><span class="pre">--name</span></code> sets
+<code class="docutils literal notranslate"><span class="pre">meta.name</span></code> (default <code class="docutils literal notranslate"><span class="pre">example-com</span></code>). Without <code class="docutils literal notranslate"><span class="pre">--output-path</span></code> the YAML goes to stdout. The import needs no solution and
+changes none, and it never overwrites a file.</p>
+<p>A record type the model does not have (<code class="docutils literal notranslate"><span class="pre">DS</span></code>, <code class="docutils literal notranslate"><span class="pre">TLSA</span></code>, <code class="docutils literal notranslate"><span class="pre">SSHFP</span></code>, <code class="docutils literal notranslate"><span class="pre">HTTPS</span></code>, <code class="docutils literal notranslate"><span class="pre">SVCB</span></code>) is left out with a warning. Keep it at
+the host until the model has it.</p>
+</section>
+<section id="review-the-document">
+<span id="3-review-the-document"></span><h2>3. Review the document<a class="headerlink" href="#review-the-document" title="Link to this heading"></a></h2>
+<p>The document is the zone as served today. Before committing it, decide which values strata should own:</p>
+<ul class="simple">
+<li><p><strong>An address that comes from your infrastructure</strong> is better as a token than a literal. Replace the <code class="docutils literal notranslate"><span class="pre">A</span></code> record’s
+<code class="docutils literal notranslate"><span class="pre">192.0.2.10</span></code> with <code class="docutils literal notranslate"><span class="pre">${output:network.public_ip}</span></code> to point it at what a Terraform step produces, or with
+<code class="docutils literal notranslate"><span class="pre">${var:PUBLIC_IP}</span></code> to keep it per environment (<span class="xref myst">value tokens</span>).</p></li>
+<li><p><strong>Records nobody can explain</strong> (a verification <code class="docutils literal notranslate"><span class="pre">TXT</span></code> for a service you left, a <code class="docutils literal notranslate"><span class="pre">CNAME</span></code> to a host that is gone) are
+easier to delete now than later.</p></li>
+<li><p><strong>A long <code class="docutils literal notranslate"><span class="pre">TXT</span></code> value</strong>, such as a DKIM key, arrives as one string: the zone file splits it at 255 characters, the
+import joins it.</p></li>
+</ul>
+</section>
+<section id="use-it-in-a-workspace">
+<span id="4-use-it-in-a-workspace"></span><h2>4. Use it in a workspace<a class="headerlink" href="#use-it-in-a-workspace" title="Link to this heading"></a></h2>
+<p>List the document in the workspace’s <code class="docutils literal notranslate"><span class="pre">dns_zones</span></code>. A record with an <code class="docutils literal notranslate"><span class="pre">${output:}</span></code> token also needs the step that
+produces the value to claim the zone:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">dns_zones</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">example-com</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">execution</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">network</span>
+<span class="w">      </span><span class="nt">provisioner</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">tf</span>
+<span class="w">      </span><span class="nt">resources</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">ra</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">dns_zones</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">example-com</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>Run <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">validate</span></code>. Your Terraform module receives the zone as <code class="docutils literal notranslate"><span class="pre">strata.dns</span></code>, as any <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code> document.</p>
+</section>
+<section id="check-the-zone-for-drift">
+<span id="5-check-the-zone-for-drift"></span><h2>5. Check the zone for drift<a class="headerlink" href="#check-the-zone-for-drift" title="Link to this heading"></a></h2>
+<p>Records added in the host’s panel, or left behind after a service moved, go unnoticed. Compare what is served with
+what a deployment declares:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dig<span class="w"> </span>AXFR<span class="w"> </span>example.com<span class="w"> </span>@ns1.dnshost.example<span class="w"> </span>&gt;<span class="w"> </span>example.com.zone
+strata<span class="w"> </span>dns<span class="w"> </span>diff<span class="w"> </span>app-prd<span class="w"> </span>--against<span class="w"> </span>example.com.zone
+</pre></div>
+</div>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>zone example.com  (dns/example-com against example.com.zone)
+  - old    A   192.0.2.99
+  + ftp    A   192.0.2.30
+  ~ @      MX  10 mail.example.com  (priority 10 declared, 20 in the file)
+  ? api    A   ${output:network.public_ip}  (not compared)
+  3 record(s) the same
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">-</span></code> is declared but not served: the deploy that would add it has not run, or someone removed it at the host.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">+</span></code> is served but not declared: added at the host. Declare it, or remove it there.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">~</span></code> is in both, with another TTL or priority.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">?</span></code> is not compared: its value needs a store, a secret or a step’s output, and <code class="docutils literal notranslate"><span class="pre">dns</span> <span class="pre">diff</span></code> reads only the documents.</p></li>
+</ul>
+<p>Names and host names are compared without case or trailing dot, so <code class="docutils literal notranslate"><span class="pre">WWW.example.com.</span></code> is <code class="docutils literal notranslate"><span class="pre">www</span></code>. The SOA and the
+zone’s own <code class="docutils literal notranslate"><span class="pre">NS</span></code> records are not compared. One <code class="docutils literal notranslate"><span class="pre">--against</span></code> per zone; give several to check several zones.</p>
+</section>
+<section id="fail-a-nightly-pipeline-on-drift">
+<span id="6-fail-a-nightly-pipeline-on-drift"></span><h2>6. Fail a nightly pipeline on drift<a class="headerlink" href="#fail-a-nightly-pipeline-on-drift" title="Link to this heading"></a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">--exit-code</span></code>, <code class="docutils literal notranslate"><span class="pre">dns</span> <span class="pre">diff</span></code> exits <code class="docutils literal notranslate"><span class="pre">3</span></code> when a record is missing, extra or changed, so a scheduled job fails without
+reading its output. A GitHub Actions job on an Ubuntu runner, where <code class="docutils literal notranslate"><span class="pre">dig</span></code> is installed:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">on</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">schedule</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">cron</span><span class="p">:</span><span class="w"> </span><span class="s">"0</span><span class="nv"> </span><span class="s">5</span><span class="nv"> </span><span class="s">*</span><span class="nv"> </span><span class="s">*</span><span class="nv"> </span><span class="s">*"</span>
+
+<span class="nt">jobs</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">dns-drift</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">astral-sh/setup-uv@v8.1.0</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">uv tool install "xyz-strata==&lt;version&gt;"</span><span class="w">  </span><span class="c1"># the version your solution uses</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dig AXFR example.com @ns1.dnshost.example &gt; example.com.zone</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">strata dns diff app-prd --against example.com.zone --exit-code</span>
+</pre></div>
+</div>
+<p>The runner’s address must be allowed to transfer the zone (step 1); a hosted runner’s address changes, so a
+self-hosted runner with a fixed one is often simpler. Install strata as
+<a class="reference internal" href="ci-deploy-pipeline.html#install-strata"><span class="std std-ref">Run strata in a CI pipeline</span></a> shows. With <code class="docutils literal notranslate"><span class="pre">-o</span> <span class="pre">json</span></code>, <code class="docutils literal notranslate"><span class="pre">data.zones[]</span></code> carries
+every list, to post or archive.</p>
+</section>
+<section id="write-the-zone-out">
+<span id="7-write-the-zone-out"></span><h2>7. Write the zone out<a class="headerlink" href="#write-the-zone-out" title="Link to this heading"></a></h2>
+<p>To hand the zone to something that is not Terraform, such as another host’s import screen, a backup or a review:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>strata<span class="w"> </span>dns<span class="w"> </span><span class="nb">export</span><span class="w"> </span>app-prd<span class="w"> </span>example.com<span class="w"> </span>&gt;<span class="w"> </span>example.com.zone
+strata<span class="w"> </span>dns<span class="w"> </span><span class="nb">export</span><span class="w"> </span>app-prd<span class="w"> </span>--output-dir<span class="w"> </span>zones/
+</pre></div>
+</div>
+<p>The file has <code class="docutils literal notranslate"><span class="pre">$ORIGIN</span></code> and <code class="docutils literal notranslate"><span class="pre">$TTL</span></code> at the top, every name in full, and no SOA: the host adds its own. Values are
+resolved from the documents, so a record that needs a store, a secret or a step’s output stops the export with its
+name (exit <code class="docutils literal notranslate"><span class="pre">3</span></code>) rather than writing a file with a hole in it. For a zone with such records, capture it with
+<code class="docutils literal notranslate"><span class="pre">dig</span> <span class="pre">AXFR</span></code> after the deploy instead: the host serves them resolved.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="deploy-to-aks-with-argo-cd.html" class="btn btn-neutral float-left" title="How To: Deploy to AKS with Argo CD" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="deployment-handover.html" class="btn btn-neutral float-right" title="How To: Hand Over a Deployment Without Sharing Secrets" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2026, Huybrechts XYZ.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

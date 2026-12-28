@@ -24,6 +24,7 @@ strata-v2
    how-to/declare-subnets
    how-to/deploy-run-streaming
    how-to/deploy-to-aks-with-argo-cd
+   how-to/dns-zone-files
    how-to/deployment-handover
    how-to/environment-and-tenant-bases
    how-to/find-what-uses-a-document

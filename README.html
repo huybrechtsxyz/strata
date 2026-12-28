@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>strata &mdash; strata 2.20.0 documentation</title>
+  <title>strata &mdash; strata 2.21.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=50d84e18"></script>
+      <script src="_static/documentation_options.js?v=210d0441"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="_static/toggleprompt.js?v=cec9bd37"></script>
@@ -79,6 +79,7 @@
 <li class="toctree-l1"><a class="reference internal" href="how-to/declare-subnets.html">How To: Declare subnets by size and create them where they belong</a></li>
 <li class="toctree-l1"><a class="reference internal" href="how-to/deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="how-to/deploy-to-aks-with-argo-cd.html">How To: Deploy to AKS with Argo CD</a></li>
+<li class="toctree-l1"><a class="reference internal" href="how-to/dns-zone-files.html">How To: Bring an Existing DNS Zone into strata and Check It for Drift</a></li>
 <li class="toctree-l1"><a class="reference internal" href="how-to/deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="how-to/environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
 <li class="toctree-l1"><a class="reference internal" href="how-to/find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
@@ -323,7 +324,16 @@ so every command below actually runs against it:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">report</span> <span class="pre">DEPLOYMENT</span></code></p></td>
 <td><p>Handover document: outputs, secrets by location (never value), images</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">dns</span> <span class="pre">import</span> <span class="pre">ZONE_FILE</span></code></p></td>
+<td><p>Read a zone file (<code class="docutils literal notranslate"><span class="pre">dig</span> <span class="pre">AXFR</span></code>, a DNS host’s export) into a <code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code> document</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">dns</span> <span class="pre">diff</span> <span class="pre">DEPLOYMENT</span></code></p></td>
+<td><p>Compare a deployment’s zones with zone files (<code class="docutils literal notranslate"><span class="pre">--against</span></code>); <code class="docutils literal notranslate"><span class="pre">--exit-code</span></code> fails on drift</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">dns</span> <span class="pre">export</span> <span class="pre">DEPLOYMENT</span></code></p></td>
+<td><p>Write a deployment’s zones as zone files, for a host’s import, a backup or a review</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">version</span></code></p></td>
 <td><p>Show the strata version</p></td>
 </tr>
 </tbody>
