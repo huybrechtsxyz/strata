@@ -45,8 +45,10 @@ def test_init_creates_the_scaffolded_files(runner, tmp_path):
 def _visible_commands(group: click.Group, prefix: str = "") -> list[tuple[str, str]]:
     """(parent path, name) for every visible leaf command, e.g. ("strata values", "list")."""
     found: list[tuple[str, str]] = []
-    for name, command in group.commands.items():
-        if command.hidden:
+    ctx = click.Context(group)
+    for name in group.list_commands(ctx):
+        command = group.get_command(ctx, name)
+        if command is None or command.hidden:
             continue
         if isinstance(command, click.Group):
             found += _visible_commands(command, f"{prefix} {name}")

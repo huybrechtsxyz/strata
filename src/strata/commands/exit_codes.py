@@ -14,21 +14,15 @@ exception because exit codes are one front-end's concern: v1 also shipped
 `strata serve` and `strata mcp`, which want HTTP statuses from the same
 errors. A test asserts every error type is mapped, so the table cannot
 silently go stale.
+
+The table names each error by its module and class name rather than importing
+it: the errors live in controllers, and importing them here put those
+controllers, and everything they use, on the start of every command (about
+2 s). An error that was raised has its module loaded, so a name is enough to
+recognise it. A test checks that every name is a real error type.
 """
 
-from strata.controllers.audit_read import AuditReadError
-from strata.controllers.build_controller import BuildCleanError
-from strata.controllers.deployment_output_store import (
-    OutputRecordDestroyedError,
-    OutputRecordNotFoundError,
-    OutputRecordOmittedError,
-    OutputRecordStaleError,
-    OutputRecordTooLargeError,
-)
-from strata.controllers.remote_credentials import CredentialsNeedResolveError, RemoteCredentialError
-from strata.controllers.remote_resolution import RemoteResolutionError
-from strata.controllers.source_sync import SourceSyncError
-from strata.utils.errors import StrataError, SystemError, UsageError, ValidationError
+from strata.utils.errors import StrataError
 
 #: Everything succeeded.
 EXIT_SUCCESS = 0
@@ -48,23 +42,29 @@ EXIT_VALIDATION = 3
 #: Failure type -> process exit status. Declarative dispatch, like
 #: `SERVICE_BY_KIND`: adding a failure means adding one entry, not editing
 #: a branch chain.
-EXIT_CODE_BY_ERROR: dict[type[StrataError], int] = {
-    UsageError: EXIT_USAGE,
-    ValidationError: EXIT_VALIDATION,
-    SystemError: EXIT_FAILURE,
-    RemoteResolutionError: EXIT_FAILURE,
-    RemoteCredentialError: EXIT_FAILURE,
-    CredentialsNeedResolveError: EXIT_FAILURE,
-    SourceSyncError: EXIT_FAILURE,
-    BuildCleanError: EXIT_FAILURE,
-    AuditReadError: EXIT_FAILURE,
-    OutputRecordDestroyedError: EXIT_USAGE,
-    OutputRecordNotFoundError: EXIT_USAGE,
-    OutputRecordOmittedError: EXIT_USAGE,
-    OutputRecordStaleError: EXIT_USAGE,
-    OutputRecordTooLargeError: EXIT_FAILURE,
-    StrataError: EXIT_FAILURE,
+#: Keyed by `module.ClassName` (see the module docstring).
+EXIT_CODE_BY_ERROR: dict[str, int] = {
+    "strata.utils.errors.UsageError": EXIT_USAGE,
+    "strata.utils.errors.ValidationError": EXIT_VALIDATION,
+    "strata.utils.errors.SystemError": EXIT_FAILURE,
+    "strata.controllers.remote_resolution.RemoteResolutionError": EXIT_FAILURE,
+    "strata.controllers.remote_credentials.RemoteCredentialError": EXIT_FAILURE,
+    "strata.controllers.remote_credentials.CredentialsNeedResolveError": EXIT_FAILURE,
+    "strata.controllers.source_sync.SourceSyncError": EXIT_FAILURE,
+    "strata.controllers.build_controller.BuildCleanError": EXIT_FAILURE,
+    "strata.controllers.audit_read.AuditReadError": EXIT_FAILURE,
+    "strata.controllers.deployment_output_store.OutputRecordDestroyedError": EXIT_USAGE,
+    "strata.controllers.deployment_output_store.OutputRecordNotFoundError": EXIT_USAGE,
+    "strata.controllers.deployment_output_store.OutputRecordOmittedError": EXIT_USAGE,
+    "strata.controllers.deployment_output_store.OutputRecordStaleError": EXIT_USAGE,
+    "strata.controllers.deployment_output_store.OutputRecordTooLargeError": EXIT_FAILURE,
+    "strata.utils.errors.StrataError": EXIT_FAILURE,
 }
+
+
+def error_key(error_type: type) -> str:
+    """The `EXIT_CODE_BY_ERROR` key of `error_type`: its module and class name."""
+    return f"{error_type.__module__}.{error_type.__qualname__}"
 
 
 def exit_code_for(error: StrataError) -> int:
@@ -80,6 +80,7 @@ def exit_code_for(error: StrataError) -> int:
         The mapped exit code, defaulting to `EXIT_FAILURE`.
     """
     for candidate in type(error).__mro__:
-        if candidate in EXIT_CODE_BY_ERROR:
-            return EXIT_CODE_BY_ERROR[candidate]
+        code = EXIT_CODE_BY_ERROR.get(error_key(candidate))
+        if code is not None:
+            return code
     return EXIT_FAILURE

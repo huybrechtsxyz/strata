@@ -17,48 +17,59 @@ Commands:
 
 Exit codes are declared once in `strata.commands.exit_codes` — see there for
 what each means.
+
+Each command's module is imported only when that command runs: importing all
+of them, with the controllers, models and libraries they use, took about 2 s
+on every start, `strata --version` included. `strata --help` still imports
+them all, to list each command's description.
 """
+
+import importlib
 
 import click
 
-from strata.commands.audit_command import audit_command
-from strata.commands.build_command import build_command
-from strata.commands.deploy_command import deploy_command
-from strata.commands.dns_command import dns_command
-from strata.commands.exit_codes import EXIT_SUCCESS, EXIT_USAGE  # noqa: F401  (re-exported for callers)
-from strata.commands.graph_command import graph_command
-from strata.commands.integration_command import integration_command
-from strata.commands.path_command import path_command
-from strata.commands.policy_command import policy_command
-from strata.commands.promote_command import promote_command
-from strata.commands.render_command import render_command
-from strata.commands.sln_command import sln_command
-from strata.commands.validate_command import validate_command
-from strata.commands.values_command import values_command
-from strata.commands.version_command import version_command
 from strata.utils.version import get_version
 
+#: Command name -> the module that declares it. Its attribute is
+#: `<module's last part>`, e.g. `strata.commands.audit_command.audit_command`.
+COMMAND_MODULES: dict[str, str] = {
+    "audit": "strata.commands.audit_command",
+    "build": "strata.commands.build_command",
+    "deploy": "strata.commands.deploy_command",
+    "dns": "strata.commands.dns_command",
+    "graph": "strata.commands.graph_command",
+    "integration": "strata.commands.integration_command",
+    "path": "strata.commands.path_command",
+    "policy": "strata.commands.policy_command",
+    "promote": "strata.commands.promote_command",
+    "render": "strata.commands.render_command",
+    "sln": "strata.commands.sln_command",
+    "validate": "strata.commands.validate_command",
+    "values": "strata.commands.values_command",
+    "version": "strata.commands.version_command",
+}
 
-@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+
+class LazyGroup(click.Group):
+    """A group that imports a command's module the first time the command is asked for."""
+
+    def list_commands(self, ctx: click.Context) -> list[str]:
+        """Every command name, without importing any of them."""
+        return sorted({*super().list_commands(ctx), *COMMAND_MODULES})
+
+    def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        """The command named `cmd_name`, importing its module on first use."""
+        if cmd_name not in self.commands and cmd_name in COMMAND_MODULES:
+            module_name = COMMAND_MODULES[cmd_name]
+            command = getattr(importlib.import_module(module_name), module_name.rsplit(".", 1)[1])
+            self.add_command(command, cmd_name)
+        return super().get_command(ctx, cmd_name)
+
+
+@click.group(cls=LazyGroup, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(version=get_version(), prog_name="strata")
 def cli() -> None:
     """strata — infrastructure as code platform."""
-
-
-cli.add_command(validate_command)
-cli.add_command(graph_command)
-cli.add_command(render_command)
-cli.add_command(values_command)
-cli.add_command(build_command)
-cli.add_command(deploy_command)
-cli.add_command(audit_command)
-cli.add_command(sln_command)
-cli.add_command(path_command)
-cli.add_command(version_command)
-cli.add_command(promote_command)
-cli.add_command(policy_command)
-cli.add_command(integration_command)
-cli.add_command(dns_command)
 
 
 def main() -> None:
