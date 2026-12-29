@@ -84,6 +84,7 @@ from strata.controllers.value_controller import (
     resolve_version,
     secret_records,
 )
+from strata.controllers.var_files import check_var_files, environment_key_origins, var_file_paths
 from strata.controllers.version_composition import pin_dropped_findings
 from strata.controllers.version_pins import log_pin_applied
 from strata.controllers.workload_controller import build_workload_modules, resolve_namespace_modules
@@ -126,7 +127,7 @@ from strata.utils.errors import StrataError, SystemError, UsageError
 from strata.utils.file_release import when_released
 from strata.utils.layout import helm_cache_dir
 from strata.utils.sbom_file import SBOM_FILENAME
-from strata.utils.terraform_outputs import read_declared_outputs
+from strata.utils.terraform_outputs import read_declared_outputs, read_declared_variables
 from strata.utils.value_tokens import resolve_value_tokens
 
 
@@ -1024,6 +1025,18 @@ def build_run(
             _step(f"validated output.template for provisioner '{step.name}' — render deferred to deploy")
         else:
             _step(f"rendered provisioner '{step.name}' via {integration_type}")
+        if step.var_files:
+            # The root module is on disk now, with its declared variables, and the step's slots were copied above.
+            var_file_findings = check_var_files(
+                step.name,
+                var_file_paths(step, build_path, source_path),
+                assets={slot: info.asset for slot, info in graph.resolved_assets.items()},
+                declared_variables=read_declared_variables(source_path),
+                environment_keys=environment_key_origins(environments),
+            )
+            diagnostics.extend(var_file_findings)
+            if var_file_findings.ok:
+                _step(f"checked {len(step.var_files)} var file(s) for step '{step.name}'")
         if report_store is not None and Capability.CONTAINER not in integration.CAPABILITIES:
             used, all_secrets = step_secret_keys(
                 provisioner=provisioner,
