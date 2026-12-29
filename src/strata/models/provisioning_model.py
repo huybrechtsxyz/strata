@@ -37,6 +37,32 @@ from strata.utils.dependency_order import topological_order
 from strata.utils.names import check_unique_names
 from strata.utils.path_safety import validate_not_option_like, validate_relative_path
 
+#: The slot segment of a `var_files` entry: a `PlatformName`, as `WorkspaceAssetModel.slot` is.
+_VAR_FILE_SLOT = re.compile(r"^[a-z][a-z0-9_-]*$")
+_WILDCARD_CHARACTERS = frozenset("*?[]")
+
+
+def _var_file_entry_problem(entry: str) -> str | None:
+    """Why `entry` is not `<slot>/<path inside the asset>`, or None when it is.
+
+    A backslash, an absolute path, a `..`, a `.` or an empty segment would all let the entry name something other
+    than one file inside the slot's copied folder, and a wildcard has no order.
+    """
+    if "\\" in entry:
+        return "uses '\\': write the path with '/'"
+    if entry.startswith("/") or (len(entry) >= 2 and entry[1] == ":"):
+        return "is absolute: write it as <slot>/<path inside the asset>"
+    segments = entry.split("/")
+    if len(segments) < 2:
+        return "names no file: write it as <slot>/<path inside the asset>"
+    if not _VAR_FILE_SLOT.match(segments[0]):
+        return f"starts with '{segments[0]}', which is not a slot name (lowercase letters, digits, '-' and '_')"
+    if any(segment in ("", ".", "..") for segment in segments[1:]):
+        return "has an empty, '.' or '..' segment: name one file inside the slot's folder"
+    if _WILDCARD_CHARACTERS & set(entry):
+        return "has a wildcard: list each file, in the order Terraform should read them"
+    return None
+
 
 class ProvisionerBackendModel(PlatformBaseModel):
     """IaC state backend configuration. Only valid when a Provisioner's `tool` is 'terraform' or 'opentofu'."""
@@ -753,6 +779,8 @@ class ProvisioningStepModel(PlatformBaseModel):
         "A name may appear only once in each target list.",
         "A step needs at least one of `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls` or `networks`.",
         "A step cannot depend on itself.",
+        "Each `var_files` entry is `<slot>/<path inside the asset>`: a relative path, without `..`, `.` or an "
+        "empty segment, and without a wildcard. An entry may appear only once.",
     )
 
     name: PlatformName = Field(description="Unique step name")
@@ -809,6 +837,15 @@ class ProvisioningStepModel(PlatformBaseModel):
         "into them: an asset is materialised input a step consumes, not a provisioning "
         "target a step acts on.",
     )
+    var_files: list[str] | None = Field(
+        None,
+        description="Variables files passed to Terraform or OpenTofu as `-var-file`, in this order (a later "
+        "file wins). Each entry is `<slot>/<path inside the asset>`: the slot must be one this step "
+        "selects in `assets`, so a file always comes from an asset copied into the build. Only for a "
+        "step whose provisioner's tool is `terraform` or `opentofu`.\n\n"
+        "Design notes: docs/work/central-config-repositories.md, D1-D11. Shape checked here; the slot "
+        "and the tool by `semantic_checks._check_var_files()`, which can give each finding a code.",
+    )
     depends_on: list[PlatformName] | None = Field(
         None, description="Names of other ProvisioningSteps that must complete before this one runs"
     )
@@ -826,6 +863,28 @@ class ProvisioningStepModel(PlatformBaseModel):
         "'topology is a derived fact, not declared' rule above. Multiple steps may "
         "share a scope label by design; uniqueness is deliberately not enforced.",
     )
+
+    @field_validator("var_files")
+    @classmethod
+    def validate_var_files(cls, value: list[str] | None) -> list[str] | None:
+        """Each entry is `<slot>/<path inside the asset>`, and appears once.
+
+        The order is the point of the list (a later file wins), so a wildcard, whose matches have no order of their
+        own, is refused. The slot is only checked for its shape here: whether the step selects it, and whether the
+        step's tool takes variables files, are `_check_var_files()` findings with their own codes.
+        """
+        if value is None:
+            return None
+        problems: list[str] = []
+        for entry in value:
+            problem = _var_file_entry_problem(entry)
+            if problem is not None:
+                problems.append(f"var_files entry '{entry}' {problem}")
+        repeated = sorted({entry for entry in value if value.count(entry) > 1})
+        problems.extend(f"var_files entry '{entry}' appears more than once" for entry in repeated)
+        if problems:
+            raise ValueError("; ".join(problems))
+        return value
 
     @model_validator(mode="after")
     def validate_unique_targets(self) -> "ProvisioningStepModel":

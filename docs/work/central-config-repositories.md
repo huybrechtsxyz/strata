@@ -1,6 +1,6 @@
 # Per-deployment files in central config repositories — Work
 
-- Status: in-progress — Form A (`var_files`) chosen and designed; nothing built
+- Status: in-progress — Form A (`var_files`) designed; phase 1 of 5 built
 - Last updated: 2026-12-29
 
 ## Overview
@@ -355,18 +355,21 @@ checks: an entry ending in `.json` is parsed with `json`, any other with `utils/
 
 Five phases, each one a commit that passes the full suite. Phases 1 to 3 make the feature work; 4 and 5 finish it.
 
-**Phase 1: the field and `validate`**
+**Phase 1: the field and `validate`** (done 2026-12-29)
 
 - `models/provisioning_model.py`: `var_files: list[str] | None` on `ProvisioningStepModel`, with a description and
-  a `schema_rules` line. An `after` validator for D2's shape: a slot segment that is a valid `PlatformName`, a
-  relative path, no `..`, no wildcard (`*`, `?`, `[`), no duplicate; and the slot in the step's own `assets`
-  (`var_files_slot_not_selected` is raised here, since the step knows its own `assets`).
-- `controllers/semantic_checks.py`: `_check_var_files(index, workspace)`, registered beside
-  `_check_ansible_provisioners()`: `var_files_unsupported_tool` for a step whose provisioner's tool is neither
-  `terraform` nor `opentofu`.
-- Tests: `tests/strata/models/` for each shape rule and the slot rule; `tests/strata/controllers/` for the tool
-  check, including an OpenTofu step that passes.
-- Done when: a workspace with `var_files` validates, and each wrong shape fails with its message.
+  a `schema_rules` line. A field validator for D2's shape (`_var_file_entry_problem()`): a slot segment that is a
+  valid `PlatformName`, a relative path with `/`, no `..`, `.` or empty segment, no wildcard (`*`, `?`, `[`, `]`), no
+  duplicate. Every bad entry is reported at once.
+- `controllers/semantic_checks.py`: `_check_var_files(workspace)`, registered beside `_check_ansible_provisioners()`:
+  `var_files_unsupported_tool` for a step whose provisioner's tool is neither `terraform` nor `opentofu`, and
+  `var_files_slot_not_selected` for an entry whose slot the step's `assets` doesn't list. The slot check was planned
+  in the model validator; it moved here because a model error carries no diagnostic code, and D7 gives it one.
+- Tests: `tests/strata/models/test_models_var_files.py` (each shape rule, order kept, two dots in a name allowed);
+  `tests/strata/controllers/test_semantic_checks_var_files.py` (Terraform and OpenTofu clean, Helm, Ansible and
+  script refused, the slot rule and its location).
+- Checked through the CLI: `strata validate` passes a valid list, reports a wildcard as a schema error and an
+  unselected slot as `var_files_slot_not_selected`.
 
 **Phase 2: the build checks**
 
@@ -552,3 +555,5 @@ values to parameter sets one file at a time.
 - 2026-12-29: Made anonymous: central config repositories split by a division the DevOps architect chooses, no
   names of real repositories, teams, tools or files. Answered the checkout question: a build needs only its own
   central config repository (checked in the how-to's test).
+- 2026-12-29: Phase 1 built: the field, its shape rules, and the tool and slot checks in `validate`. The slot
+  check moved from the model to `_check_var_files()` so it keeps its code.
