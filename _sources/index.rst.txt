@@ -31,6 +31,7 @@ strata-v2
    how-to/generate-per-instance-terraform-blocks
    how-to/migrate-v1-workspace-topology-provisioning
    how-to/parameterised-deployment-bases
+   how-to/per-deployment-files
    how-to/sbom-generation
    how-to/script-provisioner
    how-to/security-gates

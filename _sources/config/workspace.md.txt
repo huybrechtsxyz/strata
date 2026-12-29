@@ -50,6 +50,8 @@ parameters.
   automatically once that resource is effectively in scope (direct or via `topologies[]`) — no
   need to also list them directly on the step.
   `assets[]` selects the asset slots this step needs (see "Asset slots").
+  `var_files[]` lists `.tfvars` files from those slots that a Terraform or OpenTofu step passes as
+  `-var-file`, in order (see "Terraform variables files").
 - `spec.default_tags` — default cloud tags for resources created by this workspace
 - `spec.cve_policy` — fail `build run` when the SBOM's CVE findings at or above `max_severity`
   exceed `max_count` (scanned with Trivy or Grype)
@@ -286,6 +288,57 @@ State backends and the state format are shared, so `backend` does not change.
    Terraform version; state written by a Terraform newer than the one OpenTofu forked from is worth checking there.
 4. Do not apply a saved plan across the switch: a `.tfplan` written by `terraform` cannot be applied by `tofu`. Plan
    again after changing the tool.
+
+## Terraform variables files
+
+`spec.execution[].var_files` lists `.tfvars` files that a Terraform or OpenTofu step passes to Terraform as
+`-var-file`, in the order listed. Each entry is `<slot>/<path inside the asset>`, where the slot is one the step
+selects in its `assets`, so a deployment that rebinds the slot gets its own files:
+
+```yaml
+execution:
+  - name: stack
+    provisioner: stack
+    resources: [platform]
+    assets: [platform, deployment_files]
+    var_files:                                # later files win
+      - platform/shared.tfvars
+      - deployment_files/deployment.tfvars
+      - deployment_files/switches.tfvars
+```
+
+strata runs Terraform in the step's root, so these become
+`-var-file ../assets/platform/shared.tfvars -var-file ../assets/deployment_files/deployment.tfvars ...`.
+
+- **Commands.** `terraform plan` (`deploy plan`, `deploy run`, `--dry-run`), `plan -destroy` and `destroy` get the
+  files. Applying a saved plan doesn't: Terraform refuses variables there, and the plan already holds them. `init`,
+  `validate` and `output` take no variables.
+- **Entries.** A relative path with `/`: no `..`, no absolute path, no wildcard, each entry once. A file ending in
+  `.json` is read as JSON, any other as HCL, as Terraform does.
+- **Precedence.** A variables file beats everything strata delivers. Lowest first:
+
+  | Priority    | Source                                        | From strata                                                     |
+  | ----------- | --------------------------------------------- | --------------------------------------------------------------- |
+  | 1 (lowest)  | `TF_VAR_<name>`                               | each environment variable, secret and feature, `strata_secrets` |
+  | 2           | `terraform.tfvars`                            | nothing                                                         |
+  | 3           | `*.auto.tfvars`, `*.auto.tfvars.json`         | `strata.auto.tfvars.json`: the `strata` variable                |
+  | 4 (highest) | `-var-file`, in command-line order            | `var_files`                                                     |
+
+  To let strata's value win, remove the key from the file.
+
+| Code                              | Severity | When                                                                                                                       |
+| --------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `var_files_unsupported_tool`      | error    | the step's provisioner isn't `terraform` or `opentofu`                                                                     |
+| `var_files_slot_not_selected`     | error    | an entry's slot isn't in the step's `assets`                                                                               |
+| `var_file_missing`                | error    | the file isn't in the asset; `deploy` checks again before `init`                                                           |
+| `var_file_unreadable`             | error    | the file isn't valid HCL or JSON                                                                                           |
+| `var_file_sets_strata`            | error    | the file sets `strata` or `strata_secrets`, which would replace strata's own values                                        |
+| `var_file_overrides_strata_value` | warning  | the file sets a variable the root module declares and the deployment's environments also give; Terraform uses the file's value |
+
+`validate` checks the files when the asset's path has no placeholders and its repository is on disk; otherwise
+`build run` is the first to see them. The overlap warning needs a deployment, so only `build run` gives it.
+`strata deploy steps` lists each step's files, and the audit manifest records them per stage. The design is
+[terraform-var-files.md](../design/terraform-var-files.md).
 
 ## Output template
 

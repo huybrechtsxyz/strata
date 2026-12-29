@@ -107,6 +107,21 @@ is moved. Wrap `dir` in `abspath()` if something needs an absolute path.
 `local.strata_assets` is generated alongside `local.strata`; a root module that declares its own
 `variable "strata"` opts out of both and takes care of its own paths.
 
+### Passing `.tfvars` files
+
+Terraform can't read a `.tfvars` file from code. List it in the step's `var_files` instead, and strata passes it as
+`-var-file`, in order:
+
+```yaml
+execution:
+  - name: publish_api
+    provisioner: terraform_apim
+    assets: [api]
+    var_files: [api/settings.tfvars]
+```
+
+See [workspace.md](workspace.md#terraform-variables-files) for the rules and the precedence.
+
 ## Versions
 
 A [`version`](version.md) document can move an asset that declares its own `location` to another

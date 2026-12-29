@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Asset (kind: asset) &mdash; strata 2.21.1 documentation</title>
+  <title>Asset (kind: asset) &mdash; strata 2.22.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=85758058"></script>
+      <script src="../_static/documentation_options.js?v=b372daaa"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
@@ -70,6 +70,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../how-to/generate-per-instance-terraform-blocks.html">How To: Generate Repeated Per-Instance Terraform Blocks (Providers/Modules) From One Composite Value</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/migrate-v1-workspace-topology-provisioning.html">How To: Migrate a v1 <code class="docutils literal notranslate"><span class="pre">workspace.yaml</span></code> (Topology/Provisioning Decoupling)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/parameterised-deployment-bases.html">How To: Write one deployment base for many spokes with parameter sets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../how-to/per-deployment-files.html">How To: Give Each Deployment Its Own Files from a Central Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/sbom-generation.html">How To: Use the SBOM (CycloneDX)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/script-provisioner.html">How To: Run a Script as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">script</span></code>)</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../how-to/security-gates.html">How To: Gate deploys on security findings</a></li>
@@ -104,6 +105,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#examples">Examples</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#using-an-asset">Using an asset</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#from-terraform">From Terraform</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#passing-tfvars-files">Passing <code class="docutils literal notranslate"><span class="pre">.tfvars</span></code> files</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#versions">Versions</a></li>
@@ -251,6 +253,19 @@ relative to the Terraform root module’s directory, so they keep working wherev
 is moved. Wrap <code class="docutils literal notranslate"><span class="pre">dir</span></code> in <code class="docutils literal notranslate"><span class="pre">abspath()</span></code> if something needs an absolute path.</p>
 <p><code class="docutils literal notranslate"><span class="pre">local.strata_assets</span></code> is generated alongside <code class="docutils literal notranslate"><span class="pre">local.strata</span></code>; a root module that declares its own
 <code class="docutils literal notranslate"><span class="pre">variable</span> <span class="pre">&quot;strata&quot;</span></code> opts out of both and takes care of its own paths.</p>
+</section>
+<section id="passing-tfvars-files">
+<h3>Passing <code class="docutils literal notranslate"><span class="pre">.tfvars</span></code> files<a class="headerlink" href="#passing-tfvars-files" title="Link to this heading"></a></h3>
+<p>Terraform can’t read a <code class="docutils literal notranslate"><span class="pre">.tfvars</span></code> file from code. List it in the step’s <code class="docutils literal notranslate"><span class="pre">var_files</span></code> instead, and strata passes it as
+<code class="docutils literal notranslate"><span class="pre">-var-file</span></code>, in order:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">execution</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">publish_api</span>
+<span class="w">    </span><span class="nt">provisioner</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">terraform_apim</span>
+<span class="w">    </span><span class="nt">assets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">api</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">var_files</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">api/settings.tfvars</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>See <a class="reference internal" href="workspace.html#terraform-variables-files"><span class="std std-ref">workspace.md</span></a> for the rules and the precedence.</p>
 </section>
 </section>
 <section id="versions">

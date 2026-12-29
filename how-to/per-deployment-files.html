@@ -1,0 +1,416 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="../">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How To: Give Each Deployment Its Own Files from a Central Repository &mdash; strata 2.22.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=03e43079" />
+      <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+
+  
+      <script src="../_static/jquery.js?v=5d32c60e"></script>
+      <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="../_static/documentation_options.js?v=b372daaa"></script>
+      <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../_static/toggleprompt.js?v=cec9bd37"></script>
+      <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../_static/copybutton.js?v=f281be69"></script>
+    <script src="../_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="How To: Use the SBOM (CycloneDX)" href="sbom-generation.html" />
+    <link rel="prev" title="How To: Write one deployment base for many spokes with parameter sets" href="parameterised-deployment-bases.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="../index.html" class="icon icon-home">
+            strata
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">Getting Started:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../README.html">strata</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../GLOSSARY.html">Strata Glossary</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">How-To Guides:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="aikido-safe-chain.html">How To: Install strata in a pipeline that uses Aikido Safe Chain</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ansible-provisioner.html">How To: Run an Ansible Playbook as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">ansible</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="azure-certificates.html">How To: Get a TLS Certificate onto an Azure Application Gateway / WAF</a></li>
+<li class="toctree-l1"><a class="reference internal" href="azure-private-dns-zones.html">How To: Model Azure Private DNS Zones (VNet Links + Externally-Owned Zones)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="catch-secrets-declared-as-variables.html">How To: Catch secrets declared as variables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="ci-deploy-pipeline.html">How To: Run strata in a CI pipeline</a></li>
+<li class="toctree-l1"><a class="reference internal" href="composite-variable-fragments.html">How To: Compose One Variable’s Value From Several Files (Per-Customer/Per-Ring Fragments)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="declare-subnets.html">How To: Declare subnets by size and create them where they belong</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-run-streaming.html">How To: Stream <code class="docutils literal notranslate"><span class="pre">deploy</span> <span class="pre">run</span></code> Output Live (<code class="docutils literal notranslate"><span class="pre">--follow</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deploy-to-aks-with-argo-cd.html">How To: Deploy to AKS with Argo CD</a></li>
+<li class="toctree-l1"><a class="reference internal" href="dns-zone-files.html">How To: Bring an Existing DNS Zone into strata and Check It for Drift</a></li>
+<li class="toctree-l1"><a class="reference internal" href="deployment-handover.html">How To: Hand Over a Deployment Without Sharing Secrets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="environment-and-tenant-bases.html">How To: Give every customer a tenant and an environment from shared bases</a></li>
+<li class="toctree-l1"><a class="reference internal" href="find-what-uses-a-document.html">How To: Find What Uses a Document Before You Change It</a></li>
+<li class="toctree-l1"><a class="reference internal" href="generate-per-instance-terraform-blocks.html">How To: Generate Repeated Per-Instance Terraform Blocks (Providers/Modules) From One Composite Value</a></li>
+<li class="toctree-l1"><a class="reference internal" href="migrate-v1-workspace-topology-provisioning.html">How To: Migrate a v1 <code class="docutils literal notranslate"><span class="pre">workspace.yaml</span></code> (Topology/Provisioning Decoupling)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="parameterised-deployment-bases.html">How To: Write one deployment base for many spokes with parameter sets</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">How To: Give Each Deployment Its Own Files from a Central Repository</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#declare-the-central-repository">1. Declare the central repository</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#point-an-asset-at-the-deployment-s-folder">2. Point an asset at the deployment’s folder</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#give-the-workspace-a-slot-for-it">3. Give the workspace a slot for it</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#tell-each-deployment-which-folder-is-its-own">4. Tell each deployment which folder is its own</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#one-central-repository-per-division">5. One central repository per division</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#read-the-files-from-terraform">6. Read the files from Terraform</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pass-tfvars-files-to-terraform">7. Pass <code class="docutils literal notranslate"><span class="pre">.tfvars</span></code> files to Terraform</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#check-it">8. Check it</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#limits">Limits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#related">Related</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="sbom-generation.html">How To: Use the SBOM (CycloneDX)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="script-provisioner.html">How To: Run a Script as a Pipeline Step (<code class="docutils literal notranslate"><span class="pre">tool:</span> <span class="pre">script</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="security-gates.html">How To: Gate deploys on security findings</a></li>
+<li class="toctree-l1"><a class="reference internal" href="share-version-pins-across-workspaces.html">How To: Share version pins between products in one ring</a></li>
+<li class="toctree-l1"><a class="reference internal" href="structured-properties-with-attributeconfig.html">How To: Model your own structured data in <code class="docutils literal notranslate"><span class="pre">properties</span></code> and enforce its shape</a></li>
+<li class="toctree-l1"><a class="reference internal" href="verify-a-deploy.html">How To: Check That a Deployed App Actually Works</a></li>
+<li class="toctree-l1"><a class="reference internal" href="wait-for-argo-cd.html">How To: Wait for Argo CD After a GitOps Push</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Configuration Files:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../config/readme.html">Configuration Files</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/solution.html">Solution (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">solution</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/configuration.html">Configuration (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">configuration</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/provider.html">Provider (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">provider</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/providerconfig.html">ProviderConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">providerconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/resource.html">Resource (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">resource</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/network.html">Network (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">network</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/firewall.html">Firewall (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">firewall</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/dns.html">DNS (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">dns</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/topologyconfig.html">TopologyConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">topologyconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/attributeconfig.html">AttributeConfig (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">attributeconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/workspace.html">Workspace (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">workspace</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/module.html">Module (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">module</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/namespace.html">Namespace (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">namespace</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/tenant.html">Tenant (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">tenant</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/environment.html">Environment (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">environment</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/deployment.html">Deployment (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">deployment</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/version.html">Version (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">version</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/artifact.html">Artifact (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">artifact</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/asset.html">Asset (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">asset</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/parameterset.html">Parameter set (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">parameterset</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../config/integration.html">Integration (<code class="docutils literal notranslate"><span class="pre">kind:</span> <span class="pre">integration</span></code>)</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Integrations:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/README.html">Integrations — How to Configure Each One</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/infisical.html">Infisical (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">infisical</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/azure-keyvault.html">Azure Key Vault (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">azure-keyvault</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/azure-appconfig.html">Azure App Configuration (<code class="docutils literal notranslate"><span class="pre">store:</span> <span class="pre">azure-appconfig</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/git.html">Git (<code class="docutils literal notranslate"><span class="pre">capabilities:</span> <span class="pre">[sources]</span></code>)</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../integrations/chart-registries.html">Chart registries (<code class="docutils literal notranslate"><span class="pre">capabilities:</span> <span class="pre">[sources]</span></code>)</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../index.html">strata</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="../index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">How To: Give Each Deployment Its Own Files from a Central Repository</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="../_sources/how-to/per-deployment-files.md.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="how-to-give-each-deployment-its-own-files-from-a-central-repository">
+<h1>How To: Give Each Deployment Its Own Files from a Central Repository<a class="headerlink" href="#how-to-give-each-deployment-its-own-files-from-a-central-repository" title="Link to this heading"></a></h1>
+<p>Some teams keep the settings of every deployment in one central repository, a folder per deployment:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>platform-central/
+  customers/
+    acme/
+      001/
+        settings.json
+        values.yaml
+      002/
+        ...
+</pre></div>
+</div>
+<p>The code that uses those files is the same for every deployment. This guide brings each deployment’s own folder into
+its build, so one workspace serves them all and the central repository stays as it is. It ends with several central
+repositories, each holding one part of the deployments, split by whatever division the team chose (a region, a
+business unit, a platform).</p>
+<p>The building block is an <a class="reference internal" href="../config/asset.html"><span class="std std-doc"><code class="docutils literal notranslate"><span class="pre">asset</span></code></span></a>: a set of files strata copies into the build. Its path can
+hold <code class="docutils literal notranslate"><span class="pre">{name}</span></code> placeholders, filled per deployment.</p>
+<section id="declare-the-central-repository">
+<span id="1-declare-the-central-repository"></span><h2>1. Declare the central repository<a class="headerlink" href="#declare-the-central-repository" title="Link to this heading"></a></h2>
+<p>Name it once, in <code class="docutils literal notranslate"><span class="pre">strata.yaml</span></code>. Path mode is the usual choice in a pipeline: the pipeline checks the repository out
+beside the solution, and strata reads it there.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">remotes</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">central1</span>
+<span class="w">      </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">git</span>
+<span class="w">      </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://git.example.com/platform/central1.git</span>
+<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">../central1</span><span class="w">          </span><span class="c1"># where the pipeline (or you) checked it out</span>
+</pre></div>
+</div>
+<p>To have strata clone it instead, give <code class="docutils literal notranslate"><span class="pre">reference:</span> <span class="pre">&lt;tag</span> <span class="pre">or</span> <span class="pre">branch&gt;</span></code> in place of <code class="docutils literal notranslate"><span class="pre">path</span></code>. See
+<a class="reference internal" href="../config/solution.html#a-repository-your-pipeline-checked-out"><span class="std std-ref">solution.md</span></a>.</p>
+</section>
+<section id="point-an-asset-at-the-deployment-s-folder">
+<span id="2-point-an-asset-at-the-deployments-folder"></span><h2>2. Point an asset at the deployment’s folder<a class="headerlink" href="#point-an-asset-at-the-deployment-s-folder" title="Link to this heading"></a></h2>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">strata.huybrechts.xyz/v2</span>
+<span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">asset</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">central1-files</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">remote</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">central1</span>
+<span class="w">  </span><span class="nt">source_path</span><span class="p">:</span><span class="w"> </span><span class="s">"customers/{customer}/{sequence}"</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> fills <code class="docutils literal notranslate"><span class="pre">{customer}</span></code> and <code class="docutils literal notranslate"><span class="pre">{sequence}</span></code> from the deployment’s <code class="docutils literal notranslate"><span class="pre">spec.properties</span></code> (merged from the workspace,
+the environments and the deployment, the deployment winning). Each must be a string or a number.</p>
+</section>
+<section id="give-the-workspace-a-slot-for-it">
+<span id="3-give-the-workspace-a-slot-for-it"></span><h2>3. Give the workspace a slot for it<a class="headerlink" href="#give-the-workspace-a-slot-for-it" title="Link to this heading"></a></h2>
+<p>The workspace declares a slot with a default asset, and the step that needs the files selects the slot:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">workspace</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">provisioners</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="w">      </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">terraform</span>
+<span class="w">      </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> remote</span><span class="p">:</span><span class="w"> </span><span class="nv">shared-iac</span><span class="p p-Indicator">,</span><span class="nt"> source_path</span><span class="p">:</span><span class="w"> </span><span class="nv">stack</span><span class="w"> </span><span class="p p-Indicator">}</span><span class="w">   </span><span class="c1"># the shared code</span>
+<span class="w">  </span><span class="nt">assets</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">slot</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment_files</span>
+<span class="w">      </span><span class="nt">asset</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">central1-files</span>
+<span class="w">  </span><span class="nt">execution</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="w">      </span><span class="nt">provisioner</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="w">      </span><span class="nt">resources</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">platform</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">assets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">deployment_files</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>The files land in <code class="docutils literal notranslate"><span class="pre">build/&lt;deployment&gt;/assets/deployment_files/</span></code>, whichever asset fills the slot.</p>
+</section>
+<section id="tell-each-deployment-which-folder-is-its-own">
+<span id="4-tell-each-deployment-which-folder-is-its-own"></span><h2>4. Tell each deployment which folder is its own<a class="headerlink" href="#tell-each-deployment-which-folder-is-its-own" title="Link to this heading"></a></h2>
+<p>Put the values that pick the folder in a <a class="reference internal" href="../config/parameterset.html"><span class="std std-doc">parameter set</span></a>, one per deployment, and let a
+shared base turn them into properties:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">parameterset</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acme-001</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">values</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">customer</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acme</span>
+<span class="w">    </span><span class="nt">sequence</span><span class="p">:</span><span class="w"> </span><span class="s">"001"</span>
+<span class="nn">---</span>
+<span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">customer-base</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">partial</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">  </span><span class="nt">workspace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="w">  </span><span class="nt">environments</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">prd</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">properties</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">customer</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${param:project.customer}</span>
+<span class="w">    </span><span class="nt">sequence</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${param:project.sequence}</span>
+<span class="nn">---</span>
+<span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acme-001</span>
+<span class="w">  </span><span class="nt">params</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> project</span><span class="p">:</span><span class="w"> </span><span class="nv">acme-001</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">extends</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">customer-base</span>
+</pre></div>
+</div>
+<p>Quote a sequence with leading zeros. YAML reads <code class="docutils literal notranslate"><span class="pre">sequence:</span> <span class="pre">001</span></code> as the number 1, and the build then looks for
+<code class="docutils literal notranslate"><span class="pre">customers/acme/1</span></code>.</p>
+<p>Writing the properties straight into each deployment works too; the parameter set keeps every deployment’s values
+in one place, next to the others it may need (a subscription, a region).</p>
+</section>
+<section id="one-central-repository-per-division">
+<span id="5-one-central-repository-per-division"></span><h2>5. One central repository per division<a class="headerlink" href="#one-central-repository-per-division" title="Link to this heading"></a></h2>
+<p>When each division has its own repository, declare each one as a remote and give each one an asset:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">asset</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">central2-files</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">remote</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">central2</span>
+<span class="w">  </span><span class="nt">source_path</span><span class="p">:</span><span class="w"> </span><span class="s">"customers/{customer}/{sequence}"</span>
+</pre></div>
+</div>
+<p>Then let the parameter set choose the repository, and the base bind the slot to that repository’s asset:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">parameterset</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acme-002</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">values</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">customer</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acme</span>
+<span class="w">    </span><span class="nt">sequence</span><span class="p">:</span><span class="w"> </span><span class="s">"002"</span>
+<span class="w">    </span><span class="nt">repository</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">central2</span>
+<span class="nn">---</span>
+<span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment</span>
+<span class="nt">meta</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">customer-base</span>
+<span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">partial</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">  </span><span class="nt">workspace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="w">  </span><span class="nt">environments</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">prd</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">properties</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">customer</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${param:project.customer}</span>
+<span class="w">    </span><span class="nt">sequence</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${param:project.sequence}</span>
+<span class="w">  </span><span class="nt">assets</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">slot</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment_files</span>
+<span class="w">      </span><span class="nt">asset</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${param:project.repository}-files</span>
+</pre></div>
+</div>
+<p>A pipeline that builds one deployment only needs that deployment’s central repository checked out. A central
+repository that is missing fails the build of a deployment that uses it, naming the remote and the folder it looked
+in.</p>
+</section>
+<section id="read-the-files-from-terraform">
+<span id="6-read-the-files-from-terraform"></span><h2>6. Read the files from Terraform<a class="headerlink" href="#read-the-files-from-terraform" title="Link to this heading"></a></h2>
+<p>strata generates <code class="docutils literal notranslate"><span class="pre">local.strata_assets</span></code> in the root module. Each slot has <code class="docutils literal notranslate"><span class="pre">dir</span></code> and <code class="docutils literal notranslate"><span class="pre">files</span></code>, with paths relative to
+the root module:</p>
+<div class="highlight-hcl notranslate"><div class="highlight"><pre><span></span><span class="nb">locals</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="na">deployment</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nv">local.strata_assets.deployment_files</span>
+<span class="w">  </span><span class="na">settings</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="nf">jsondecode</span><span class="p">(</span><span class="nf">file</span><span class="p">(</span><span class="nv">local.deployment.files</span><span class="p">[</span><span class="s2">"settings.json"</span><span class="p">]))</span>
+<span class="w">  </span><span class="na">values</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="nf">yamldecode</span><span class="p">(</span><span class="nf">file</span><span class="p">(</span><span class="nv">local.deployment.files</span><span class="p">[</span><span class="s2">"values.yaml"</span><span class="p">]))</span>
+<span class="p">}</span>
+
+<span class="kr">resource</span><span class="w"> </span><span class="nc">"azurerm_linux_virtual_machine"</span><span class="w"> </span><span class="nv">"app"</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="na">size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nv">local.settings.vm_size</span>
+<span class="c1">  # ...</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">fileset(local.deployment.dir,</span> <span class="pre">&quot;**/*.yaml&quot;)</span></code> lists a whole folder. The same code reads every deployment’s
+files; only the folder strata copied in differs. See <a class="reference internal" href="../config/asset.html#from-terraform"><span class="std std-ref">asset.md</span></a>.</p>
+</section>
+<section id="pass-tfvars-files-to-terraform">
+<span id="7-pass-tfvars-files-to-terraform"></span><h2>7. Pass <code class="docutils literal notranslate"><span class="pre">.tfvars</span></code> files to Terraform<a class="headerlink" href="#pass-tfvars-files-to-terraform" title="Link to this heading"></a></h2>
+<p>When the folder holds <code class="docutils literal notranslate"><span class="pre">.tfvars</span></code> files, as the current pipeline passes them with <code class="docutils literal notranslate"><span class="pre">-var-file</span></code>, list them on the step
+in the same order:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="w">  </span><span class="nt">execution</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="w">      </span><span class="nt">provisioner</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">stack</span>
+<span class="w">      </span><span class="nt">resources</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">platform</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">assets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">deployment_files</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">var_files</span><span class="p">:</span><span class="w">                                   </span><span class="c1"># later files win</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment_files/shared.tfvars</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment_files/deployment.tfvars</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">deployment_files/switches.tfvars</span>
+</pre></div>
+</div>
+<p>strata passes them to <code class="docutils literal notranslate"><span class="pre">terraform</span> <span class="pre">plan</span></code>, <code class="docutils literal notranslate"><span class="pre">plan</span> <span class="pre">-destroy</span></code> and <code class="docutils literal notranslate"><span class="pre">destroy</span></code> as
+<code class="docutils literal notranslate"><span class="pre">-var-file</span> <span class="pre">../assets/deployment_files/shared.tfvars</span></code> and so on. Nothing in the central repository changes.</p>
+<p>A variables file wins over every value strata gives Terraform. If a file sets a variable the deployment’s
+environment also gives, <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> warns and names both; remove the key from the file to use strata’s. A file that
+sets <code class="docutils literal notranslate"><span class="pre">strata</span></code> itself is an error. See <a class="reference internal" href="../config/workspace.html#terraform-variables-files"><span class="std std-ref">workspace.md</span></a>.</p>
+</section>
+<section id="check-it">
+<span id="8-check-it"></span><h2>8. Check it<a class="headerlink" href="#check-it" title="Link to this heading"></a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>strata<span class="w"> </span>validate
+strata<span class="w"> </span>build<span class="w"> </span>run<span class="w"> </span>acme-001
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> reports which asset filled the slot:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>  &gt; materialised asset 'central1-files' into slot 'deployment_files' at .../build/acme-001/assets/deployment_files
+</pre></div>
+</div>
+<p>With <code class="docutils literal notranslate"><span class="pre">var_files</span></code>, it also checks each listed file is in the folder, can be read, and doesn’t set <code class="docutils literal notranslate"><span class="pre">strata</span></code>. A missing
+file names the slot and the asset it looked in. <code class="docutils literal notranslate"><span class="pre">strata</span> <span class="pre">deploy</span> <span class="pre">plan</span> <span class="pre">acme-001</span></code> then shows the plan; compare it with
+one from the current pipeline for the same deployment.</p>
+<ul>
+<li><p><strong>A missing folder fails the build</strong>, not <code class="docutils literal notranslate"><span class="pre">validate</span></code>. <code class="docutils literal notranslate"><span class="pre">validate</span></code> can’t fill the placeholders, so it checks only an
+asset path without them. The error names the path it looked for:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>error: Asset slot 'deployment_files': Asset 'central2-files': path 'customers/acme/009' does not exist under '.../central2'.
+</pre></div>
+</div>
+</li>
+<li><p><strong>The build records which commit it took.</strong> <code class="docutils literal notranslate"><span class="pre">build/&lt;deployment&gt;/resolved.yaml</span></code> lists the central repository under
+<code class="docutils literal notranslate"><span class="pre">remotes</span></code>, with its commit and whether it had uncommitted changes, and the deploy’s audit record copies it.</p></li>
+</ul>
+</section>
+<section id="limits">
+<h2>Limits<a class="headerlink" href="#limits" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>A variables file always wins.</strong> Terraform ranks <code class="docutils literal notranslate"><span class="pre">-var-file</span></code> above everything strata delivers, so a key in a
+<code class="docutils literal notranslate"><span class="pre">.tfvars</span></code> file overrides the same variable from an environment. <code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">run</span></code> warns about each one.</p></li>
+<li><p><strong>The files are data, not code.</strong> Checkov, the SBOM and the provisioner lock policy scan the provisioner’s code,
+not an asset. Terraform code belongs in the shared code repository, not in a deployment’s folder.</p></li>
+<li><p><strong>Only the steps that select the slot get the files.</strong> A slot no step selects isn’t copied.</p></li>
+</ul>
+</section>
+<section id="related">
+<h2>Related<a class="headerlink" href="#related" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><a class="reference internal" href="../config/asset.html"><span class="std std-doc">asset.md</span></a>: the asset reference.</p></li>
+<li><p><a class="reference internal" href="../config/workspace.html#asset-slots"><span class="std std-ref">workspace.md</span></a>: asset slots.</p></li>
+<li><p><a class="reference internal" href="parameterised-deployment-bases.html"><span class="std std-doc">How To: Write one deployment base for many spokes</span></a>: parameter sets in depth.</p></li>
+<li><p><a class="reference internal" href="ci-deploy-pipeline.html"><span class="std std-doc">How To: Run strata in a CI pipeline</span></a>: checking out the repositories a build needs.</p></li>
+</ul>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="parameterised-deployment-bases.html" class="btn btn-neutral float-left" title="How To: Write one deployment base for many spokes with parameter sets" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="sbom-generation.html" class="btn btn-neutral float-right" title="How To: Use the SBOM (CycloneDX)" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2026, Huybrechts XYZ.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>
