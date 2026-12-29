@@ -83,8 +83,38 @@ def test_validate_argv(monkeypatch):
 
 def test_plan_argv_with_var_file_and_out(monkeypatch):
     captured = _capture(monkeypatch)
-    TerraformIntegration().plan(Path("/work"), var_file="prd.tfvars", out_file="prd.tfplan")
+    TerraformIntegration().plan(Path("/work"), var_files=["prd.tfvars"], out_file="prd.tfplan")
     assert captured["args"] == ["terraform", "plan", "-var-file", "prd.tfvars", "-out", "prd.tfplan"]
+
+
+_FILES = ["../assets/shared/shared.tfvars", "../assets/deployment_files/deployment.tfvars"]
+_FLAGS = ["-var-file", _FILES[0], "-var-file", _FILES[1]]
+
+
+def test_plan_passes_var_files_in_order(monkeypatch):
+    """A later file wins in Terraform, so the order is the step's (docs/work/central-config-repositories.md, D4)."""
+    captured = _capture(monkeypatch)
+    TerraformIntegration().plan(Path("/work"), var_files=_FILES, out_file="stack.tfplan")
+    assert captured["args"] == ["terraform", "plan", *_FLAGS, "-out", "stack.tfplan"]
+
+
+def test_plan_destroy_passes_var_files(monkeypatch):
+    captured = _capture(monkeypatch)
+    TerraformIntegration().plan_destroy(Path("/work"), var_files=_FILES)
+    assert captured["args"] == ["terraform", "plan", *_FLAGS, "-destroy"]
+
+
+def test_destroy_passes_var_files(monkeypatch):
+    captured = _capture(monkeypatch)
+    TerraformIntegration().destroy(Path("/work"), auto_approve=True, var_files=_FILES)
+    assert captured["args"] == ["terraform", "destroy", "-auto-approve", *_FLAGS]
+
+
+def test_apply_of_a_saved_plan_takes_no_var_files(monkeypatch):
+    """Terraform refuses variables with a saved plan; the plan already holds them."""
+    captured = _capture(monkeypatch)
+    TerraformIntegration().deploy(Path("/work"), plan_file="stack.tfplan", var_files=_FILES)
+    assert captured["args"] == ["terraform", "apply", "stack.tfplan"]
 
 
 def test_plan_argv_with_variables_and_target(monkeypatch):
@@ -159,7 +189,7 @@ def test_deploy_with_plan_file_ignores_variables(monkeypatch):
 
 def test_deploy_without_plan_file_uses_variables(monkeypatch):
     captured = _capture(monkeypatch)
-    TerraformIntegration().deploy(Path("/work"), var_file="prd.tfvars", target=["module.db"])
+    TerraformIntegration().deploy(Path("/work"), var_files=["prd.tfvars"], target=["module.db"])
     assert captured["args"] == ["terraform", "apply", "-var-file", "prd.tfvars", "-target", "module.db"]
 
 

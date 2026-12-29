@@ -71,6 +71,7 @@ from strata.controllers.value_controller import (
     resolve_values,
     secret_records,
 )
+from strata.controllers.var_files import check_var_files, var_file_paths
 from strata.controllers.verification import (
     Action,
     VerifyReport,
@@ -98,6 +99,7 @@ from strata.integrations.helm import (
 )
 from strata.integrations.helm_cache import DIGEST_CHANGED, ChartPin, ChartPullError, cached_pin
 from strata.integrations.resolved_context import ResolvedModule, ResolvedWorkspaceGraph, ValueResolution
+from strata.integrations.terraform import TerraformIntegration
 from strata.integrations.terraform_projection import (
     build_strata_assets,
     build_strata_payload,
@@ -756,13 +758,19 @@ def _destroy_step(
     on_step: Callable[[str], None],
     redact: Callable[[str], str],
     diagnostics: Diagnostics,
+    var_files: Sequence[str] = (),
 ) -> bool:
     """Destroy one Terraform-style step, or preview it under `--dry-run`. `False` means the run must stop.
+
+    `var_files` reach both the preview and the destroy: a root module with required variables can't be destroyed
+    without them (docs/work/central-config-repositories.md, D4). Passed only when there are some, so no other
+    tool's `plan_destroy()`/`destroy()` sees the argument.
 
     A preview never writes `<step>.tfplan` (that file is what `deploy apply` applies) and never destroys. A
     preview the integration does not stream (GitOps) is shown through `on_step`, so it needs no `--follow`.
     """
     integration_type = type(integration).__name__
+    var_file_kwargs: dict[str, Any] = {"var_files": list(var_files)} if var_files else {}
     if dry_run:
         streamed = False
 
@@ -778,6 +786,7 @@ def _destroy_step(
                 auth=auth,
                 resolved_values=resolved_values,
                 line_callback=_watching,
+                **var_file_kwargs,
                 **_timeout_kwargs(step, stage, "plan"),
             )
         except IntegrationError as exc:
@@ -803,6 +812,7 @@ def _destroy_step(
         auth=auth,
         resolved_values=resolved_values,
         line_callback=line_callback,
+        **var_file_kwargs,
         **_timeout_kwargs(step, stage, "destroy"),
     )
     if not result.is_successful:
@@ -2213,6 +2223,27 @@ def deploy_run(
         else:
             rendered_output_path = None
 
+        # A step's variables files (docs/work/central-config-repositories.md): checked to be there before anything
+        # runs, since the build may be old or copied. Not needed to apply a saved plan, which already holds them.
+        var_files: list[str] = []
+        if step.var_files and (destroy or not use_saved_plan):
+            if not isinstance(integration, TerraformIntegration):
+                diagnostics.error(
+                    f"Step '{step.name}' sets `var_files`, but it runs '{integration_type}'. Only a Terraform or "
+                    "OpenTofu step takes variables files: remove `var_files` from this step.",
+                    location=step.name,
+                    code="var_files_unsupported_tool",
+                )
+                return diagnostics
+            step_var_files = var_file_paths(step, build_path, path)
+            var_file_findings = check_var_files(
+                step.name, step_var_files, assets=effective_assets(workspace, deployment), contents=False
+            )
+            diagnostics.extend(var_file_findings)
+            if not var_file_findings.ok:
+                return diagnostics
+            var_files = [file.from_root for file in step_var_files]
+
         _step(f"running step '{step.name}' via {integration_type}")
         init = getattr(integration, "init", None)
         if init is not None:
@@ -2318,6 +2349,7 @@ def deploy_run(
                 on_step=_step,
                 redact=_redact,
                 diagnostics=diagnostics,
+                var_files=var_files,
             ):
                 return diagnostics
             destroyed.append(step.name)
@@ -2351,6 +2383,7 @@ def deploy_run(
                 output_path=rendered_output_path,
                 line_callback=_watching_plan,
                 dry_run=dry_run,
+                **({"var_files": var_files} if var_files else {}),
                 **_timeout_kwargs(step, deployment_stage, "plan"),
             )
             if plan_result is None:

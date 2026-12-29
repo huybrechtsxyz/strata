@@ -1,6 +1,6 @@
 # Per-deployment files in central config repositories — Work
 
-- Status: in-progress — Form A (`var_files`) designed; phase 1 of 5 built
+- Status: in-progress — Form A (`var_files`) designed; phases 1 to 3 of 5 built: the feature works
 - Last updated: 2026-12-29
 
 ## Overview
@@ -371,35 +371,46 @@ Five phases, each one a commit that passes the full suite. Phases 1 to 3 make th
 - Checked through the CLI: `strata validate` passes a valid list, reports a wildcard as a schema error and an
   unselected slot as `var_files_slot_not_selected`.
 
-**Phase 2: the build checks**
+**Phase 2: the build checks** (done 2026-12-29)
 
-- New `controllers/var_files.py`, one place for the rules both build and deploy use:
-  - `var_file_paths(step, build_path, step_root) -> list[VarFile]`: each entry resolved to its file under
-    `build_path/assets/<slot>/` and to its path relative to the step root (D5).
-  - `check_var_files(step, files, declared_variables, environment_keys) -> Diagnostics`: `var_file_missing`,
-    `var_file_unreadable`, `var_file_sets_strata`, `var_file_overrides_strata_value`.
-- `controllers/build_controller.py`: in the step loop, after the provisioner's source is prepared (so the root
-  module and its declared variables are on disk), call both for a step with `var_files`. The environment keys come
-  from `merge_environment_models(environments)`, already called in `build_run()`.
-- Tests: a build with the files present passes; each code fires on its case; the overlap warning fires for a
-  variable and for a secret, not for a key the root module doesn't declare, and not for two var files that set the
-  same key; a `.tfvars.json` entry is parsed as JSON.
-- Done when: `strata build run` reports every problem with the files before any deploy.
+- New `controllers/var_files.py`, the rules build and deploy share:
+  - `var_file_paths(step, build_path, step_root) -> list[VarFile]`: each entry placed under
+    `build_path/assets/<slot>/` and written relative to the step root (D5), in order.
+  - `environment_key_origins(environments)`: each variable, secret and feature key and the last environment that
+    gives it, as `merge_environment_models()` merges them.
+  - `var_file_keys(path)`: the variables a file sets. JSON for a `.json` name, HCL otherwise (D11). The HCL parser
+    adds keys of its own (`__comments__` for a file with a comment), which are skipped.
+  - `check_var_files(step_name, files, *, assets, declared_variables, environment_keys, contents=True)`:
+    `var_file_missing`, `var_file_unreadable`, `var_file_sets_strata`, and `var_file_overrides_strata_value` when
+    both `declared_variables` and `environment_keys` are given. `contents=False` checks only that the files are
+    there, for deploy.
+- `controllers/build_controller.py`: in the step loop, after `integration.prepare()`, for a step with `var_files`.
+  The declared variables come from `read_declared_variables(source_path)`, the asset names from
+  `graph.resolved_assets`. Errors fail the build; the build goes on to report the rest.
+- Tests: `tests/strata/controllers/test_var_files.py`: paths and their order, a nested root, origins, JSON and HCL
+  keys, comments, empty and invalid files, each code, the overlap for a variable and a secret, none for an undeclared
+  key or two layered files, `contents=False`, and three `build run` cases end to end.
+- Checked through the CLI on the scratch solution: a clean file, an overlap with environment `prd` (and none for a
+  key the root module doesn't declare), a file that sets `strata`, broken HCL, and a missing file.
 
-**Phase 3: pass the files to Terraform**
+**Phase 3: pass the files to Terraform** (done 2026-12-29)
 
-- `integrations/terraform.py`: `plan()`, `plan_destroy()` and `destroy()` take `var_files: Sequence[str] = ()`
-  instead of the unused `var_file: str | None`, adding one `-var-file` per entry in order. `deploy()` keeps
-  refusing variables with a plan file. `OpenTofuIntegration` inherits it.
-- `controllers/deploy_controller.py`: where a step's assets are resolved (beside `resolved_asset_info()`), build
-  the step's list with `var_file_paths()` and check the files exist (`var_file_missing`). Pass `var_files=` to
-  `plan_or_warn()` and to `_destroy_step()`, which forwards it to `plan_destroy()` and `destroy()`. Other tools'
-  `plan()` take `**kwargs` and ignore it; D3 means they never get a list anyway.
-- Tests (with the `_capture` fixture in `tests/strata/controllers/test_deploy_controller.py`, which records every
-  command's arguments): the `-var-file` flags in order on `deploy run`, `deploy plan`, `--dry-run`, the destroy preview
-  and `deploy destroy --force`; none on `apply` with the saved plan; a deployment that rebinds the slot to another
-  central config repository gets that repository's files; a missing file stops the step before `plan`.
-- Done when: the scratch solution from the how-to, with `.tfvars` files, plans with each deployment's own values.
+- `integrations/terraform.py`: `plan()`, `plan_destroy()`, `deploy()` and `destroy()` take `var_files: Sequence[str]`
+  instead of the unused `var_file: str | None`, one `-var-file` per entry, in order. `deploy()` with a plan file
+  still passes no variables. `OpenTofuIntegration` inherits it.
+- `controllers/deploy_controller.py`: before `init`, a step with `var_files` gets its list from `var_file_paths()`,
+  relative to the step's root, and `check_var_files(contents=False)` stops the step (`var_file_missing`) if a file
+  is gone. A step whose integration isn't Terraform-family stops with `var_files_unsupported_tool`, since `deploy`
+  doesn't run `validate`. The list goes to `plan_or_warn()` and to `_destroy_step()`, which passes it to
+  `plan_destroy()` and `destroy()`. It is passed only when there are files, so no other tool sees the argument.
+  Applying a saved plan (`deploy apply`) skips the check: the plan already holds the variables.
+- Tests: `tests/strata/integrations/test_integrations_terraform.py` (order on `plan`, `plan_destroy`, `destroy`;
+  none on a saved-plan apply) and `tests/strata/controllers/test_deploy_var_files.py` (Terraform and OpenTofu,
+  `deploy run`, `--dry-run`, `deploy apply` with the saved plan and the file gone, the destroy preview and
+  `--force`, the paths reaching the files from the step root, a deployment that rebinds the slot, a missing file
+  stopping the step before any command).
+- Checked with real Terraform on the scratch solution: `strata deploy plan` for two deployments in two central
+  config repositories planned `vm_size = "z1"` and `vm_size = "z2"`, each from its own `.tfvars` file.
 
 **Phase 4: `validate` on disk, and visibility**
 
@@ -557,3 +568,5 @@ values to parameter sets one file at a time.
   central config repository (checked in the how-to's test).
 - 2026-12-29: Phase 1 built: the field, its shape rules, and the tool and slot checks in `validate`. The slot
   check moved from the model to `_check_var_files()` so it keeps its code.
+- 2026-12-29: Phase 2 built: `controllers/var_files.py` and the checks in `build run`.
+- 2026-12-29: Phase 3 built: `deploy` passes the files to Terraform. Checked with real Terraform.
