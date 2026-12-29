@@ -90,6 +90,8 @@ class StepRow:
     effective: dict[str, list[str]]
     description: str | None
     timeouts: dict[str, int | None] | None
+    var_files: list[str] = field(default_factory=list)
+    """The step's variables files as the workspace lists them, in the order Terraform reads them."""
 
 
 @dataclass(frozen=True)
@@ -195,6 +197,7 @@ def deployment_steps(
                 effective={"resources": sorted(resources_eff), "namespaces": sorted(namespaces_eff)},
                 description=stage.description if stage is not None else None,
                 timeouts=_timeouts(stage),
+                var_files=list(step.var_files or []),
             )
         )
 

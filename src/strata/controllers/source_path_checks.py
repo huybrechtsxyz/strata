@@ -20,6 +20,11 @@ Not judged, because validate cannot know what the build will find:
 - a path inside a git submodule that is not checked out: the pipeline may initialise it before the build;
 - an asset's `source_path` with a `{name}` token or a glob wildcard, filled or matched at build time.
 
+A Terraform step's `var_files` (docs/work/central-config-repositories.md, D7) are judged in every asset their slot
+can hold, the workspace's default and each deployment's rebinding, when that asset's path is plain and its
+repository is on disk: each file must be there, parse, and not set `strata`. The overlap with an environment's
+values needs a deployment's build, so `build run` reports it.
+
 A path that is not there, only there in another case (`path_safety.case_mismatch()`: Windows and macOS would find
 it, the Linux pipeline and git would not), or that resolves outside its repository (`resolve_within()`, which the
 build applies) is an error for a document a deployment builds, and a warning for one none does (no deployment
@@ -34,6 +39,7 @@ from typing import cast
 
 from strata.controllers.document_reachability import reached_documents
 from strata.controllers.solution_controller import DocumentIndex
+from strata.controllers.var_files import VarFile, check_var_files
 from strata.models.asset_model import AssetModel
 from strata.models.common_models import PlatformKind, SourceModel
 from strata.models.deployment_model import DeploymentModel
@@ -77,6 +83,9 @@ class _Context:
     pinned_assets: frozenset[str]
     submodules: tuple[Path, ...]
     built: frozenset[tuple[str, str]]
+    assets: dict[str, AssetModel]
+    slot_bindings: dict[str, dict[str, frozenset[str]]]
+    """Workspace name to slot to the asset documents deployments bind it to."""
 
     def is_built(self, kind: PlatformKind, name: str) -> bool:
         return (kind.value, name) in self.built
@@ -102,6 +111,10 @@ def check_source_paths(
         pinned_assets=_pinned(index, "assets"),
         submodules=_unchecked_submodules(root),
         built=_built_documents(index, resolved or {}),
+        assets={
+            cast(AssetModel, e.model).meta.name: cast(AssetModel, e.model) for e in index.all_of(PlatformKind.ASSET)
+        },
+        slot_bindings=_slot_bindings(resolved or {}),
     )
     for entry in index.all_of(PlatformKind.WORKSPACE):
         workspace = cast(WorkspaceModel, entry.model)
@@ -173,7 +186,55 @@ def _check_workspace(context: _Context, workspace: WorkspaceModel, built: bool) 
                 hint="script.file is relative to the provisioner's source directory.",
                 built=built,
             )
+    _check_var_files_on_disk(context, workspace, built, diagnostics)
     return diagnostics
+
+
+def _slot_bindings(resolved: dict[str, DeploymentModel]) -> dict[str, dict[str, frozenset[str]]]:
+    """For each workspace, the asset documents its deployments bind each slot to."""
+    bindings: dict[str, dict[str, set[str]]] = {}
+    for deployment in resolved.values():
+        if deployment.spec.workspace is None:
+            continue
+        slots = bindings.setdefault(deployment.spec.workspace, {})
+        for binding in deployment.spec.assets or []:
+            slots.setdefault(binding.slot, set()).add(binding.asset)
+    return {name: {slot: frozenset(assets) for slot, assets in slots.items()} for name, slots in bindings.items()}
+
+
+def _check_var_files_on_disk(
+    context: _Context, workspace: WorkspaceModel, built: bool, diagnostics: Diagnostics
+) -> None:
+    """Each `var_files` entry, in every asset its slot can hold whose files validate can see (module docstring)."""
+    defaults = {slot.slot: slot.asset for slot in workspace.spec.assets or []}
+    bound = context.slot_bindings.get(workspace.meta.name, {})
+    for step_position, step in enumerate(workspace.spec.execution or []):
+        for entry_position, entry in enumerate(step.var_files or []):
+            slot, inside = entry.split("/", 1)
+            if slot not in (step.assets or []) or slot not in defaults:
+                continue  # `_check_var_files()` / the asset slot checks report it
+            for asset_name in sorted({defaults[slot], *bound.get(slot, frozenset())}):
+                asset = context.assets.get(asset_name)
+                if asset is None or _PATTERN_CHARACTERS.intersection(asset.spec.source_path):
+                    continue
+                repository = _asset_repository(context, asset)
+                if repository is None or not (repository.path / asset.spec.source_path).is_dir():
+                    continue
+                folder = repository.path / asset.spec.source_path
+                found = check_var_files(
+                    step.name,
+                    [VarFile(entry=entry, slot=slot, path=folder / inside, from_root=inside)],
+                    assets={slot: asset_name},
+                )
+                for finding in found.errors:
+                    _report(
+                        diagnostics,
+                        f"Workspace '{workspace.meta.name}': {finding.message}",
+                        location=f"spec.execution.{step_position}.var_files.{entry_position}",
+                        code=finding.code or "var_file_missing",
+                        hint="A var_files entry is <slot>/<path inside the asset>, the asset's source_path folder.",
+                        built=built,
+                    )
 
 
 def _judge(

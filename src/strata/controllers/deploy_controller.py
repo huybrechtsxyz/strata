@@ -2244,6 +2244,9 @@ def deploy_run(
                 return diagnostics
             var_files = [file.from_root for file in step_var_files]
 
+        if step.var_files:
+            log.record_var_files(step.name, step.var_files)
+
         _step(f"running step '{step.name}' via {integration_type}")
         init = getattr(integration, "init", None)
         if init is not None:

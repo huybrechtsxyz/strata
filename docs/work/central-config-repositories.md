@@ -1,6 +1,6 @@
 # Per-deployment files in central config repositories — Work
 
-- Status: in-progress — Form A (`var_files`) designed; phases 1 to 3 of 5 built: the feature works
+- Status: in-progress — Form A (`var_files`) designed; phases 1 to 4 of 5 built: the feature works and shows
 - Last updated: 2026-12-29
 
 ## Overview
@@ -412,13 +412,21 @@ Five phases, each one a commit that passes the full suite. Phases 1 to 3 make th
 - Checked with real Terraform on the scratch solution: `strata deploy plan` for two deployments in two central
   config repositories planned `vm_size = "z1"` and `vm_size = "z2"`, each from its own `.tfvars` file.
 
-**Phase 4: `validate` on disk, and visibility**
+**Phase 4: `validate` on disk, and visibility** (done 2026-12-29)
 
-- `controllers/source_path_checks.py`: for an asset whose `source_path` has no placeholders and whose repository
-  is on disk, run `var_file_missing`, `var_file_unreadable` and `var_file_sets_strata` in `validate` too.
-- `controllers/deployment_steps.py`: `var_files` on each `StepRow`, in `deploy steps` text and JSON.
-- `models/audit_manifest_model.py`: `var_files: list[str] | None` on `ManifestStageModel`; `deploy run` fills it.
-- Tests for each.
+- `controllers/source_path_checks.py`: `_check_var_files_on_disk()` runs `check_var_files()` (contents, no overlap
+  check) on each entry of each step, for every asset its slot can hold: the workspace's default and each
+  deployment's rebinding. An asset whose `source_path` has placeholders, or whose repository folder isn't on disk,
+  is skipped, as the other source path checks do. Findings sit at `spec.execution.N.var_files.M`: errors once the
+  workspace is built, warnings before.
+- `controllers/deployment_steps.py`: `var_files` on each `StepRow`; `deploy steps --output json` lists it, and the
+  text output prints it under the step with `--verbose`.
+- `models/audit_manifest_model.py`: `var_files` on `ManifestStageModel`, the entries as the workspace lists them.
+  `deploy run` records them through `StageLog.record_var_files()` when the step runs; a step without them leaves
+  the field out. `docs/design/audit-trail.md` lists the field.
+- Tests: `tests/strata/controllers/test_source_path_checks_var_files.py` (clean, missing, sets `strata`,
+  unreadable, placeholders skipped, a rebinding checked, an unbuilt workspace only warned),
+  `test_deployment_steps.py` (the key set) and `test_deploy_var_files.py` (`deploy steps`, the manifest stage).
 
 **Phase 5: docs and the release note**
 
@@ -570,3 +578,5 @@ values to parameter sets one file at a time.
   check moved from the model to `_check_var_files()` so it keeps its code.
 - 2026-12-29: Phase 2 built: `controllers/var_files.py` and the checks in `build run`.
 - 2026-12-29: Phase 3 built: `deploy` passes the files to Terraform. Checked with real Terraform.
+- 2026-12-29: Phase 4 built: `validate` checks the files on disk; `deploy steps` and the audit manifest's stages
+  list them.

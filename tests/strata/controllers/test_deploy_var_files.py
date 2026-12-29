@@ -11,8 +11,11 @@ import pytest
 
 from strata.controllers.build_controller import build_run
 from strata.controllers.deploy_controller import deploy_run
+from strata.controllers.deploy_stage_log import StageLog
+from strata.controllers.deployment_steps import deployment_steps
 from strata.controllers.solution_context import open_solution
 from strata.integrations.terraform import TerraformIntegration
+from strata.utils.diagnostics import Diagnostics
 from strata.utils.transport import CommandResult
 
 _FLAGS = [
@@ -248,3 +251,31 @@ def test_a_file_gone_from_the_build_stops_the_step_before_terraform_runs(tmp_pat
     assert not diagnostics.ok
     assert [d.code for d in diagnostics.errors] == ["var_file_missing"]
     assert _capture == []
+
+
+def test_the_manifest_stage_records_the_var_files_as_the_workspace_lists_them(tmp_path: Path, _capture):
+    root, build_path = _built(tmp_path)
+    log = StageLog()
+
+    diagnostics = deploy_run(_context(root), "app", build_path, force=True, stage_log=log)
+
+    [stage] = log.stages(diagnostics)
+    assert stage.var_files == ["shared/shared.tfvars", "deployment_files/deployment.tfvars"]
+    assert stage.model_dump(exclude_none=True)["var_files"] == stage.var_files
+
+
+def test_a_step_without_var_files_leaves_them_out_of_its_stage():
+    log = StageLog()
+    log.begin("apply_infra")
+    log.finish()
+
+    [stage] = log.stages(Diagnostics())
+    assert stage.var_files is None
+
+
+def test_deploy_steps_lists_each_steps_var_files_in_order(tmp_path: Path):
+    result = deployment_steps(_context(_solution(tmp_path)), "app")
+
+    [row] = result.steps
+    assert row.var_files == ["shared/shared.tfvars", "deployment_files/deployment.tfvars"]
+    assert result.to_data()["steps"][0]["var_files"] == row.var_files

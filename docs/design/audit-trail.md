@@ -219,6 +219,8 @@ at the first failing step, so the order tells what ran. Each holds:
 - `steps`, one per phase that ran, with `success` and `duration_seconds`. The phases are named as a deployment
   stage's `timeouts` are: `setup` (`init`), `check` (`validate`, or a container step's check), `plan`, `apply`,
   `destroy`. `deploy apply` has no `check` or `plan`; a container step has no `setup`;
+- `var_files`, a Terraform or OpenTofu step's variables files as the workspace lists them, in the order Terraform
+  read them; left out when the step has none;
 - `errors`, `warnings`, `messages`: the run's findings that name the step (their `location`). They are also in the
   manifest's own lists, which hold every finding.
 

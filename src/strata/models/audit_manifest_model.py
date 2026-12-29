@@ -223,6 +223,10 @@ class ManifestStageModel(PlatformBaseModel):
     checks: list[ManifestCheckModel] | None = Field(
         default=None, description="The answers of the stage's verify checks, when they ran"
     )
+    var_files: list[str] | None = Field(
+        default=None,
+        description="The step's variables files as the workspace lists them, in the order Terraform read them",
+    )
     errors: list[str] | None = Field(default=None, description="Error messages if the stage failed")
     warnings: list[str] | None = Field(default=None, description="Non-fatal warnings recorded for this stage")
     messages: list[str] | None = Field(default=None, description="Informational messages recorded for this stage")

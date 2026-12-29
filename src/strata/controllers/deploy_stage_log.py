@@ -48,6 +48,7 @@ class _Stage:
     skip_reason: str | None = None
     phases: list[_Phase] = field(default_factory=list)
     checks: list[ManifestCheckModel] = field(default_factory=list)
+    var_files: list[str] = field(default_factory=list)
 
 
 class StageLog:
@@ -89,6 +90,11 @@ class StageLog:
     def record_checks(self, step: str, checks: Sequence[ManifestCheckModel]) -> None:
         """The answers of `step`'s verify checks (docs/design/post-deploy-verification.md, D9)."""
         self._stages.setdefault(step, _Stage(step, None)).checks.extend(checks)
+
+    def record_var_files(self, step: str, entries: Sequence[str]) -> None:
+        """`step`'s `var_files` as the workspace lists them, in the order Terraform reads them
+        (docs/work/central-config-repositories.md)."""
+        self._stages.setdefault(step, _Stage(step, None)).var_files = list(entries)
 
     def record_deployment_checks(self, checks: Sequence[ManifestCheckModel]) -> None:
         """The answers of the deployment's own `spec.verify` checks, run after every step (D2, D9)."""
@@ -148,6 +154,7 @@ class StageLog:
                     ]
                     or None,
                     checks=list(stage.checks) or None,
+                    var_files=list(stage.var_files) or None,
                     errors=errors or None,
                     warnings=[str(item) for item in located if item.severity is Severity.WARNING] or None,
                     messages=[str(item) for item in located if item.severity is Severity.INFO] or None,
