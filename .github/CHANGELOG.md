@@ -8,6 +8,18 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+### Added
+
+- **A Terraform or OpenTofu step can pass `.tfvars` files to Terraform.** List them on the execution step as
+  `var_files`, each `<slot>/<path inside the asset>`, and strata passes them as `-var-file`, in that order, to
+  `plan`, `plan -destroy` and `destroy`. The files come from the step's asset slots, so a deployment that rebinds a
+  slot gets its own folder's files: a central config repository with a folder of `.tfvars` per deployment works as
+  it is. `validate`, `build run` and `deploy` check each file is there; `build run` also refuses a file that sets
+  `strata` and warns when a file overrides a value the deployment's environments give, since a variables file always
+  wins. `deploy steps` and the audit manifest list each step's files. See
+  [docs/config/workspace.md](../docs/config/workspace.md#terraform-variables-files) and
+  [ADR-0072](../docs/decisions/0072-terraform-var-files-on-the-execution-step.md).
+
 ## [2.21.1] - 2026-12-28
 
 ### Changed

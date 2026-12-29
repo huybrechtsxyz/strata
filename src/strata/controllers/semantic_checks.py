@@ -1525,6 +1525,7 @@ def _check_workspaces(index: DocumentIndex, root: Path | None = None) -> Diagnos
             _check_provisioner_tool_types(index, workspace), source=str(entry.source), document=str(entry.ref)
         )
         diagnostics.extend(_check_ansible_provisioners(workspace), source=str(entry.source), document=str(entry.ref))
+        diagnostics.extend(_check_var_files(workspace), source=str(entry.source), document=str(entry.ref))
         diagnostics.extend(
             _check_workspace_helm_releases(index, workspace), source=str(entry.source), document=str(entry.ref)
         )
@@ -1792,6 +1793,41 @@ def _check_ansible_provisioners(workspace: WorkspaceModel) -> Diagnostics:
 #: The Terraform-family tools (ADR-0060): one CLI contract, two types, two binaries. Only these are compared, since
 #: running one through the other's type is the one mismatch that works by accident.
 _TERRAFORM_FAMILY = {ProvisionerType.TERRAFORM.value: "terraform", ProvisionerType.OPENTOFU.value: "tofu"}
+
+
+def _check_var_files(workspace: WorkspaceModel) -> Diagnostics:
+    """A step's `var_files` come from slots it selects, and its tool takes them
+    (docs/work/central-config-repositories.md, D2 and D3).
+
+    The entry's shape is the model's check. A step naming a provisioner the workspace lacks is reported elsewhere,
+    so it is skipped here.
+    """
+    diagnostics = Diagnostics()
+    provisioners = {provisioner.name: provisioner for provisioner in workspace.spec.provisioners}
+    for position, step in enumerate(workspace.spec.execution or []):
+        if not step.var_files:
+            continue
+        where = f"Workspace '{workspace.meta.name}': step '{step.name}'"
+        provisioner = provisioners.get(step.provisioner)
+        if provisioner is not None and str(provisioner.tool) not in _TERRAFORM_FAMILY:
+            diagnostics.error(
+                f"{where} sets `var_files`, but its provisioner '{provisioner.name}' runs '{provisioner.tool}'. "
+                "Only a Terraform or OpenTofu step takes variables files: remove `var_files` from this step.",
+                location=f"spec.execution.{position}.var_files",
+                code="var_files_unsupported_tool",
+            )
+        selected = set(step.assets or [])
+        for entry_position, entry in enumerate(step.var_files):
+            slot = entry.split("/", 1)[0]
+            if slot in selected:
+                continue
+            diagnostics.error(
+                f"{where}: `var_files` entry '{entry}' names slot '{slot}', which this step does not select. Add "
+                f"'{slot}' to the step's `assets`, so its files are copied into the build.",
+                location=f"spec.execution.{position}.var_files.{entry_position}",
+                code="var_files_slot_not_selected",
+            )
+    return diagnostics
 
 
 def _check_provisioner_tool_types(index: DocumentIndex, workspace: WorkspaceModel) -> Diagnostics:

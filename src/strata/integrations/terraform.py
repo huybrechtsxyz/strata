@@ -196,7 +196,7 @@ class TerraformIntegration(InfraIntegration):
         self,
         path: Path,
         *,
-        var_file: str | None = None,
+        var_files: Sequence[str] = (),
         variables: Mapping[str, str] | None = None,
         out_file: str | None = None,
         destroy: bool = False,
@@ -212,9 +212,12 @@ class TerraformIntegration(InfraIntegration):
         separate method. With `detailed_exitcode=True`, inspect `result.returncode`
         directly: 0 = no changes, 2 = changes present (not a failure), 1 = error.
         `CommandResult.is_successful` is unchanged (`returncode == 0` only).
+
+        `var_files` are passed in order, one `-var-file` each, so a later file wins (a step's `var_files`,
+        docs/work/central-config-repositories.md, D4).
         """
         args = ["plan"]
-        if var_file:
+        for var_file in var_files:
             args.extend(["-var-file", var_file])
         for key, value in (variables or {}).items():
             args.extend(["-var", f"{key}={value}"])
@@ -256,6 +259,7 @@ class TerraformIntegration(InfraIntegration):
         self,
         path: Path,
         *,
+        var_files: Sequence[str] = (),
         timeout: int = 600,
         env: Mapping[str, str] | None = None,
         line_callback: Callable[[str, str], None] | None = None,
@@ -266,14 +270,14 @@ class TerraformIntegration(InfraIntegration):
         Never saves a plan file, even if a caller passes `out_file`: `<step>.tfplan` is what `deploy apply`
         applies, and a destroy plan must never replace it (docs/design/deploy-destroy.md, D10).
         """
-        return self.plan(path, destroy=True, timeout=timeout, env=env, line_callback=line_callback)
+        return self.plan(path, var_files=var_files, destroy=True, timeout=timeout, env=env, line_callback=line_callback)
 
     def deploy(
         self,
         path: Path,
         *,
         plan_file: str | None = None,
-        var_file: str | None = None,
+        var_files: Sequence[str] = (),
         variables: Mapping[str, str] | None = None,
         auto_approve: bool = False,
         target: Sequence[str] | None = None,
@@ -283,15 +287,16 @@ class TerraformIntegration(InfraIntegration):
         **kwargs: Any,
     ) -> CommandResult:
         """`terraform apply`. Applies a saved `plan_file` when given; otherwise
-        applies `var_file`/`variables`/`target` directly (matching v1: a plan file
-        already has variables baked in, so the two modes are mutually exclusive)."""
+        applies `var_files`/`variables`/`target` directly (matching v1: a plan file
+        already has variables baked in, so the two modes are mutually exclusive: Terraform refuses
+        variables with a saved plan)."""
         args = ["apply"]
         if auto_approve:
             args.append("-auto-approve")
         if plan_file:
             args.append(plan_file)
         else:
-            if var_file:
+            for var_file in var_files:
                 args.extend(["-var-file", var_file])
             for key, value in (variables or {}).items():
                 args.extend(["-var", f"{key}={value}"])
@@ -303,7 +308,7 @@ class TerraformIntegration(InfraIntegration):
         self,
         path: Path,
         *,
-        var_file: str | None = None,
+        var_files: Sequence[str] = (),
         variables: Mapping[str, str] | None = None,
         auto_approve: bool = False,
         target: Sequence[str] | None = None,
@@ -312,11 +317,11 @@ class TerraformIntegration(InfraIntegration):
         line_callback: Callable[[str, str], None] | None = None,
         **kwargs: Any,
     ) -> CommandResult:
-        """`terraform destroy`."""
+        """`terraform destroy`, with `var_files` in order as for `plan()`."""
         args = ["destroy"]
         if auto_approve:
             args.append("-auto-approve")
-        if var_file:
+        for var_file in var_files:
             args.extend(["-var-file", var_file])
         for key, value in (variables or {}).items():
             args.extend(["-var", f"{key}={value}"])

@@ -80,7 +80,7 @@ def deploy_steps_command(
 
     With -o json, data carries deployment, workspace, partial, direction, filters, unmatched, tools_checked,
     steps[] (name, scope, order, level, depends_on, provisioner, integration, readiness, capabilities, targets,
-    effective, description, timeouts) and scopes[] (scope, steps, depends_on, orderable).
+    effective, description, timeouts, var_files) and scopes[] (scope, steps, depends_on, orderable).
 
     \b
     Exit codes:
@@ -159,6 +159,8 @@ def _print(result: DeploymentSteps, *, verbose: bool) -> None:
                 for kind in ("resources", "namespaces"):
                     if row.effective[kind]:
                         click.echo(f"      {kind}: {', '.join(row.effective[kind])}")
+                if row.var_files:
+                    click.echo(f"      var_files: {', '.join(row.var_files)}")
 
     if result.scopes:
         labels = [_scope_label(scope.scope) + ("" if scope.orderable else " (cycle)") for scope in result.scopes]

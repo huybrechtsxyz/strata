@@ -382,6 +382,7 @@ def test_to_data_matches_the_contract(tmp_path):
         "effective",
         "description",
         "timeouts",
+        "var_files",
     }
     assert data["scopes"] == [{"scope": "apps", "steps": ["c"], "depends_on": ["infra"], "orderable": True}]
 

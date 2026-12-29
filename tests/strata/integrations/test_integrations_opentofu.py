@@ -82,11 +82,11 @@ _CALLS = {
     "init": lambda i: i.init(_WORK, backend_config={"key": "prd.tfstate"}, upgrade=True, reconfigure=True),
     "validate": lambda i: i.validate(_WORK, json_output=True),
     "plan": lambda i: i.plan(
-        _WORK, var_file="prd.tfvars", variables={"region": "westeurope"}, out_file="prd.tfplan", target=["module.db"]
+        _WORK, var_files=["prd.tfvars"], variables={"region": "westeurope"}, out_file="prd.tfplan", target=["module.db"]
     ),
     "plan-destroy": lambda i: i.plan(_WORK, destroy=True, detailed_exitcode=True),
     "apply": lambda i: i.deploy(_WORK, plan_file="prd.tfplan", auto_approve=True),
-    "apply-unsaved": lambda i: i.deploy(_WORK, var_file="prd.tfvars", target=["module.db"]),
+    "apply-unsaved": lambda i: i.deploy(_WORK, var_files=["prd.tfvars"], target=["module.db"]),
     "destroy": lambda i: i.destroy(_WORK, auto_approve=True, variables={"region": "westeurope"}),
     "output": lambda i: i.output(_WORK, output_name="endpoint", json_format=True, raw=False),
     "show": lambda i: i.show(_WORK, plan_file="prd.tfplan"),
