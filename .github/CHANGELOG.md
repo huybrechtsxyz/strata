@@ -8,6 +8,8 @@ This project adheres to [Keep a Changelog](https://keepachangelog.com/) and foll
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-29
+
 ### Added
 
 - **A Terraform or OpenTofu step can pass `.tfvars` files to Terraform.** List them on the execution step as
@@ -1348,7 +1350,8 @@ v2 is a ground-up rebuild of strata, not an upgrade of v1: documents use `apiVer
 - Helm modules do not receive the declared service image in the chart values, so `image_tag_policy` judges the declared image of a Helm module but cannot see an image that only the chart knows.
 - Deployment stage `gates` are not available yet.
 
-[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.21.1...HEAD
+[Unreleased]: https://github.com/huybrechtsxyz/strata/compare/v2.22.0...HEAD
+[2.22.0]: https://github.com/huybrechtsxyz/strata/compare/v2.21.1...v2.22.0
 [2.21.1]: https://github.com/huybrechtsxyz/strata/compare/v2.21.0...v2.21.1
 [2.21.0]: https://github.com/huybrechtsxyz/strata/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/huybrechtsxyz/strata/compare/v2.19.0...v2.20.0
