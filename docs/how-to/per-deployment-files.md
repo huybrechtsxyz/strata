@@ -182,7 +182,31 @@ resource "azurerm_linux_virtual_machine" "app" {
 `fileset(local.deployment.dir, "**/*.yaml")` lists a whole folder. The same code reads every deployment's
 files; only the folder strata copied in differs. See [asset.md](../config/asset.md#from-terraform).
 
-## 7. Check it
+## 7. Pass `.tfvars` files to Terraform
+
+When the folder holds `.tfvars` files, as the current pipeline passes them with `-var-file`, list them on the step
+in the same order:
+
+```yaml
+  execution:
+    - name: stack
+      provisioner: stack
+      resources: [platform]
+      assets: [deployment_files]
+      var_files:                                   # later files win
+        - deployment_files/shared.tfvars
+        - deployment_files/deployment.tfvars
+        - deployment_files/switches.tfvars
+```
+
+strata passes them to `terraform plan`, `plan -destroy` and `destroy` as
+`-var-file ../assets/deployment_files/shared.tfvars` and so on. Nothing in the central repository changes.
+
+A variables file wins over every value strata gives Terraform. If a file sets a variable the deployment's
+environment also gives, `build run` warns and names both; remove the key from the file to use strata's. A file that
+sets `strata` itself is an error. See [workspace.md](../config/workspace.md#terraform-variables-files).
+
+## 8. Check it
 
 ```bash
 strata validate
@@ -194,6 +218,10 @@ strata build run acme-001
 ```text
   > materialised asset 'central1-files' into slot 'deployment_files' at .../build/acme-001/assets/deployment_files
 ```
+
+With `var_files`, it also checks each listed file is in the folder, can be read, and doesn't set `strata`. A missing
+file names the slot and the asset it looked in. `strata deploy plan acme-001` then shows the plan; compare it with
+one from the current pipeline for the same deployment.
 
 - **A missing folder fails the build**, not `validate`. `validate` can't fill the placeholders, so it checks only an
   asset path without them. The error names the path it looked for:
@@ -207,9 +235,8 @@ strata build run acme-001
 
 ## Limits
 
-- **`.tfvars` files can't be used as they are.** strata doesn't pass a variables file to Terraform, and Terraform
-  can't parse HCL from code. Keep the settings as JSON or YAML and read them as in step 6, or move them into the
-  parameter set, where `validate` checks them before any run.
+- **A variables file always wins.** Terraform ranks `-var-file` above everything strata delivers, so a key in a
+  `.tfvars` file overrides the same variable from an environment. `build run` warns about each one.
 - **The files are data, not code.** Checkov, the SBOM and the provisioner lock policy scan the provisioner's code,
   not an asset. Terraform code belongs in the shared code repository, not in a deployment's folder.
 - **Only the steps that select the slot get the files.** A slot no step selects isn't copied.
