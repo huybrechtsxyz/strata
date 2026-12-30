@@ -1,8 +1,8 @@
 # Per-deployment files in central config repositories — Work
 
-- Status: in-progress — `var_files` built and moved to [terraform-var-files.md](../design/terraform-var-files.md);
-  Helm values, manifests and the move to parameter sets still open
-- Last updated: 2026-12-29
+- Status: in-progress — `var_files` released in 2.22.0 ([terraform-var-files.md](../design/terraform-var-files.md));
+  Helm values per deployment and the move to parameter sets still open
+- Last updated: 2026-12-30
 
 ## Overview
 
@@ -13,7 +13,7 @@ repositories by a logical division of their own choosing: a region, a business u
 and uses its own folder in its own central config repository, without a workspace written per folder.
 
 This doc collected the possible answers. The layout works today with assets and `var_files` (see the how-to
-below). What stays open is the Helm values, the manifests, and whether to move the values into parameter sets.
+below). What stays open is a Helm values file per deployment, and whether to move the values into parameter sets.
 
 ## What a deployment's folder holds
 
@@ -67,8 +67,8 @@ its repository, and Terraform reading each deployment's own files.
 | `deployment.tfvars`     | an asset slot, passed as `-var-file`; or its values in a parameter set                                  | yes                  |
 | `switches.tfvars`       | the same; or environment `features`, which already reach Terraform in `strata.auto.tfvars.json`         | yes                  |
 | `shared.tfvars`         | an asset slot the central platform team owns; or a parameter set of theirs and provider documents       | yes                  |
-| chart values            | a Helm module's values per deployment: to check what a Helm step can take from an asset                 | to check             |
-| manifests               | a Helm or script step that applies them from an asset slot                                              | to check             |
+| chart values            | a Helm module's `configuration`, per deployment through a parameter set; a values file from an asset is not possible yet | no as a file; yes as values |
+| manifests               | a script step that selects the slot and applies `../assets/<slot>/...` with `kubectl apply`             | yes, as a script step |
 | pipeline variables      | the deployment and its parameter set: backend key from `${deployment:name}`, service connection as a provider or integration, identifiers and location as values | yes |
 | follow-up calls         | a script step after Terraform, or a post-deploy check                                                   | yes, as a script step |
 | the pipelines per folder | one pipeline running `strata deploy run <deployment>`                                                  | yes                  |
@@ -76,11 +76,30 @@ its repository, and Terraform reading each deployment's own files.
 The `enable_*` switches are the earlier question about running only part of a workspace: here, Terraform decides
 inside one root module, so strata doesn't need to skip steps. It only has to pass the switches.
 
-## Passing `.tfvars` files to Terraform: built
+## Passing `.tfvars` files to Terraform: released in 2.22.0
 
 Built as `var_files` on the execution step (Form A), and moved to
 [terraform-var-files.md](../design/terraform-var-files.md). Copying the files into the root module as `*.auto.tfvars`
 (Form B) was not chosen; [ADR-0072](../decisions/0072-terraform-var-files-on-the-execution-step.md) says why.
+
+## Helm values and manifests
+
+Checked on 2026-12-30 against the code.
+
+- **A Helm step takes its values only from the module's `configuration`.** `prepare_namespace()` writes them to
+  `strata-values.yaml`, and `deploy` runs `helm upgrade -f strata-values.yaml [-f -]`, the second document holding
+  the secrets on stdin. A local chart's own `values.yaml` stays as the chart's defaults. Nothing passes another values
+  file, and a Helm step's `assets` only copies the files. So a deployment's chart values reach Helm as values today:
+  the module's `configuration` with `${param:}` or `${var:}` tokens, filled from the deployment's parameter set or
+  environment. A values file kept in the central folder can't be used as it is.
+- **A values file per deployment would mirror `var_files`:** a `values_files` list of `<slot>/<path>` on the Helm
+  module or step, passed as `-f` after `strata-values.yaml` (so the file wins, as a `.tfvars` file does) or before
+  it (so strata wins). Which order, and whether it sits on the module (one chart) or the step (many modules), are
+  the questions to settle first. Not designed yet.
+- **Manifests work today through a script step.** A script step that selects the slot runs in its own folder in the
+  build, finds the files at `../assets/<slot>/` (also listed in `strata.auto.json` under `strata.assets`), and runs
+  `kubectl apply -f`. It needs `kubectl` and the cluster's context on the agent; strata doesn't set the context for
+  a script step as it does for Helm.
 
 ## Options
 
@@ -146,8 +165,8 @@ spec:
 ```
 
 - **Passing the `.tfvars` files:** built, as `var_files` on the step.
-- **Helm values and manifests:** the same asset slot holds them. Whether a Helm step can take a values file from an
-  asset, and how manifests get applied, needs checking.
+- **Helm values and manifests:** the same asset slot holds them. A script step applies the manifests from it; a
+  Helm step can't take a values file from it yet (see "Helm values and manifests" below).
 - **What it keeps:** the central config repository stays its owners', with the same files, and moving a deployment to
   strata changes no file in it. The audit record names the central config repository's commit.
 - **For this layout: the closest fit**, and it works today.
@@ -194,7 +213,8 @@ values to parameter sets one file at a time.
   version; add it if a real central config repository needs it.
 - `strata:values` (strata's own values as a var file, at a chosen place in the list): build it only if files and strata values must live side by side for long. Decide then where
   secrets go.
-- What a Helm step can take from an asset: a values file per chart? And how the manifests folder gets applied.
+- A Helm values file per deployment, from an asset (see "Helm values and manifests"): build it only if the values
+  can't move into the module's `configuration` through a parameter set.
 - Option 4: would the shared code's owners read `var.strata`, or is a thin root module needed per central config
   repository?
 - Who owns the per-deployment values after a move: the deployment's team in the central config repository, or the
@@ -224,3 +244,5 @@ values to parameter sets one file at a time.
   list them.
 - 2026-12-29: Phase 5: the design moved to `docs/design/terraform-var-files.md`, with ADR-0072, the workspace,
   asset and how-to docs, and a CHANGELOG entry. This doc keeps the options and what stays open.
+- 2026-12-30: `var_files` released in 2.22.0. Checked Helm and manifests: a Helm step takes values only from the
+  module's `configuration`, so a values file from an asset is still open; manifests work through a script step.
